@@ -1,0 +1,128 @@
+name: Generate Signing Key & Base64 File
+
+on:
+  workflow_dispatch:
+    inputs:
+      org_name:
+        description: "Store / Company Name (CN & O)"
+        required: true
+        default: "ZULVAZA"
+      org_unit:
+        description: "Department / Unit (OU)"
+        required: true
+        default: "ZULVAZA Seller"
+      city:
+        description: "City (L)"
+        required: true
+        default: "Quetta"
+      state:
+        description: "Province / State (ST)"
+        required: true
+        default: "Balochistan"
+      country:
+        description: "2-Letter Country Code (C)"
+        required: true
+        default: "PK"
+      store_password:
+        description: "Keystore Password (minimum 6 characters)"
+        required: true
+      key_password:
+        description: "Upload Key Password (minimum 6 characters)"
+        required: true
+
+jobs:
+  generate-key:
+    name: Generate Upload Keystore & Base64 ZIP
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up JDK 21 (for keytool)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Validate Inputs & Generate Keystore + Base64
+        env:
+          IN_CN: ${{ inputs.org_name }}
+          IN_OU: ${{ inputs.org_unit }}
+          IN_L: ${{ inputs.city }}
+          IN_ST: ${{ inputs.state }}
+          IN_C: ${{ inputs.country }}
+          STORE_PASS: ${{ inputs.store_password }}
+          KEY_PASS: ${{ inputs.key_password }}
+        run: |
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+
+          if [ "${#STORE_PASS}" -lt 6 ] || [ "${#KEY_PASS}" -lt 6 ]; then
+            echo "Error: Both passwords must be at least 6 characters long."
+            exit 1
+          fi
+
+          # Strip commas/quotes from DN fields to avoid keytool parsing errors
+          SAFE_CN=$(printf '%s' "$IN_CN" | tr -d ',"\\=' | xargs)
+          SAFE_OU=$(printf '%s' "$IN_OU" | tr -d ',"\\=' | xargs)
+          SAFE_L=$(printf '%s' "$IN_L" | tr -d ',"\\=' | xargs)
+          SAFE_ST=$(printf '%s' "$IN_ST" | tr -d ',"\\=' | xargs)
+          SAFE_C=$(printf '%s' "$IN_C" | tr -cd '[:alpha:]' | tr '[:lower:]' '[:upper:]' | cut -c1-2)
+          if [ "${#SAFE_C}" -ne 2 ]; then SAFE_C="PK"; fi
+
+          mkdir -p keystore-bundle
+
+          keytool -genkeypair -v \
+            -keystore keystore-bundle/my-upload-key.jks \
+            -alias upload \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "$STORE_PASS" \
+            -keypass "$KEY_PASS" \
+            -dname "CN=${SAFE_CN}, OU=${SAFE_OU}, O=${SAFE_CN}, L=${SAFE_L}, ST=${SAFE_ST}, C=${SAFE_C}"
+
+          base64 -w 0 keystore-bundle/my-upload-key.jks > keystore-bundle/RELEASE_KEYSTORE_BASE64.txt
+
+          cat << 'EOF' > keystore-bundle/HOW_TO_ADD_SECRETS_URDU.txt
+          ZULVAZA Seller Center — GitHub Secrets Setup Steps (Roman Urdu)
+          ================================================================
+
+          Is ZIP mein aap ki 2 main files hain:
+          1. my-upload-key.jks          (Original Release Keystore — hifazat se save rakhein!)
+          2. RELEASE_KEYSTORE_BASE64.txt (Is file ka poora text secret mein dalna hai)
+
+          Agle Steps:
+          1. GitHub repository open karein -> Settings -> Secrets and variables -> Actions.
+          2. "New repository secret" par click karke ye 3 secrets add karein:
+             - Name: RELEASE_KEYSTORE_BASE64
+               Value: RELEASE_KEYSTORE_BASE64.txt file ko open karke poora text copy-paste karein.
+             - Name: STORE_PASSWORD
+               Value: Jo keystore password aap ne workflow run karte waqt dala tha.
+             - Name: KEY_PASSWORD
+               Value: Jo upload key password aap ne workflow run karte waqt dala tha.
+          3. Security ke liye: ZIP download karne aur 3 secrets save karne ke baad,
+             is "Generate Signing Key" workflow run ko GitHub Actions history se DELETE kar dein.
+          4. Ab Actions -> "Build ZULVAZA Seller APK" -> "Run workflow" chalayein (ya main branch par push karein).
+          5. Build complete hone par "zulvaza-seller-release-builds" ZIP mein aap ko
+             signed .apk aur signed base .aab dono files mil jayengi!
+          EOF
+
+      - name: Upload Signing Key Bundle ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: zulvaza-signing-key-files
+          path: keystore-bundle/*
+          if-no-files-found: error
+
+      - name: Write Next Steps Summary
+        run: |
+          {
+            echo "## Keystore & Base64 File Ready"
+            echo "1. Download the **zulvaza-signing-key-files** ZIP artifact from this run and keep \`my-upload-key.jks\` backed up safely."
+            echo "2. Open \`RELEASE_KEYSTORE_BASE64.txt\` and copy its full single-line text."
+            echo "3. Go to **Settings -> Secrets and variables -> Actions -> New repository secret** and add:"
+            echo "   - \`RELEASE_KEYSTORE_BASE64\`"
+            echo "   - \`STORE_PASSWORD\`"
+            echo "   - \`KEY_PASSWORD\`"
+            echo "4. **Delete this workflow run** after downloading the ZIP for security."
+            echo "5. Run **Build ZULVAZA Seller APK** next to receive your signed \`.apk\` and base \`.aab\` ZIP."
+          } >> "$GITHUB_STEP_SUMMARY"

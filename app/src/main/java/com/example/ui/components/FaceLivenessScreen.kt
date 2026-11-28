@@ -4,18 +4,29 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.animateFloatAsState
@@ -60,6 +71,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,12 +102,16 @@ import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.ZulvazaOrange
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.face.FaceLandmark
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalGetImage::class)
@@ -136,6 +152,9 @@ fun FaceLivenessScreen(
     var isCapturingPhoto by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var retakeNonce by remember { mutableIntStateOf(0) }
+    var detectedFaceNorm by remember { mutableStateOf<RectF?>(null) }
 
     val animatedProgress by animateFloatAsState(
         targetValue = scanProgress.coerceIn(0f, 1f),
@@ -145,9 +164,10 @@ fun FaceLivenessScreen(
 
     val detector = remember {
         val options = FaceDetectorOptions.Builder()
-            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
-            .setMinFaceSize(0.22f)
+            .setMinFaceSize(0.20f)
             .build()
         FaceDetection.getClient(options)
     }
@@ -158,21 +178,64 @@ fun FaceLivenessScreen(
         }
     }
 
+    fun resetForRetry(message: String) {
+        capturedStraightBytes = null
+        verificationCompleted = false
+        isCapturingPhoto = false
+        scanProgress = 0f
+        faceReady = false
+        isTooCloseOrBad = false
+        detectedFaceNorm = null
+        liveHint = message
+        retakeNonce++
+    }
+
     fun captureStraightPortrait() {
         val capture = imageCapture ?: return
         if (isCapturingPhoto || capturedStraightBytes != null) return
         isCapturingPhoto = true
+        liveHint = "Capturing clear portrait..."
         capture.takePicture(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
                     val bmp = faceImageProxyToRotatedBitmap(image)
                     image.close()
-                    isCapturingPhoto = false
-                    if (bmp != null) {
-                        capturedStraightBytes = compressPortraitJpegUnder5Mb(bmp)
-                        verificationCompleted = true
+                    if (bmp == null) {
+                        resetForRetry("Unable to read camera frame — hold steady")
+                        return
                     }
+                    // Verify the actual captured high-res portrait has a clear, open-eyed, forward face
+                    detector.process(InputImage.fromBitmap(bmp, 0))
+                        .addOnSuccessListener(ContextCompat.getMainExecutor(context)) { faces ->
+                            val verifiedFace = faces
+                                .maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+                            val isClearPortrait = verifiedFace != null &&
+                                faces.size == 1 &&
+                                hasAllFaceLandmarks(verifiedFace) &&
+                                abs(verifiedFace.headEulerAngleY) <= 14f &&
+                                abs(verifiedFace.headEulerAngleX) <= 14f &&
+                                abs(verifiedFace.headEulerAngleZ) <= 14f &&
+                                (verifiedFace.leftEyeOpenProbability ?: 0.85f) >= 0.40f &&
+                                (verifiedFace.rightEyeOpenProbability ?: 0.85f) >= 0.40f
+
+                            if (!isClearPortrait || verifiedFace == null) {
+                                resetForRetry("Hold steady with eyes open for a clear shot")
+                                return@addOnSuccessListener
+                            }
+
+                            val cropped = cropCrispFacePortrait(bmp, verifiedFace.boundingBox)
+                            val enhanced = enhancePortraitClarity(cropped)
+                            capturedStraightBytes = compressPortraitJpegUnder5Mb(enhanced)
+                            isCapturingPhoto = false
+                            verificationCompleted = true
+                        }
+                        .addOnFailureListener(ContextCompat.getMainExecutor(context)) {
+                            val fallbackCropped = cropCrispFacePortrait(bmp, null)
+                            capturedStraightBytes = compressPortraitJpegUnder5Mb(enhancePortraitClarity(fallbackCropped))
+                            isCapturingPhoto = false
+                            verificationCompleted = true
+                        }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -284,14 +347,7 @@ fun FaceLivenessScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedButton(
-                        onClick = {
-                            capturedStraightBytes = null
-                            verificationCompleted = false
-                            scanProgress = 0f
-                            faceReady = false
-                            isTooCloseOrBad = false
-                            liveHint = "Center your face inside the circle"
-                        },
+                        onClick = { resetForRetry("Center your face inside the circle") },
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
                         modifier = Modifier
@@ -320,26 +376,45 @@ fun FaceLivenessScreen(
             return@Box
         }
 
-        val previewView = remember { PreviewView(context) }
+        val previewView = remember {
+            PreviewView(context).apply {
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+            }
+        }
         val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
 
-        DisposableEffect(lifecycleOwner) {
+        DisposableEffect(lifecycleOwner, retakeNonce) {
             val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
             val mainExecutor = ContextCompat.getMainExecutor(context)
             var lastProcessedMs = 0L
+            var lastMeteredMs = 0L
             var stableHoldCount = 0
+
+            val ratioSelector = ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                .build()
+
+            val highResCaptureSelector = ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                .build()
 
             cameraProviderFuture.addListener({
                 try {
                     val cameraProvider = cameraProviderFuture.get()
-                    val preview = Preview.Builder().build().also {
-                        it.setSurfaceProvider(previewView.surfaceProvider)
-                    }
+                    val preview = Preview.Builder()
+                        .setResolutionSelector(ratioSelector)
+                        .build()
+                        .also {
+                            it.setSurfaceProvider(previewView.surfaceProvider)
+                        }
                     val capture = ImageCapture.Builder()
+                        .setResolutionSelector(highResCaptureSelector)
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                         .build()
 
                     val analysis = ImageAnalysis.Builder()
+                        .setResolutionSelector(ratioSelector)
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                         .apply {
@@ -359,43 +434,114 @@ fun FaceLivenessScreen(
                                 val rot = proxy.imageInfo.rotationDegrees
                                 val imgW = if (rot == 90 || rot == 270) proxy.height else proxy.width
                                 val imgH = if (rot == 90 || rot == 270) proxy.width else proxy.height
-                                val meanLuma = estimateFrameLuma(proxy)
+                                val quality = evaluateFaceFrameQuality(proxy)
                                 val input = InputImage.fromMediaImage(mediaImage, rot)
 
                                 detector.process(input)
                                     .addOnSuccessListener(mainExecutor) { faces ->
                                         if (verificationCompleted || isCapturingPhoto) return@addOnSuccessListener
-                                        val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
 
-                                        if (meanLuma < 42.0) {
+                                        // Adapt exposure gently if lighting is overly bright/washed out
+                                        runCatching {
+                                            val cam = boundCamera
+                                            if (cam != null) {
+                                                val expRange = cam.cameraInfo.exposureState.exposureCompensationRange
+                                                val desiredEv = when {
+                                                    quality.meanLuma > 195.0 -> -1
+                                                    quality.meanLuma < 68.0 -> 1
+                                                    else -> 0
+                                                }.coerceIn(expRange.lower, expRange.upper)
+                                                if (cam.cameraInfo.exposureState.exposureCompensationIndex != desiredEv) {
+                                                    cam.cameraControl.setExposureCompensationIndex(desiredEv)
+                                                }
+                                            }
+                                        }
+
+                                        if (quality.meanLuma < 45.0) {
                                             stableHoldCount = 0
                                             faceReady = false
                                             isTooCloseOrBad = true
+                                            detectedFaceNorm = null
                                             scanProgress = 0.05f
                                             liveHint = "Too dark — move to brighter lighting"
                                             return@addOnSuccessListener
                                         }
 
-                                        if (face == null) {
+                                        if (quality.meanLuma > 218.0) {
+                                            stableHoldCount = 0
+                                            faceReady = false
+                                            isTooCloseOrBad = true
+                                            detectedFaceNorm = null
+                                            scanProgress = 0.08f
+                                            liveHint = "Too bright — avoid harsh backlight or glare"
+                                            return@addOnSuccessListener
+                                        }
+
+                                        if (faces.isEmpty()) {
                                             stableHoldCount = 0
                                             faceReady = false
                                             isTooCloseOrBad = false
+                                            detectedFaceNorm = null
                                             scanProgress = 0f
                                             liveHint = "Position your face inside the circle"
                                             return@addOnSuccessListener
                                         }
 
+                                        if (faces.size > 1) {
+                                            stableHoldCount = 0
+                                            faceReady = false
+                                            isTooCloseOrBad = true
+                                            detectedFaceNorm = null
+                                            scanProgress = 0.12f
+                                            liveHint = "Only one face should be visible"
+                                            return@addOnSuccessListener
+                                        }
+
+                                        val face = faces.first()
                                         val box = face.boundingBox
                                         val cx = box.centerX().toFloat() / imgW.coerceAtLeast(1)
                                         val cy = box.centerY().toFloat() / imgH.coerceAtLeast(1)
                                         val sizeFrac = box.width().toFloat() / imgW.coerceAtLeast(1)
                                         val yaw = abs(face.headEulerAngleY)
                                         val pitch = abs(face.headEulerAngleX)
-                                        val leftEyeOpen = face.leftEyeOpenProbability ?: 0.8f
-                                        val rightEyeOpen = face.rightEyeOpenProbability ?: 0.8f
+                                        val roll = abs(face.headEulerAngleZ)
+                                        val leftEyeOpen = face.leftEyeOpenProbability ?: 0.85f
+                                        val rightEyeOpen = face.rightEyeOpenProbability ?: 0.85f
+                                        val landmarksOk = hasAllFaceLandmarks(face)
+
+                                        // Mirror horizontally for front preview normalized display
+                                        val normLeft = 1f - (box.right.toFloat() / imgW.coerceAtLeast(1))
+                                        val normRight = 1f - (box.left.toFloat() / imgW.coerceAtLeast(1))
+                                        val normTop = box.top.toFloat() / imgH.coerceAtLeast(1)
+                                        val normBottom = box.bottom.toFloat() / imgH.coerceAtLeast(1)
+                                        detectedFaceNorm = RectF(
+                                            normLeft.coerceIn(0f, 1f),
+                                            normTop.coerceIn(0f, 1f),
+                                            normRight.coerceIn(0f, 1f),
+                                            normBottom.coerceIn(0f, 1f)
+                                        )
+
+                                        // Continuously lock AE/AF metering on the centered face region
+                                        if (now - lastMeteredMs > 1800L) {
+                                            lastMeteredMs = now
+                                            runCatching {
+                                                val cam = boundCamera
+                                                if (cam != null) {
+                                                    val pt = SurfaceOrientedMeteringPointFactory(1f, 1f)
+                                                        .createPoint(cx.coerceIn(0.2f, 0.8f), cy.coerceIn(0.2f, 0.8f))
+                                                    val action = FocusMeteringAction.Builder(
+                                                        pt,
+                                                        FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                                                    )
+                                                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                                        .build()
+                                                    cam.cameraControl.startFocusAndMetering(action)
+                                                }
+                                            }
+                                        }
 
                                         when {
-                                            sizeFrac > 0.64f -> {
+                                            sizeFrac > 0.62f -> {
                                                 stableHoldCount = 0
                                                 faceReady = false
                                                 isTooCloseOrBad = true
@@ -409,39 +555,53 @@ fun FaceLivenessScreen(
                                                 scanProgress = 0.18f
                                                 liveHint = "Move slightly closer to camera"
                                             }
-                                            cx !in 0.28f..0.72f || cy !in 0.24f..0.74f -> {
+                                            cx !in 0.30f..0.70f || cy !in 0.25f..0.72f -> {
                                                 stableHoldCount = 0
                                                 faceReady = false
                                                 isTooCloseOrBad = false
                                                 scanProgress = 0.25f
                                                 liveHint = "Center your face inside the circle"
                                             }
-                                            yaw > 13f || pitch > 13f -> {
+                                            !landmarksOk -> {
+                                                stableHoldCount = 0
+                                                faceReady = false
+                                                isTooCloseOrBad = true
+                                                scanProgress = 0.30f
+                                                liveHint = "Keep eyes, nose, and mouth clearly visible"
+                                            }
+                                            yaw > 11f || pitch > 11f || roll > 11f -> {
                                                 stableHoldCount = 0
                                                 faceReady = false
                                                 isTooCloseOrBad = false
-                                                scanProgress = 0.35f
+                                                scanProgress = 0.38f
                                                 liveHint = "Look straight ahead at the camera"
                                             }
-                                            leftEyeOpen < 0.35f || rightEyeOpen < 0.35f -> {
+                                            leftEyeOpen < 0.45f || rightEyeOpen < 0.45f -> {
                                                 stableHoldCount = 0
                                                 faceReady = false
                                                 isTooCloseOrBad = false
-                                                scanProgress = 0.40f
-                                                liveHint = "Keep your eyes clearly open"
+                                                scanProgress = 0.44f
+                                                liveHint = "Keep both eyes clearly open"
+                                            }
+                                            quality.sharpness < 5.5 -> {
+                                                stableHoldCount = (stableHoldCount - 1).coerceAtLeast(0)
+                                                faceReady = false
+                                                isTooCloseOrBad = false
+                                                scanProgress = 0.50f
+                                                liveHint = "Hold still for a sharp photo"
                                             }
                                             else -> {
                                                 stableHoldCount++
                                                 faceReady = true
                                                 isTooCloseOrBad = false
-                                                val p = (stableHoldCount / 7f).coerceIn(0.15f, 1f)
+                                                val p = (stableHoldCount / 6f).coerceIn(0.2f, 1f)
                                                 scanProgress = p
                                                 liveHint = if (p >= 1f) {
-                                                    "Taking photo..."
+                                                    "Taking clear photo..."
                                                 } else {
                                                     "Hold steady... ${(p * 100).roundToInt()}%"
                                                 }
-                                                if (stableHoldCount >= 7) {
+                                                if (stableHoldCount >= 6) {
                                                     captureStraightPortrait()
                                                 }
                                             }
@@ -455,13 +615,24 @@ fun FaceLivenessScreen(
 
                     imageCapture = capture
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
+                    val camera = cameraProvider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_FRONT_CAMERA,
                         preview,
                         capture,
                         analysis
                     )
+                    boundCamera = camera
+                    runCatching {
+                        val pt = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.45f)
+                        val action = FocusMeteringAction.Builder(
+                            pt,
+                            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                        )
+                            .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                            .build()
+                        camera.cameraControl.startFocusAndMetering(action)
+                    }
                 } catch (e: Exception) {
                     cameraError = e.message ?: "Unable to start front camera"
                 }
@@ -478,7 +649,7 @@ fun FaceLivenessScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Single Circular Aperture with Animated Sweep Progress Ring
+        // Single Circular Aperture with Animated Sweep Progress Ring + Subtle Live Face Corners
         val ringColor = when {
             isTooCloseOrBad -> ErrorRed
             faceReady -> SuccessGreen
@@ -515,6 +686,27 @@ fun FaceLivenessScreen(
                 size = Size(circleDiameter + arcPad * 2f, circleDiameter + arcPad * 2f),
                 style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
             )
+
+            // Subtle corner reticle on locked face
+            val fRect = detectedFaceNorm
+            if (fRect != null && faceReady) {
+                val fx1 = (fRect.left * size.width).coerceIn(left, left + circleDiameter)
+                val fy1 = (fRect.top * size.height).coerceIn(top, top + circleDiameter)
+                val fx2 = (fRect.right * size.width).coerceIn(left, left + circleDiameter)
+                val fy2 = (fRect.bottom * size.height).coerceIn(top, top + circleDiameter)
+                val corner = 14.dp.toPx()
+                val strokeW = 2.4.dp.toPx()
+                if (fx2 - fx1 > 32f && fy2 - fy1 > 32f) {
+                    drawLine(SuccessGreen, Offset(fx1, fy1 + corner), Offset(fx1, fy1), strokeW, StrokeCap.Round)
+                    drawLine(SuccessGreen, Offset(fx1, fy1), Offset(fx1 + corner, fy1), strokeW, StrokeCap.Round)
+                    drawLine(SuccessGreen, Offset(fx2 - corner, fy1), Offset(fx2, fy1), strokeW, StrokeCap.Round)
+                    drawLine(SuccessGreen, Offset(fx2, fy1), Offset(fx2, fy1 + corner), strokeW, StrokeCap.Round)
+                    drawLine(SuccessGreen, Offset(fx1, fy2 - corner), Offset(fx1, fy2), strokeW, StrokeCap.Round)
+                    drawLine(SuccessGreen, Offset(fx1, fy2), Offset(fx1 + corner, fy2), strokeW, StrokeCap.Round)
+                    drawLine(SuccessGreen, Offset(fx2 - corner, fy2), Offset(fx2, fy2), strokeW, StrokeCap.Round)
+                    drawLine(SuccessGreen, Offset(fx2, fy2), Offset(fx2, fy2 - corner), strokeW, StrokeCap.Round)
+                }
+            }
         }
 
         // Minimal Top Header: Close + Clean Circular Scan Title/Percentage Pill
@@ -552,7 +744,8 @@ fun FaceLivenessScreen(
                         text = if (pct > 0) "Face Scan • $pct%" else "Face Verification",
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
@@ -560,7 +753,7 @@ fun FaceLivenessScreen(
             Spacer(modifier = Modifier.size(48.dp))
         }
 
-        // Minimal Bottom Floating Status Pill (replaces 5-segment progress block)
+        // Minimal Bottom Floating Status Pill
         Surface(
             color = Color(0xFF0F172A).copy(alpha = 0.88f),
             shape = RoundedCornerShape(50),
@@ -585,27 +778,57 @@ fun FaceLivenessScreen(
     }
 }
 
-private fun estimateFrameLuma(proxy: ImageProxy): Double {
-    val plane = proxy.planes.firstOrNull() ?: return 120.0
+private data class FaceFrameQuality(
+    val meanLuma: Double,
+    val sharpness: Double
+)
+
+private fun hasAllFaceLandmarks(face: Face): Boolean {
+    return face.getLandmark(FaceLandmark.LEFT_EYE) != null &&
+        face.getLandmark(FaceLandmark.RIGHT_EYE) != null &&
+        face.getLandmark(FaceLandmark.NOSE_BASE) != null
+}
+
+private fun evaluateFaceFrameQuality(proxy: ImageProxy): FaceFrameQuality {
+    val plane = proxy.planes.firstOrNull() ?: return FaceFrameQuality(120.0, 10.0)
     val buffer = plane.buffer
     val rowStride = plane.rowStride
     val w = proxy.width
     val h = proxy.height
     var sum = 0L
+    var edgeSum = 0L
     var count = 0
-    val stepX = (w / 12).coerceAtLeast(4)
-    val stepY = (h / 12).coerceAtLeast(4)
-    for (y in (h / 4) until (3 * h / 4) step stepY) {
+    val stepX = (w / 18).coerceAtLeast(3)
+    val stepY = (h / 18).coerceAtLeast(3)
+    val startY = h / 4
+    val endY = (3 * h / 4) - stepY
+    val startX = w / 4
+    val endX = (3 * w / 4) - stepX
+    for (y in startY until endY step stepY) {
         val rowOff = y * rowStride
-        for (x in (w / 4) until (3 * w / 4) step stepX) {
+        val nextRowOff = (y + stepY) * rowStride
+        for (x in startX until endX step stepX) {
             val idx = rowOff + x
-            if (idx in 0 until buffer.limit()) {
-                sum += (buffer.get(idx).toInt() and 0xFF)
+            val rightIdx = rowOff + x + stepX
+            val downIdx = nextRowOff + x
+            if (idx in 0 until buffer.limit() && rightIdx in 0 until buffer.limit() && downIdx in 0 until buffer.limit()) {
+                val p = buffer.get(idx).toInt() and 0xFF
+                val pr = buffer.get(rightIdx).toInt() and 0xFF
+                val pd = buffer.get(downIdx).toInt() and 0xFF
+                sum += p
+                edgeSum += (abs(p - pr) + abs(p - pd))
                 count++
             }
         }
     }
-    return if (count > 0) sum.toDouble() / count else 120.0
+    return if (count > 0) {
+        FaceFrameQuality(
+            meanLuma = sum.toDouble() / count,
+            sharpness = edgeSum.toDouble() / count
+        )
+    } else {
+        FaceFrameQuality(120.0, 10.0)
+    }
 }
 
 private fun faceImageProxyToRotatedBitmap(image: ImageProxy): Bitmap? {
@@ -621,8 +844,52 @@ private fun faceImageProxyToRotatedBitmap(image: ImageProxy): Bitmap? {
     return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
 }
 
+private fun cropCrispFacePortrait(source: Bitmap, faceBox: android.graphics.Rect?): Bitmap {
+    val w = source.width
+    val h = source.height
+    if (faceBox == null || w <= 0 || h <= 0) {
+        val side = min(w, h)
+        val left = ((w - side) / 2).coerceAtLeast(0)
+        val top = ((h - side) / 2).coerceAtLeast(0)
+        return Bitmap.createBitmap(source, left, top, side.coerceAtLeast(1), side.coerceAtLeast(1))
+    }
+    val boxSize = max(faceBox.width(), faceBox.height())
+    val targetSide = (boxSize * 1.9f).roundToInt().coerceIn(240, min(w, h))
+    val cx = faceBox.centerX()
+    val cy = (faceBox.centerY() - boxSize * 0.05f).roundToInt()
+    val left = (cx - targetSide / 2).coerceIn(0, (w - targetSide).coerceAtLeast(0))
+    val top = (cy - targetSide / 2).coerceIn(0, (h - targetSide).coerceAtLeast(0))
+    val cropW = targetSide.coerceAtMost(w - left).coerceAtLeast(1)
+    val cropH = targetSide.coerceAtMost(h - top).coerceAtLeast(1)
+    return Bitmap.createBitmap(source, left, top, cropW, cropH)
+}
+
+private fun enhancePortraitClarity(source: Bitmap): Bitmap {
+    return try {
+        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(out)
+        val contrast = 1.05f
+        val translate = (-0.5f * contrast + 0.5f) * 255f
+        val matrix = ColorMatrix(
+            floatArrayOf(
+                contrast, 0f, 0f, 0f, translate,
+                0f, contrast, 0f, 0f, translate,
+                0f, 0f, contrast, 0f, translate,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(matrix)
+        }
+        canvas.drawBitmap(source, 0f, 0f, paint)
+        out
+    } catch (_: Exception) {
+        source
+    }
+}
+
 private fun compressPortraitJpegUnder5Mb(source: Bitmap): ByteArray {
-    val maxDim = 1080
+    val maxDim = 1200
     val scale = minOf(maxDim.toFloat() / max(source.width, 1), maxDim.toFloat() / max(source.height, 1), 1f)
     val resized = if (scale < 1f) {
         Bitmap.createScaledBitmap(
@@ -634,13 +901,13 @@ private fun compressPortraitJpegUnder5Mb(source: Bitmap): ByteArray {
     } else {
         source
     }
-    var quality = 88
+    var quality = 94
     var bytes: ByteArray
     do {
         val baos = ByteArrayOutputStream()
         resized.compress(Bitmap.CompressFormat.JPEG, quality, baos)
         bytes = baos.toByteArray()
-        quality -= 10
-    } while (bytes.size > 4_800_000 && quality >= 40)
+        quality -= 8
+    } while (bytes.size > 4_800_000 && quality >= 50)
     return bytes
 }

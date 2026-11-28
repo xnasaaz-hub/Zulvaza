@@ -724,10 +724,28 @@ fun CnicLiveCameraOverlayScreen(
                                     var faceNormRect: RectF? = null
                                     var faceSideStr: String? = null
 
-                                    val cardStructureSeen = metrics.meanLuma in 48.0..208.0 &&
-                                        metrics.edgeScore >= 6.8 &&
-                                        metrics.borderContrast >= 5.8 &&
+                                    val cardStructureSeen = metrics.meanLuma in 55.0..195.0 &&
+                                        metrics.edgeScore >= 7.2 &&
+                                        metrics.borderContrast >= 6.0 &&
                                         metrics.quadrantsWithTexture >= 3
+
+                                    // Adapt exposure dynamically to keep card text crisp without blowing out highlights
+                                    runCatching {
+                                        val cam = boundCamera
+                                        if (cam != null) {
+                                            val expRange = cam.cameraInfo.exposureState.exposureCompensationRange
+                                            val desiredEv = when {
+                                                metrics.meanLuma > 185.0 -> -2
+                                                metrics.meanLuma > 135.0 -> -1
+                                                metrics.meanLuma < 72.0 -> 1
+                                                else -> 0
+                                            }
+                                            val clampedEv = desiredEv.coerceIn(expRange.lower, expRange.upper)
+                                            if (cam.cameraInfo.exposureState.exposureCompensationIndex != clampedEv) {
+                                                cam.cameraControl.setExposureCompensationIndex(clampedEv)
+                                            }
+                                        }
+                                    }
 
                                     if (cardStructureSeen) {
                                         val analysisBitmap = yuvImageProxyToCroppedCardBitmap(
@@ -784,14 +802,14 @@ fun CnicLiveCameraOverlayScreen(
                                     mainExecutor.execute {
                                         if (isCapturing || showSuccessTick) return@execute
                                         when {
-                                            metrics.meanLuma < 48.0 -> {
+                                            metrics.meanLuma < 55.0 -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = false
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
                                                 liveHint = "Too dark — move to brighter light or tap flash"
                                             }
-                                            metrics.meanLuma > 208.0 -> {
+                                            metrics.meanLuma > 195.0 -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = false
                                                 featureReadyState = false
@@ -1421,8 +1439,8 @@ private fun enhanceCapturedCnicClarity(source: Bitmap): Bitmap {
     return try {
         val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val canvas = AndroidCanvas(out)
-        val contrast = 1.07f
-        val translate = (-0.5f * contrast + 0.5f) * 255f - 5f
+        val contrast = 1.09f
+        val translate = (-0.5f * contrast + 0.5f) * 255f - 4f
         val matrix = ColorMatrix(
             floatArrayOf(
                 contrast, 0f, 0f, 0f, translate,

@@ -977,7 +977,7 @@ fun VerificationScreen(
                                     userEditedName = true
                                     scanMismatches = emptyList()
                                 },
-                                label = { Text("Full Legal Name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Full Legal Name", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
@@ -997,8 +997,8 @@ fun VerificationScreen(
                                     userEditedCnic = true
                                     scanMismatches = emptyList()
                                 },
-                                label = { Text("CNIC Number", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                placeholder = { Text("12345-1234567-1", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("CNIC Number", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("12345-1234567-1", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
                                 visualTransformation = remember { CnicVisualTransformation() },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1006,6 +1006,7 @@ fun VerificationScreen(
                                     Text(
                                         "${cnicDigits.length}/13 digits",
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
@@ -1228,8 +1229,8 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = phoneDigits,
                                 onValueChange = { raw -> phoneDigits = Formatters.sanitizeLocalPakistanPhone(raw) },
-                                label = { Text("Mobile Phone (11 digits)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                placeholder = { Text("03001234567", maxLines = 1) },
+                                label = { Text("Mobile Phone (11 digits)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("03001234567", maxLines = 1, softWrap = false) },
                                 leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
                                 supportingText = {
                                     Text(
@@ -1239,6 +1240,7 @@ fun VerificationScreen(
                                             "${phoneDigits.length}/11 digits"
                                         },
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
@@ -1260,14 +1262,15 @@ fun VerificationScreen(
                                 onValueChange = { raw ->
                                     whatsappDigits10 = raw.filter { it.isDigit() }.take(10)
                                 },
-                                label = { Text("WhatsApp Number (10 digits)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                placeholder = { Text("3001234567", maxLines = 1) },
+                                label = { Text("WhatsApp (10 digits)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("3001234567", maxLines = 1, softWrap = false) },
                                 prefix = {
                                     Text(
                                         text = "+92 ",
                                         fontWeight = FontWeight.Bold,
                                         color = ZulvazaOrange,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 },
                                 leadingIcon = {
@@ -1286,6 +1289,7 @@ fun VerificationScreen(
                                             "${whatsappDigits10.length}/10 digits after +92"
                                         },
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
@@ -1327,8 +1331,8 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = city,
                                 onValueChange = { city = it },
-                                label = { Text("City", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                placeholder = { Text("Quetta", maxLines = 1) },
+                                label = { Text("City", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("Quetta", maxLines = 1, softWrap = false) },
                                 leadingIcon = { Icon(Icons.Default.LocationCity, contentDescription = null) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
@@ -1344,8 +1348,8 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = state,
                                 onValueChange = { state = it },
-                                label = { Text("Province / State", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                placeholder = { Text("Balochistan", maxLines = 1) },
+                                label = { Text("Province / State", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("Balochistan", maxLines = 1, softWrap = false) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
@@ -1360,7 +1364,7 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = street,
                                 onValueChange = { street = it },
-                                label = { Text("Street / Sector / Block", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Street / Sector / Block", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
@@ -1375,7 +1379,7 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = address,
                                 onValueChange = { address = it },
-                                label = { Text("Full Address Line 1", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Full Address Line 1", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
@@ -1390,7 +1394,7 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = address2,
                                 onValueChange = { address2 = it },
-                                label = { Text("Address Line 2 (Optional)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Address Line 2 (Optional)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
@@ -1404,8 +1408,8 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = zipCode,
                                 onValueChange = { raw -> zipCode = raw.filter { it.isDigit() }.take(5) },
-                                label = { Text("Postal / Zip Code (5 digits)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                placeholder = { Text("54000", maxLines = 1) },
+                                label = { Text("Postal / Zip Code", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("54000", maxLines = 1, softWrap = false) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 isError = zipCode.isNotEmpty() && zipCode.length != 5,

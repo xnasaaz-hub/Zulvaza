@@ -7,8 +7,14 @@ This project includes a GitHub Actions workflow at `.github/workflows/build-apk.
 - **Release APK & Base AAB (`my-upload-key.jks`)**: Automatically built (`*-release.apk` and Play-ready base `*-release.aab`) and signed once you add your 3 signing secrets to GitHub. `app/build.gradle.kts` expects key alias `upload`.
 
 ## 2. Create Your Release Signing Key (One-Time)
-Run this on your computer (with Java JDK installed):
 
+### Option A: Directly Inside GitHub (No PC Required)
+1. Open your GitHub repository → **Actions** tab → **Generate Signing Key & Base64 File**.
+2. Click **Run workflow**, enter your store details (`CN`, `OU`, City, Province, Country) and choose a `store_password` & `key_password` (min 6 characters).
+3. Download the **`zulvaza-signing-key-files`** ZIP artifact — it contains `my-upload-key.jks`, `RELEASE_KEYSTORE_BASE64.txt`, and `HOW_TO_ADD_SECRETS_URDU.txt`.
+4. Keep `my-upload-key.jks` backed up safely outside the repo, copy `RELEASE_KEYSTORE_BASE64.txt` for Step 3 below, and delete that workflow run after downloading.
+
+### Option B: On Your Computer (with Java JDK installed)
 ```bash
 keytool -genkeypair -v -keystore my-upload-key.jks \
   -alias upload -keyalg RSA -keysize 2048 -validity 10000 \

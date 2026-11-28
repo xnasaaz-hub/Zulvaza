@@ -625,67 +625,37 @@ fun StoreProfileScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
-                if (slugHandle != null) {
-                    Surface(
-                        color = ZulvazaOrange.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                copyToClipboard(context, "Storefront URL", storefrontUrl)
-                                onToast("Copied $storefrontUrl", false)
-                            }
-                            .testTag("copy_store_handle_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "zulvaza.com/shop/$slugHandle",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ZulvazaOrange,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy storefront URL",
-                                tint = ZulvazaOrange,
-                                modifier = Modifier.size(13.dp)
-                            )
+            if (slugHandle != null) {
+                Surface(
+                    color = ZulvazaOrange.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            copyToClipboard(context, "Storefront URL", storefrontUrl)
+                            onToast("Copied $storefrontUrl", false)
                         }
-                    }
-                }
-
-                if (sellerLocationLabel.isNotBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(50)
+                        .testTag("copy_store_handle_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.LocationOn,
-                                contentDescription = null,
-                                tint = ZulvazaOrange,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = sellerLocationLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        Text(
+                            text = "zulvaza.com/shop/$slugHandle",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ZulvazaOrange,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy storefront URL",
+                            tint = ZulvazaOrange,
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
                 }
             }
@@ -724,6 +694,50 @@ fun StoreProfileScreen(
                             label = SocialPlatform.fromKey(sp.platform).displayName,
                             onClick = { openExternalUrl(context, sp.url) }
                         )
+                    }
+                }
+            }
+
+            if (sellerLocationLabel.isNotBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = ZulvazaOrange.copy(alpha = 0.12f),
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = null,
+                                    tint = ZulvazaOrange,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Store Location",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = sellerLocationLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("store_about_location")
+                            )
+                        }
                     }
                 }
             }
