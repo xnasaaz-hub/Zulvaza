@@ -33,10 +33,10 @@ Open your GitHub repository → **Settings → Secrets and variables → Actions
 2. `STORE_PASSWORD` — your keystore password
 3. `KEY_PASSWORD` — your `upload` key password
 
-## 4. Publishing an In-App Update
-1. Increment `versionCode` and `versionName` in `app/build.gradle.kts` (for example `versionCode = 4`, `versionName = "1.3.0"`).
-2. Commit and push to `main` (or trigger **Run workflow** manually in **Actions**).
-3. GitHub Actions creates/updates the release tag (`v1.3.0`), attaches the signed APK(s), and marks it as **Latest**.
-4. Inside ZULVAZA Seller Center → **Settings → App Updates → Check for Updates**, sellers will see the update and can download & install it directly.
+## 4. Automatic Versioning & Releases
+1. Every push to `main` (or manual **Run workflow** in **Actions**) automatically increments `versionCode` and `versionName` (`1.3.<run_number>`) and creates a fresh **Latest** GitHub Release (`v1.3.<run_number>`).
+2. When your 3 signing secrets are configured, GitHub Releases publishes your **signed slim Release APKs** (`arm64-v8a` for modern phones and `armeabi-v7a` for 32-bit phones) plus your **Play Store `.aab` base bundle** (`*-play-store.aab`).
+3. Inside ZULVAZA Seller Center → **Settings → App Updates → Check for Updates**, sellers see the new release and can open the download safely in their browser.
+4. To eliminate Play Protect / OEM "unverified source" sideload notices for all buyers and sellers, upload the signed `*-play-store.aab` bundle to **Google Play Console**.
 
 > **Important Android Rule**: A Debug-signed app can only update in-place to a newer Debug APK, and a Release-signed app can only update in-place to a newer Release APK signed with the same keystore.

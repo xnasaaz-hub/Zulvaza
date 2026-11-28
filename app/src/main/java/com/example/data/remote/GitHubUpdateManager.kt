@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,8 +11,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 data class ReleaseApkAssetCandidate(
@@ -50,13 +46,6 @@ sealed class AppUpdateStatus {
     data object Checking : AppUpdateStatus()
     data class UpToDate(val currentVersion: String, val checkedTag: String?) : AppUpdateStatus()
     data class UpdateAvailable(val release: GitHubReleaseInfo) : AppUpdateStatus()
-    data class Downloading(
-        val release: GitHubReleaseInfo,
-        val progress: Float,
-        val downloadedBytes: Long,
-        val totalBytes: Long
-    ) : AppUpdateStatus()
-    data class ReadyToInstall(val release: GitHubReleaseInfo, val apkFile: File) : AppUpdateStatus()
     data class Error(val message: String, val htmlUrl: String? = null) : AppUpdateStatus()
 }
 
@@ -83,7 +72,8 @@ object GitHubUpdateManager {
             json = latestJson,
             currentVersionName = BuildConfig.VERSION_NAME,
             currentVersionCode = BuildConfig.VERSION_CODE,
-            isCurrentDebugBuild = BuildConfig.DEBUG
+            isCurrentDebugBuild = BuildConfig.DEBUG,
+            supportedAbis = Build.SUPPORTED_ABIS?.toList().orEmpty()
         )
     }
 
@@ -144,7 +134,8 @@ object GitHubUpdateManager {
         json: JSONObject,
         currentVersionName: String,
         currentVersionCode: Int,
-        isCurrentDebugBuild: Boolean
+        isCurrentDebugBuild: Boolean,
+        supportedAbis: List<String> = emptyList()
     ): GitHubReleaseInfo {
         val tag = json.optString("tag_name").ifBlank { json.optString("name") }
         val remoteVersion = normalizeVersion(tag)
@@ -172,7 +163,7 @@ object GitHubUpdateManager {
             }
         }
 
-        val selected = selectBestApkAsset(candidates, isCurrentDebugBuild)
+        val selected = selectBestApkAsset(candidates, isCurrentDebugBuild, supportedAbis)
         val newer = isReleaseNewer(
             remoteVersion = remoteVersion,
             remoteBuildCode = remoteBuildCode,
@@ -199,14 +190,26 @@ object GitHubUpdateManager {
 
     fun selectBestApkAsset(
         candidates: List<ReleaseApkAssetCandidate>,
-        isCurrentDebugBuild: Boolean
+        isCurrentDebugBuild: Boolean,
+        supportedAbis: List<String> = emptyList()
     ): SelectedReleaseApk? {
         if (candidates.isEmpty()) return null
         val debugAssets = candidates.filter { it.name.contains("debug", ignoreCase = true) }
         val releaseAssets = candidates.filterNot { it.name.contains("debug", ignoreCase = true) }
 
+        fun pickByAbi(pool: List<ReleaseApkAssetCandidate>): ReleaseApkAssetCandidate? {
+            if (pool.isEmpty()) return null
+            for (abi in supportedAbis) {
+                val matched = pool.firstOrNull { it.name.contains(abi, ignoreCase = true) }
+                if (matched != null) return matched
+            }
+            return pool.firstOrNull { it.name.contains("universal", ignoreCase = true) }
+                ?: pool.firstOrNull { it.name.contains("release", ignoreCase = true) }
+                ?: pool.firstOrNull()
+        }
+
         return if (isCurrentDebugBuild) {
-            val matchingDebug = debugAssets.firstOrNull()
+            val matchingDebug = pickByAbi(debugAssets)
             if (matchingDebug != null) {
                 SelectedReleaseApk(
                     asset = matchingDebug,
@@ -214,7 +217,7 @@ object GitHubUpdateManager {
                     isCompatibleSignature = true
                 )
             } else {
-                val fallbackRelease = releaseAssets.first()
+                val fallbackRelease = pickByAbi(releaseAssets) ?: candidates.first()
                 SelectedReleaseApk(
                     asset = fallbackRelease,
                     isDebugAsset = false,
@@ -222,9 +225,7 @@ object GitHubUpdateManager {
                 )
             }
         } else {
-            val matchingRelease = releaseAssets.firstOrNull {
-                it.name.contains("release", ignoreCase = true)
-            } ?: releaseAssets.firstOrNull()
+            val matchingRelease = pickByAbi(releaseAssets)
             if (matchingRelease != null) {
                 SelectedReleaseApk(
                     asset = matchingRelease,
@@ -232,7 +233,7 @@ object GitHubUpdateManager {
                     isCompatibleSignature = true
                 )
             } else {
-                val fallbackDebug = debugAssets.first()
+                val fallbackDebug = pickByAbi(debugAssets) ?: candidates.first()
                 SelectedReleaseApk(
                     asset = fallbackDebug,
                     isDebugAsset = true,
@@ -260,91 +261,21 @@ object GitHubUpdateManager {
         return remoteBuildCode != null && remoteBuildCode > currentBuildCode
     }
 
-    suspend fun downloadApk(
-        context: Context,
-        release: GitHubReleaseInfo,
-        onProgress: (Float, Long, Long) -> Unit
-    ): File = withContext(Dispatchers.IO) {
-        val url = release.apkDownloadUrl
-            ?: throw IllegalStateException("No APK installer attached to release ${release.tagName}")
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { old -> if (old.isFile) old.delete() }
-        val targetName = (release.apkFileName ?: "zulvaza-seller-${release.versionName}.apk")
-            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val destFile = File(dir, targetName)
-
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/octet-stream")
-            .header("User-Agent", "ZulvazaSellerCenter/${BuildConfig.VERSION_NAME}")
-            .get()
-            .build()
-
-        client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("APK download failed (${resp.code})")
-            }
-            val body = resp.body ?: throw IllegalStateException("Empty APK response")
-            val total = body.contentLength().takeIf { it > 0 } ?: release.apkSizeBytes
-            body.byteStream().use { input ->
-                FileOutputStream(destFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    var readTotal = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        readTotal += read
-                        val progress = if (total > 0L) {
-                            (readTotal.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        onProgress(progress, readTotal, total)
-                    }
-                    output.flush()
-                }
-            }
-        }
-
-        // Verify valid APK (ZIP magic header 'P''K')
-        val isValidApk = destFile.exists() && destFile.length() > 65536L && run {
-            val header = ByteArray(2)
-            destFile.inputStream().use { it.read(header) == 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte() }
-        }
-        if (!isValidApk) {
-            destFile.delete()
-            throw IllegalStateException("Downloaded update package is invalid or incomplete. Try again or download from Releases.")
-        }
-        destFile
-    }
-
-    fun launchApkInstaller(context: Context, apkFile: File): Boolean {
-        if (!apkFile.exists()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !context.packageManager.canRequestPackageInstalls()
-        ) {
-            val settingsIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            ).apply {
+    /**
+     * Opens the official release page or direct release download URL in the system browser
+     * via Intent.ACTION_VIEW without requesting REQUEST_INSTALL_PACKAGES.
+     */
+    fun openUpdateInBrowser(context: Context, release: GitHubReleaseInfo): Boolean {
+        val targetUrl = release.apkDownloadUrl?.takeIf { it.isNotBlank() }
+            ?: release.htmlUrl.takeIf { it.isNotBlank() }
+            ?: return false
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(settingsIntent)
-            return false
-        }
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(installIntent)
-        return true
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     private fun normalizeVersion(raw: String): String {

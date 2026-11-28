@@ -478,8 +478,7 @@ private fun MainSellerShell(
                 onRefreshDevices = viewModel::refreshActiveDevices,
                 onRemoveDevice = viewModel::removeDeviceSession,
                 onCheckForUpdate = viewModel::checkForAppUpdate,
-                onDownloadUpdate = viewModel::downloadAndInstallUpdate,
-                onInstallUpdate = viewModel::installDownloadedUpdate,
+                onDownloadUpdate = viewModel::openUpdateDownload,
                 onSignOut = viewModel::signOut,
                 onToast = viewModel::showToast,
                 onBack = {

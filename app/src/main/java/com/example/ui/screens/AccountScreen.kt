@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LaptopMac
@@ -67,7 +66,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -173,7 +171,6 @@ fun AccountScreen(
     onRemoveDevice: (String) -> Unit,
     onCheckForUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit,
     onSignOut: () -> Unit,
     onToast: (String, Boolean) -> Unit,
     onBack: () -> Unit
@@ -286,7 +283,6 @@ fun AccountScreen(
             updateStatus = appUpdateStatus,
             onCheckForUpdate = onCheckForUpdate,
             onDownloadUpdate = onDownloadUpdate,
-            onInstallUpdate = onInstallUpdate,
             onBack = { subScreen = AccountSubScreen.MENU }
         )
 
@@ -2051,7 +2047,6 @@ private fun UpdatesSubScreen(
     updateStatus: AppUpdateStatus,
     onCheckForUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -2111,7 +2106,7 @@ private fun UpdatesSubScreen(
 
                 Button(
                     onClick = onCheckForUpdate,
-                    enabled = updateStatus !is AppUpdateStatus.Checking && updateStatus !is AppUpdateStatus.Downloading,
+                    enabled = updateStatus !is AppUpdateStatus.Checking,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2271,7 +2266,7 @@ private fun UpdatesSubScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = onDownloadUpdate,
-                            enabled = !rel.apkDownloadUrl.isNullOrBlank(),
+                            enabled = !rel.apkDownloadUrl.isNullOrBlank() || rel.htmlUrl.isNotBlank(),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2280,7 +2275,7 @@ private fun UpdatesSubScreen(
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                if (rel.apkDownloadUrl.isNullOrBlank()) "Installer unavailable" else "Download & Install Update",
+                                if (rel.apkDownloadUrl.isNullOrBlank()) "Open Update Page" else "Download Update in Browser",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -2297,91 +2292,6 @@ private fun UpdatesSubScreen(
                                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Open Release Page", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-
-            is AppUpdateStatus.Downloading -> {
-                val pct = (updateStatus.progress * 100).toInt().coerceIn(0, 100)
-                val dlMb = updateStatus.downloadedBytes / (1024.0 * 1024.0)
-                val totalMb = updateStatus.totalBytes / (1024.0 * 1024.0)
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Downloading v${updateStatus.release.versionName}...", style = MaterialTheme.typography.titleSmall)
-                            Text("$pct%", fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, color = ZulvazaOrange)
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            progress = { updateStatus.progress },
-                            color = ZulvazaOrange,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (updateStatus.totalBytes > 0) {
-                                String.format("%.1f / %.1f MB", dlMb, totalMb)
-                            } else {
-                                String.format("%.1f MB downloaded", dlMb)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            is AppUpdateStatus.ReadyToInstall -> {
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = SuccessGreenSoft),
-                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                "Update v${updateStatus.release.versionName} Ready",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = SuccessGreen,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
-                            onClick = onInstallUpdate,
-                            colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 50.dp)
-                        ) {
-                            Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Install Update", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (updateStatus.release.htmlUrl.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(
-                                onClick = { runCatching { uriHandler.openUri(updateStatus.release.htmlUrl) } },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Having trouble? Download from Release Page", color = SuccessGreen)
                             }
                         }
                     }

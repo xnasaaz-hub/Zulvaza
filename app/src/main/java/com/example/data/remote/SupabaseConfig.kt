@@ -20,9 +20,9 @@ object SupabaseConfig {
     const val DEFAULT_GITHUB_REPO = "xnasaaz-hub/Zulvaza-Seller-Center"
 
     val CURRENT_VERSION_CHANGELOG = listOf(
-        "Smart CNIC Card + Face Detection scanner: detects the physical card and printed face (left or right) to capture clean photos instantly",
-        "Background CNIC OCR & server match verification runs automatically after upload",
-        "Automatic GitHub Release publishing and improved in-app APK updater with signature matching",
-        "5-step verification flow with directional face liveness, store logo/banner cropper, and real-time notifications"
+        "Refreshed crisp ZULVAZA launcher icon without cropped text",
+        "Removed REQUEST_INSTALL_PACKAGES and enabled R8 release shrinking for faster, lighter installs",
+        "Automatic incremental GitHub version & release tagging on every build",
+        "Enhanced Urdu + English CNIC card OCR and high-accuracy face liveness capture"
     )
 }

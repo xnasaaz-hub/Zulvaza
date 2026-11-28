@@ -12,6 +12,11 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Optional custom version name (e.g. 1.4.0). Leave empty to auto-increment on every build."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -25,22 +30,40 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract app version from Gradle
+      - name: Compute automatic unique version for every build
         id: app_ver
         run: |
-          VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-          VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')
-          if [ -z "$VERSION_NAME" ]; then VERSION_NAME="1.0.0"; fi
-          if [ -z "$VERSION_CODE" ]; then VERSION_CODE="1"; fi
+          RAW_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          RAW_CODE=$(grep -E 'versionCode\s*=.*\?:' app/build.gradle.kts | head -n1 | sed -E 's/.*\?:\s*([0-9]+).*/\1/')
+          if [ -z "$RAW_CODE" ]; then
+            RAW_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')
+          fi
+          if [ -z "$RAW_NAME" ]; then RAW_NAME="1.3.0"; fi
+          if [ -z "$RAW_CODE" ]; then RAW_CODE="4"; fi
+
+          MAJOR_MINOR=$(echo "$RAW_NAME" | awk -F. '{print $1"."$2}')
+          if [ -z "$MAJOR_MINOR" ] || [ "$MAJOR_MINOR" = "." ]; then MAJOR_MINOR="1.3"; fi
+
+          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+          VERSION_CODE=$((RAW_CODE + RUN_NUM))
+
+          MANUAL_VER="${{ github.event.inputs.release_version }}"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             RELEASE_TAG="${GITHUB_REF_NAME}"
+            VERSION_NAME="${RELEASE_TAG#v}"
+          elif [ -n "$MANUAL_VER" ]; then
+            CLEAN_MANUAL="${MANUAL_VER#v}"
+            VERSION_NAME="$CLEAN_MANUAL"
+            RELEASE_TAG="v${CLEAN_MANUAL}"
           else
+            VERSION_NAME="${MAJOR_MINOR}.${RUN_NUM}"
             RELEASE_TAG="v${VERSION_NAME}"
           fi
+
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-          echo "Detected version v${VERSION_NAME} (Build ${VERSION_CODE}), tag=${RELEASE_TAG}"
+          echo "Auto version computed: v${VERSION_NAME} (Build ${VERSION_CODE}), tag=${RELEASE_TAG}"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -72,7 +95,6 @@ jobs:
 
           echo "$(dirname "$SDKMANAGER_BIN")" >> "$GITHUB_PATH"
           echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
-          echo "Using preinstalled sdkmanager: $SDKMANAGER_BIN"
 
           mkdir -p "$SDK_DIR/licenses"
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$SDK_DIR/licenses/android-sdk-license"
@@ -84,7 +106,6 @@ jobs:
           { yes || true; } | "$SDKMANAGER_BIN" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
           { yes || true; } | "$SDKMANAGER_BIN" --sdk_root="$SDK_DIR" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
           { yes || true; } | "$SDKMANAGER_BIN" --sdk_root="$SDK_DIR" --install "platforms;android-36.1" || true
-          ls -la "$SDK_DIR/platforms" "$SDK_DIR/build-tools"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
@@ -102,30 +123,6 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Debug APK & Base AAB
-        run: |
-          mkdir -p release-assets
-          gradle :app:assembleDebug :app:bundleDebug --no-daemon --stacktrace --console=plain
-          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
-          DEBUG_AAB=$(find app/build/outputs/bundle/debug -maxdepth 2 -name "*.aab" | head -n 1)
-          if [ -z "$DEBUG_APK" ]; then
-            echo "Debug APK not found!"
-            exit 1
-          fi
-          cp "$DEBUG_APK" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.apk"
-          if [ -n "$DEBUG_AAB" ]; then
-            cp "$DEBUG_AAB" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.aab"
-          fi
-
-      - name: Upload Debug APK & Base AAB Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: zulvaza-seller-debug-builds
-          path: |
-            release-assets/*-debug.apk
-            release-assets/*-debug.aab
-          if-no-files-found: error
-
       - name: Check release keystore secrets
         id: check_release
         env:
@@ -139,7 +136,35 @@ jobs:
             echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build & Verify Signed Release APK & Base AAB
+      - name: Build Debug APK & Base AAB (Fallback / Artifacts)
+        run: |
+          mkdir -p debug-assets release-assets
+          gradle :app:assembleDebug :app:bundleDebug \
+            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
+            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
+            --no-daemon --stacktrace --console=plain
+          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
+          DEBUG_AAB=$(find app/build/outputs/bundle/debug -maxdepth 2 -name "*.aab" | head -n 1)
+          if [ -n "$DEBUG_APK" ]; then
+            cp "$DEBUG_APK" "debug-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.apk"
+          fi
+          if [ -n "$DEBUG_AAB" ]; then
+            cp "$DEBUG_AAB" "debug-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.aab"
+          fi
+          if [ "${{ steps.check_release.outputs.has_release }}" != "true" ]; then
+            cp debug-assets/* release-assets/
+          fi
+
+      - name: Upload Debug APK & Base AAB Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zulvaza-seller-debug-builds
+          path: |
+            debug-assets/*-debug.apk
+            debug-assets/*-debug.aab
+          if-no-files-found: warn
+
+      - name: Build & Verify Slim Signed Release APKs & Base AAB
         if: steps.check_release.outputs.has_release == 'true'
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -147,23 +172,46 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
         run: |
+          mkdir -p release-assets
           echo "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
           keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null
-          gradle :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace --console=plain
-          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | head -n 1)
-          RELEASE_AAB=$(find app/build/outputs/bundle/release -maxdepth 2 -name "*.aab" | head -n 1)
+
+          # 1. Build universal Play Store Base AAB (with R8 shrinking)
+          gradle :app:bundleRelease \
+            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
+            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
+            --no-daemon --stacktrace --console=plain
+
+          # 2. Build slim ABI-split Release APKs (arm64-v8a & armeabi-v7a) so phones download ~25-35 MB instead of 112 MB
+          gradle :app:assembleRelease \
+            -PsplitReleaseApk=true \
+            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
+            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
+            --no-daemon --stacktrace --console=plain
+
           SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           APKSIGNER_BIN="$SDK_DIR/build-tools/36.0.0/apksigner"
-          if [ -n "$RELEASE_APK" ]; then
+
+          for apk_file in $(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | sort); do
             if [ -x "$APKSIGNER_BIN" ]; then
-              "$APKSIGNER_BIN" verify --print-certs "$RELEASE_APK"
+              "$APKSIGNER_BIN" verify --print-certs "$apk_file"
             fi
-            cp "$RELEASE_APK" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk"
-          fi
+            base_name=$(basename "$apk_file")
+            if echo "$base_name" | grep -qi "arm64-v8a"; then
+              cp "$apk_file" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-arm64-v8a-release.apk"
+            elif echo "$base_name" | grep -qi "armeabi-v7a"; then
+              cp "$apk_file" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-armeabi-v7a-release.apk"
+            else
+              cp "$apk_file" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk"
+            fi
+          done
+
+          RELEASE_AAB=$(find app/build/outputs/bundle/release -maxdepth 2 -name "*.aab" | head -n 1)
           if [ -n "$RELEASE_AAB" ]; then
-            cp "$RELEASE_AAB" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.aab"
+            cp "$RELEASE_AAB" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-play-store.aab"
           fi
           rm -f my-upload-key.jks
+          ls -lh release-assets/
 
       - name: Upload Release APK & Base AAB Artifacts
         if: steps.check_release.outputs.has_release == 'true'
@@ -172,7 +220,7 @@ jobs:
           name: zulvaza-seller-release-builds
           path: |
             release-assets/*-release.apk
-            release-assets/*-release.aab
+            release-assets/*.aab
           if-no-files-found: warn
 
       - name: Publish GitHub Release (for In-App Updates)
@@ -192,11 +240,10 @@ jobs:
         run: |
           {
             echo "## ZULVAZA Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})"
-            echo "- **Debug APK & Base AAB**: Signed with \`debug.keystore\`"
             if [ "${{ steps.check_release.outputs.has_release }}" = "true" ]; then
-              echo "- **Release APK & Base AAB**: Signed with your \`upload\` release keystore"
+              echo "- **Release APKs**: Signed slim ABI builds (`arm64-v8a` for modern phones, `armeabi-v7a` for 32-bit phones) attached to GitHub Release \`${{ steps.app_ver.outputs.release_tag }}\`"
+              echo "- **Play Store Base Bundle**: \`zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-play-store.aab\` (upload this to Google Play Console to remove Play Protect sideload warnings)"
             else
-              echo "- **Release APK & Base AAB**: Skipped (add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in Repository Secrets to sign release builds)"
+              echo "- **Debug Builds Only**: Add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in Repository Secrets for signed slim Release APKs & AAB."
             fi
-            echo "- **Release Tag**: \`${{ steps.app_ver.outputs.release_tag }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

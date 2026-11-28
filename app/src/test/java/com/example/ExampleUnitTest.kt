@@ -173,6 +173,25 @@ class ExampleUnitTest {
         assertTrue(com.example.data.remote.GitHubUpdateManager.isReleaseNewer("1.3.0", 4, "1.2.0", 3))
         assertTrue(com.example.data.remote.GitHubUpdateManager.isReleaseNewer("1.2.0", 4, "1.2.0", 3))
         assertFalse(com.example.data.remote.GitHubUpdateManager.isReleaseNewer("1.2.0", 3, "1.2.0", 3))
+
+        val abiAssets = listOf(
+            com.example.data.remote.ReleaseApkAssetCandidate(
+                name = "zulvaza-seller-v1.3.5-armeabi-v7a-release.apk",
+                downloadUrl = "https://example.com/armeabi.apk",
+                sizeBytes = 20_000_000L
+            ),
+            com.example.data.remote.ReleaseApkAssetCandidate(
+                name = "zulvaza-seller-v1.3.5-arm64-v8a-release.apk",
+                downloadUrl = "https://example.com/arm64.apk",
+                sizeBytes = 22_000_000L
+            )
+        )
+        val arm64Pick = com.example.data.remote.GitHubUpdateManager.selectBestApkAsset(
+            candidates = abiAssets,
+            isCurrentDebugBuild = false,
+            supportedAbis = listOf("arm64-v8a", "armeabi-v7a")
+        )
+        assertEquals("zulvaza-seller-v1.3.5-arm64-v8a-release.apk", arm64Pick?.asset?.name)
     }
 
     @Test

@@ -1440,62 +1440,14 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun downloadAndInstallUpdate() {
+    fun openUpdateDownload() {
         val release = when (val st = _uiState.value.appUpdateStatus) {
             is AppUpdateStatus.UpdateAvailable -> st.release
-            is AppUpdateStatus.Error -> return
             else -> return
         }
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    appUpdateStatus = AppUpdateStatus.Downloading(
-                        release = release,
-                        progress = 0f,
-                        downloadedBytes = 0L,
-                        totalBytes = release.apkSizeBytes
-                    )
-                )
-            }
-            try {
-                val apkFile = GitHubUpdateManager.downloadApk(
-                    context = getApplication(),
-                    release = release
-                ) { progress, downloaded, total ->
-                    _uiState.update {
-                        it.copy(
-                            appUpdateStatus = AppUpdateStatus.Downloading(
-                                release = release,
-                                progress = progress,
-                                downloadedBytes = downloaded,
-                                totalBytes = total
-                            )
-                        )
-                    }
-                }
-                _uiState.update { it.copy(appUpdateStatus = AppUpdateStatus.ReadyToInstall(release, apkFile)) }
-                val started = GitHubUpdateManager.launchApkInstaller(getApplication(), apkFile)
-                if (!started) {
-                    showToast("Allow 'Install unknown apps' for ZULVAZA Seller Center, then tap Install")
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        appUpdateStatus = AppUpdateStatus.Error(
-                            message = e.message ?: "Download failed",
-                            htmlUrl = release.htmlUrl.takeIf { url -> url.isNotBlank() }
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    fun installDownloadedUpdate() {
-        val ready = _uiState.value.appUpdateStatus as? AppUpdateStatus.ReadyToInstall ?: return
-        val started = GitHubUpdateManager.launchApkInstaller(getApplication(), ready.apkFile)
-        if (!started) {
-            showToast("Grant permission to install updates, then tap Install APK")
+        val opened = GitHubUpdateManager.openUpdateInBrowser(getApplication(), release)
+        if (!opened) {
+            showToast("Unable to open release link in browser", isError = true)
         }
     }
 
