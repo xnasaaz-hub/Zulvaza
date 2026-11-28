@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CameraAlt
@@ -130,6 +131,7 @@ fun StoreProfileScreen(
     onEditStore: () -> Unit,
     onShareStore: () -> Unit,
     onOpenProductDetail: (ProductItem) -> Unit,
+    onBack: (() -> Unit)? = null,
     onToast: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -424,6 +426,29 @@ fun StoreProfileScreen(
                         )
                 )
 
+                if (onBack != null) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.52f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onBack)
+                            .testTag("store_profile_back_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to Home",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
                 Surface(
                     color = Color.Black.copy(alpha = 0.56f),
                     shape = RoundedCornerShape(50),
@@ -699,50 +724,6 @@ fun StoreProfileScreen(
                             label = SocialPlatform.fromKey(sp.platform).displayName,
                             onClick = { openExternalUrl(context, sp.url) }
                         )
-                    }
-                }
-            }
-
-            if (sellerLocationLabel.isNotBlank()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = ZulvazaOrange.copy(alpha = 0.12f),
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.LocationOn,
-                                    contentDescription = null,
-                                    tint = ZulvazaOrange,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Store Location",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = sellerLocationLabel,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.testTag("store_about_location")
-                            )
-                        }
                     }
                 }
             }

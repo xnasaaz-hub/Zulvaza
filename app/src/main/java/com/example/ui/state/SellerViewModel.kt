@@ -1,7 +1,12 @@
 package com.example.ui.state
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Build
@@ -41,6 +46,11 @@ import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1707,24 +1717,55 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     // ==================== VERIFICATION ====================
 
     fun processUploadedCnicOcrInBackground(
-        frontBytes: ByteArray,
-        backBytes: ByteArray,
-        frontHasFace: Boolean
+        frontBytes: ByteArray?,
+        backBytes: ByteArray?,
+        frontHasFace: Boolean,
+        frontPathFallback: String = "",
+        backPathFallback: String = ""
     ) {
         cnicOcrJob?.cancel()
+        val prevState = _uiState.value.cnicOcrState
         cnicOcrJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     cnicOcrState = CnicOcrBackgroundState(
                         status = CnicOcrStatus.PROCESSING,
-                        frontFaceDetected = frontHasFace
+                        frontText = if (frontBytes == null) prevState.frontText else "",
+                        backText = if (backBytes == null) prevState.backText else "",
+                        frontFaceDetected = frontHasFace || prevState.frontFaceDetected
                     )
                 )
             }
+            val resolvedFrontBytes = frontBytes ?: if (prevState.frontText.isBlank() && frontPathFallback.isNotBlank()) {
+                runCatching {
+                    withValidSession { session ->
+                        supabase.downloadAuthenticatedStorageBytes(
+                            session = session,
+                            bucket = SupabaseConfig.BUCKET_SELLER_KYC,
+                            objectPath = frontPathFallback
+                        )
+                    }
+                }.getOrNull()
+            } else null
+
+            val resolvedBackBytes = backBytes ?: if (prevState.backText.isBlank() && backPathFallback.isNotBlank()) {
+                runCatching {
+                    withValidSession { session ->
+                        supabase.downloadAuthenticatedStorageBytes(
+                            session = session,
+                            bucket = SupabaseConfig.BUCKET_SELLER_KYC,
+                            objectPath = backPathFallback
+                        )
+                    }
+                }.getOrNull()
+            } else null
+
             val resultState = runCnicOcrOnBytes(
-                frontBytes = frontBytes,
-                backBytes = backBytes,
-                frontFaceAlreadyDetected = frontHasFace
+                frontBytes = resolvedFrontBytes,
+                backBytes = resolvedBackBytes,
+                existingFrontText = if (frontBytes == null) prevState.frontText else "",
+                existingBackText = if (backBytes == null) prevState.backText else "",
+                frontFaceAlreadyDetected = frontHasFace || (frontBytes == null && prevState.frontFaceDetected)
             )
             _uiState.update { it.copy(cnicOcrState = resultState) }
         }
@@ -1762,7 +1803,11 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                             bucket = SupabaseConfig.BUCKET_SELLER_KYC,
                             objectPath = cnicBackPath
                         )
-                        runCnicOcrOnBytes(frontBytes, backBytes, frontFaceAlreadyDetected = false)
+                        runCnicOcrOnBytes(
+                            frontBytes = frontBytes,
+                            backBytes = backBytes,
+                            frontFaceAlreadyDetected = false
+                        )
                     }
                 }.getOrNull()
                 if (downloadedOcr != null) {
@@ -1796,8 +1841,10 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun runCnicOcrOnBytes(
-        frontBytes: ByteArray,
-        backBytes: ByteArray,
+        frontBytes: ByteArray?,
+        backBytes: ByteArray?,
+        existingFrontText: String = "",
+        existingBackText: String = "",
         frontFaceAlreadyDetected: Boolean
     ): CnicOcrBackgroundState = withContext(Dispatchers.Default) {
         val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -1808,28 +1855,22 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 .build()
         )
         try {
-            val frontBmp = BitmapFactory.decodeByteArray(frontBytes, 0, frontBytes.size)
-            val backBmp = BitmapFactory.decodeByteArray(backBytes, 0, backBytes.size)
+            val frontBmp = frontBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            val backBmp = backBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
 
             val frontText = if (frontBmp != null) {
-                runCatching {
-                    Tasks.await(
-                        textRecognizer.process(InputImage.fromBitmap(frontBmp, 0)),
-                        6000,
-                        TimeUnit.MILLISECONDS
-                    ).text
-                }.getOrDefault("")
-            } else ""
+                recognizeCnicTextMultiPass(textRecognizer, frontBmp)
+            } else existingFrontText
 
-            val backText = if (backBmp != null) {
-                runCatching {
-                    Tasks.await(
-                        textRecognizer.process(InputImage.fromBitmap(backBmp, 0)),
-                        6000,
-                        TimeUnit.MILLISECONDS
-                    ).text
-                }.getOrDefault("")
-            } else ""
+            val backOcrText = if (backBmp != null) {
+                val rawBack = recognizeCnicTextMultiPass(textRecognizer, backBmp)
+                val barcodeDigits = decodeCnicBarcodeDigits(backBmp)
+                if (!barcodeDigits.isNullOrBlank() && !rawBack.contains(barcodeDigits)) {
+                    "$rawBack\n$barcodeDigits".trim()
+                } else {
+                    rawBack
+                }
+            } else existingBackText
 
             val hasFace = frontFaceAlreadyDetected || if (frontBmp != null) {
                 runCatching {
@@ -1843,25 +1884,101 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
             val extracted = CnicMatchValidator.extractCnicDetails(
                 frontText = frontText,
-                backText = backText
+                backText = backOcrText
             )
             CnicOcrBackgroundState(
                 status = CnicOcrStatus.COMPLETED,
                 frontText = frontText,
-                backText = backText,
+                backText = backOcrText,
                 extracted = extracted,
                 frontFaceDetected = hasFace
             )
         } catch (e: Exception) {
             CnicOcrBackgroundState(
                 status = CnicOcrStatus.FAILED,
+                frontText = existingFrontText,
+                backText = existingBackText,
                 frontFaceDetected = frontFaceAlreadyDetected,
-                errorMessage = e.message ?: "Background OCR failed"
+                errorMessage = e.message ?: "CNIC OCR failed"
             )
         } finally {
             runCatching { textRecognizer.close() }
             runCatching { faceDetector.close() }
         }
+    }
+
+    private fun recognizeCnicTextMultiPass(
+        recognizer: com.google.mlkit.vision.text.TextRecognizer,
+        bitmap: Bitmap
+    ): String {
+        val rawText = runCatching {
+            Tasks.await(
+                recognizer.process(InputImage.fromBitmap(bitmap, 0)),
+                6000,
+                TimeUnit.MILLISECONDS
+            ).text
+        }.getOrDefault("")
+
+        val enhancedBmp = buildHighContrastGrayscaleBitmap(bitmap)
+        val enhancedText = if (enhancedBmp != null) {
+            runCatching {
+                Tasks.await(
+                    recognizer.process(InputImage.fromBitmap(enhancedBmp, 0)),
+                    6000,
+                    TimeUnit.MILLISECONDS
+                ).text
+            }.getOrDefault("")
+        } else ""
+
+        val mergedLines = linkedSetOf<String>()
+        rawText.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { mergedLines += it }
+        enhancedText.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { mergedLines += it }
+        return mergedLines.joinToString("\n")
+    }
+
+    private fun buildHighContrastGrayscaleBitmap(src: Bitmap): Bitmap? {
+        return runCatching {
+            val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val gray = ColorMatrix().apply { setSaturation(0f) }
+            val contrast = 1.35f
+            val shift = (-0.5f * contrast + 0.5f) * 255f
+            val contrastMatrix = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, shift,
+                    0f, contrast, 0f, 0f, shift,
+                    0f, 0f, contrast, 0f, shift,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            gray.postConcat(contrastMatrix)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(gray)
+            }
+            canvas.drawBitmap(src, 0f, 0f, paint)
+            out
+        }.getOrNull()
+    }
+
+    private fun decodeCnicBarcodeDigits(bitmap: Bitmap): String? {
+        return runCatching {
+            val scaled = if (bitmap.width > 1200) {
+                val h = (bitmap.height * (1200f / bitmap.width)).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(bitmap, 1200, h, true)
+            } else {
+                bitmap
+            }
+            val intArray = IntArray(scaled.width * scaled.height)
+            scaled.getPixels(intArray, 0, scaled.width, 0, 0, scaled.width, scaled.height)
+            val source = RGBLuminanceSource(scaled.width, scaled.height, intArray)
+            val binary = BinaryBitmap(HybridBinarizer(source))
+            val reader = MultiFormatReader().apply {
+                setHints(mapOf(DecodeHintType.TRY_HARDER to true))
+            }
+            val rawPayload = reader.decodeWithState(binary).text.orEmpty()
+            CnicMatchValidator.extractCnicDigits(rawPayload)
+                ?: Regex("(\\d{13})").find(rawPayload.filter { it.isDigit() })?.groupValues?.get(1)
+        }.getOrNull()
     }
 
     suspend fun uploadCnicCapture(bytes: ByteArray, side: String): String {

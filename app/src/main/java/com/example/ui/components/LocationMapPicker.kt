@@ -165,45 +165,41 @@ fun LocationGpsSection(
             Text(if (locating) "Detecting GPS location..." else "Use My Current Location")
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
         val hasCoords = latitude != null && longitude != null
-        Surface(
-            color = if (hasCoords) SuccessGreen.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(
-                1.dp,
-                if (hasCoords) SuccessGreen.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+        if (hasCoords) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                color = SuccessGreen.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    imageVector = if (hasCoords) Icons.Default.CheckCircle else Icons.Default.LocationOn,
-                    contentDescription = null,
-                    tint = if (hasCoords) SuccessGreen else ZulvazaOrange,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (hasCoords) "GPS Coordinates Attached" else "Native GPS Location (Optional)",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = SuccessGreen,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = if (hasCoords) {
-                            String.format(Locale.US, "Lat %.5f, Lng %.5f", latitude, longitude)
-                        } else {
-                            "Tap above to auto-fill address & GPS coordinates, or type address fields below."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "GPS Coordinates Attached",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = String.format(Locale.US, "Lat %.5f, Lng %.5f", latitude, longitude),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

@@ -145,7 +145,7 @@ fun VerificationScreen(
     resolveFaceUrl: (String) -> String?,
     resolveStoreMedia: (String?) -> String?,
     onUploadCnic: suspend (ByteArray, String) -> String,
-    onProcessCnicOcrBackground: (ByteArray, ByteArray, Boolean) -> Unit,
+    onProcessCnicOcrBackground: (ByteArray?, ByteArray?, Boolean, String, String) -> Unit,
     onVerifyCnicMatchWithBackend: suspend (String, String, String, String, String, String) -> CnicMatchValidationResult,
     onUploadFacePhoto: suspend (ByteArray) -> String,
     onUploadStoreMediaBytes: suspend (ByteArray, String, String, String?, (Float) -> Unit) -> String,
@@ -293,15 +293,69 @@ fun VerificationScreen(
                         val backPath = onUploadCnic(dual.back.jpegBytes, "back")
                         cnicFrontPath = frontPath
                         cnicBackPath = backPath
-                        // Run OCR & verification extraction in background right after upload completes
                         onProcessCnicOcrBackground(
                             dual.front.jpegBytes,
                             dual.back.jpegBytes,
-                            dual.front.hasDetectedFace
+                            dual.front.hasDetectedFace,
+                            frontPath,
+                            backPath
                         )
-                        onToast("CNIC images uploaded — OCR reading in background", false)
+                        onToast("CNIC scan complete", false)
                     } catch (e: Exception) {
                         onToast(e.message ?: "Failed to upload CNIC images", true)
+                    } finally {
+                        isUploadingCnic = false
+                    }
+                }
+            },
+            onSingleSideCompleted = { side, captured ->
+                showDualCnicScanner = false
+                cnicRescanStartSide = null
+                val isFront = side.equals("Front", ignoreCase = true)
+                if (isFront) {
+                    localFrontBytes = captured.jpegBytes
+                    frontScanOcrText = null
+                    ocrAppliedForScan = false
+                    userEditedName = false
+                    userEditedCnic = false
+                    userEditedDob = false
+                    userEditedIssue = false
+                    userEditedExpiry = false
+                    userEditedGender = false
+                } else {
+                    localBackBytes = captured.jpegBytes
+                    backScanOcrText = null
+                    ocrAppliedForScan = false
+                }
+                scanMismatches = emptyList()
+
+                isUploadingCnic = true
+                scope.launch {
+                    try {
+                        if (isFront) {
+                            val frontPath = onUploadCnic(captured.jpegBytes, "front")
+                            cnicFrontPath = frontPath
+                            onProcessCnicOcrBackground(
+                                captured.jpegBytes,
+                                localBackBytes,
+                                captured.hasDetectedFace,
+                                frontPath,
+                                cnicBackPath
+                            )
+                        } else {
+                            val backPath = onUploadCnic(captured.jpegBytes, "back")
+                            cnicBackPath = backPath
+                            onProcessCnicOcrBackground(
+                                localFrontBytes,
+                                captured.jpegBytes,
+                                cnicOcrState.frontFaceDetected,
+                                cnicFrontPath,
+                                backPath
+                            )
+                        }
+                        onToast("CNIC scan complete", false)
+                    } catch (e: Exception) {
+                        onToast(e.message ?: "Failed to upload CNIC image", true)
                     } finally {
                         isUploadingCnic = false
                     }
@@ -550,19 +604,19 @@ fun VerificationScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Scan the Front and Back of your CNIC card.",
+                                text = "Scan the Front side first and Back side below of your CNIC card.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             Spacer(modifier = Modifier.height(16.dp))
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 CnicStepPreviewTile(
-                                    title = "Front",
+                                    title = "Front Side",
                                     isFrontCard = true,
                                     localBytes = localFrontBytes,
                                     signedUrl = resolveDocUrl(cnicFrontPath),
@@ -573,11 +627,11 @@ fun VerificationScreen(
                                         showDualCnicScanner = true
                                     },
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .fillMaxWidth()
                                         .testTag("capture_cnic_front")
                                 )
                                 CnicStepPreviewTile(
-                                    title = "Back",
+                                    title = "Back Side",
                                     isFrontCard = false,
                                     localBytes = localBackBytes,
                                     signedUrl = resolveDocUrl(cnicBackPath),
@@ -588,46 +642,9 @@ fun VerificationScreen(
                                         showDualCnicScanner = true
                                     },
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .fillMaxWidth()
                                         .testTag("capture_cnic_back")
                                 )
-                            }
-
-                            Spacer(modifier = Modifier.height(18.dp))
-
-                            Button(
-                                onClick = {
-                                    cnicRescanStartSide = null
-                                    showDualCnicScanner = true
-                                },
-                                enabled = !isUploadingCnic,
-                                colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
-                                shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(vertical = 14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 52.dp)
-                                    .testTag("scan_cnic_card_button")
-                            ) {
-                                if (isUploadingCnic) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Uploading Scanned CNIC...", maxLines = 1)
-                                } else {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_id_card_scan),
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (hasCnicFront && hasCnicBack) "RESCAN ID CARD" else "SCAN ID CARD",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
                             }
                         }
                     }
@@ -636,8 +653,9 @@ fun VerificationScreen(
                         cnicBackPath.isNotBlank() &&
                         !isUploadingCnic
 
+                    Spacer(modifier = Modifier.height(18.dp))
+
                     if (cnicReadyToContinue) {
-                        Spacer(modifier = Modifier.height(18.dp))
                         Button(
                             onClick = { step = 2 },
                             shape = RoundedCornerShape(16.dp),
@@ -652,6 +670,53 @@ fun VerificationScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    } else {
+                        val scanTargetSide = when {
+                            hasCnicFront && !hasCnicBack -> "Back"
+                            !hasCnicFront && hasCnicBack -> "Front"
+                            else -> null
+                        }
+                        val scanLabel = when {
+                            isUploadingCnic -> "Uploading CNIC..."
+                            scanTargetSide == "Back" -> "Scan CNIC Back"
+                            scanTargetSide == "Front" -> "Scan CNIC Front"
+                            else -> "Scan CNIC Card"
+                        }
+                        Button(
+                            onClick = {
+                                cnicRescanStartSide = scanTargetSide
+                                showDualCnicScanner = true
+                            },
+                            enabled = !isUploadingCnic,
+                            colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 52.dp)
+                                .testTag("scan_cnic_card_button")
+                        ) {
+                            if (isUploadingCnic) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(scanLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            } else {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_id_card_scan),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = scanLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -868,12 +933,14 @@ fun VerificationScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = if (cnicOcrState.isVerifyingMatch) {
-                                                "Verifying details against uploaded CNIC..."
+                                                "Verifying details against CNIC..."
                                             } else {
-                                                "Completing background OCR from uploaded CNIC..."
+                                                "Reading CNIC details..."
                                             },
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = ZulvazaOrange
+                                            color = ZulvazaOrange,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -891,10 +958,12 @@ fun VerificationScreen(
                                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Background CNIC OCR ready for match verification",
+                                            text = "CNIC scan complete",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = SuccessGreen,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -908,7 +977,7 @@ fun VerificationScreen(
                                     userEditedName = true
                                     scanMismatches = emptyList()
                                 },
-                                label = { Text("Full Legal Name (as on CNIC)") },
+                                label = { Text("Full Legal Name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
@@ -928,12 +997,18 @@ fun VerificationScreen(
                                     userEditedCnic = true
                                     scanMismatches = emptyList()
                                 },
-                                label = { Text("CNIC Number") },
-                                placeholder = { Text("12345-1234567-1") },
+                                label = { Text("CNIC Number", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("12345-1234567-1", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
                                 visualTransformation = remember { CnicVisualTransformation() },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                supportingText = { Text("${cnicDigits.length}/13 digits (format: 12345-1234567-1)") },
+                                supportingText = {
+                                    Text(
+                                        "${cnicDigits.length}/13 digits",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 isError = cnicDigits.isNotEmpty() && cnicDigits.length != 13,
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
@@ -1153,16 +1228,18 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = phoneDigits,
                                 onValueChange = { raw -> phoneDigits = Formatters.sanitizeLocalPakistanPhone(raw) },
-                                label = { Text("Mobile Phone (11 digits)") },
-                                placeholder = { Text("03001234567") },
+                                label = { Text("Mobile Phone (11 digits)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("03001234567", maxLines = 1) },
                                 leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
                                 supportingText = {
                                     Text(
-                                        if (phoneDigits.isNotEmpty() && !phoneDigits.startsWith("0")) {
+                                        text = if (phoneDigits.isNotEmpty() && !phoneDigits.startsWith("0")) {
                                             "Must start with 0 (e.g. 03001234567)"
                                         } else {
                                             "${phoneDigits.length}/11 digits"
-                                        }
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 },
                                 isError = phoneDigits.isNotEmpty() && !Formatters.isValidLocalPakistanPhone(phoneDigits),
@@ -1183,13 +1260,14 @@ fun VerificationScreen(
                                 onValueChange = { raw ->
                                     whatsappDigits10 = raw.filter { it.isDigit() }.take(10)
                                 },
-                                label = { Text("WhatsApp Number (10 digits)") },
-                                placeholder = { Text("3001234567") },
+                                label = { Text("WhatsApp Number (10 digits)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("3001234567", maxLines = 1) },
                                 prefix = {
                                     Text(
                                         text = "+92 ",
                                         fontWeight = FontWeight.Bold,
-                                        color = ZulvazaOrange
+                                        color = ZulvazaOrange,
+                                        maxLines = 1
                                     )
                                 },
                                 leadingIcon = {
@@ -1202,11 +1280,13 @@ fun VerificationScreen(
                                 },
                                 supportingText = {
                                     Text(
-                                        if (whatsappDigits10.isNotEmpty() && !whatsappDigits10.startsWith("3")) {
-                                            "Enter 10 digits without leading 0 (e.g. 3001234567)"
+                                        text = if (whatsappDigits10.isNotEmpty() && !whatsappDigits10.startsWith("3")) {
+                                            "Start with 3 (e.g. 3001234567)"
                                         } else {
                                             "${whatsappDigits10.length}/10 digits after +92"
-                                        }
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 },
                                 isError = whatsappDigits10.isNotEmpty() && !Regex("^3\\d{9}$").matches(whatsappDigits10),
@@ -1244,44 +1324,43 @@ fun VerificationScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedTextField(
-                                    value = city,
-                                    onValueChange = { city = it },
-                                    label = { Text("City") },
-                                    leadingIcon = { Icon(Icons.Default.LocationCity, contentDescription = null) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .bringIntoViewRequester(cityBringer)
-                                        .onFocusEvent { if (it.isFocused) scope.launch { delay(160); cityBringer.bringIntoView() } }
-                                        .testTag("kyc_city")
-                                )
-                                OutlinedTextField(
-                                    value = state,
-                                    onValueChange = { state = it },
-                                    label = { Text("Province / State") },
-                                    placeholder = { Text("Punjab") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .bringIntoViewRequester(stateBringer)
-                                        .onFocusEvent { if (it.isFocused) scope.launch { delay(160); stateBringer.bringIntoView() } }
-                                        .testTag("kyc_state")
-                                )
-                            }
+                            OutlinedTextField(
+                                value = city,
+                                onValueChange = { city = it },
+                                label = { Text("City", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("Quetta", maxLines = 1) },
+                                leadingIcon = { Icon(Icons.Default.LocationCity, contentDescription = null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bringIntoViewRequester(cityBringer)
+                                    .onFocusEvent { if (it.isFocused) scope.launch { delay(160); cityBringer.bringIntoView() } }
+                                    .testTag("kyc_city")
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            OutlinedTextField(
+                                value = state,
+                                onValueChange = { state = it },
+                                label = { Text("Province / State", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("Balochistan", maxLines = 1) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bringIntoViewRequester(stateBringer)
+                                    .onFocusEvent { if (it.isFocused) scope.launch { delay(160); stateBringer.bringIntoView() } }
+                                    .testTag("kyc_state")
+                            )
 
                             Spacer(modifier = Modifier.height(12.dp))
 
                             OutlinedTextField(
                                 value = street,
                                 onValueChange = { street = it },
-                                label = { Text("Street / Sector / Block") },
+                                label = { Text("Street / Sector / Block", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
@@ -1296,7 +1375,8 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = address,
                                 onValueChange = { address = it },
-                                label = { Text("Full Address Line 1") },
+                                label = { Text("Full Address Line 1", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1310,7 +1390,8 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = address2,
                                 onValueChange = { address2 = it },
-                                label = { Text("Address Line 2 (Optional)") },
+                                label = { Text("Address Line 2 (Optional)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1323,8 +1404,8 @@ fun VerificationScreen(
                             OutlinedTextField(
                                 value = zipCode,
                                 onValueChange = { raw -> zipCode = raw.filter { it.isDigit() }.take(5) },
-                                label = { Text("5-Digit Postal / Zip Code") },
-                                placeholder = { Text("54000") },
+                                label = { Text("Postal / Zip Code (5 digits)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("54000", maxLines = 1) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 isError = zipCode.isNotEmpty() && zipCode.length != 5,
@@ -1346,7 +1427,7 @@ fun VerificationScreen(
                             modifier = Modifier
                                 .weight(0.35f)
                                 .defaultMinSize(minHeight = 52.dp)
-                        ) { Text("Back", maxLines = 1) }
+                        ) { Text("Back", maxLines = 1, overflow = TextOverflow.Ellipsis) }
 
                         Button(
                             onClick = {
@@ -1368,7 +1449,7 @@ fun VerificationScreen(
                                 .defaultMinSize(minHeight = 52.dp)
                                 .testTag("step4_next_button")
                         ) {
-                            Text("Continue to Store Setup", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Next: Store Setup", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1688,7 +1769,7 @@ private fun DateSelectorField(
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -1697,15 +1778,23 @@ private fun DateSelectorField(
                 tint = ZulvazaOrange,
                 modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(modifier = Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
                 val formattedDate = Formatters.formatIsoToDmyDisplay(value)
                 Text(
                     text = formattedDate.ifBlank { "DD/MM/YYYY" },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (formattedDate.isNotBlank()) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1738,27 +1827,89 @@ private fun CnicStepPreviewTile(
         ),
         label = "cnicPulse"
     )
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = if (hasCapturedImage) SuccessGreen.copy(alpha = 0.14f) else ZulvazaOrange.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = if (isFrontCard) "CNIC FRONT" else "CNIC BACK",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasCapturedImage) SuccessGreen else ZulvazaOrange,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (hasCapturedImage) {
+                OutlinedButton(
+                    onClick = onRescan,
+                    enabled = !isUploading,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.65f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .testTag(if (isFrontCard) "rescan_cnic_front_button" else "rescan_cnic_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Rescan $title",
+                        tint = ZulvazaOrange,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Rescan",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ZulvazaOrange,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             color = if (hasCapturedImage) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
             else ZulvazaNavy.copy(alpha = 0.05f),
-            shadowElevation = if (hasCapturedImage) 2.dp else 0.dp,
+            shadowElevation = if (hasCapturedImage) 3.dp else 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(85.6f / 54f)
                 .border(
-                    width = 1.5.dp,
+                    width = 1.8.dp,
                     color = if (hasCapturedImage) SuccessGreen else ZulvazaOrange.copy(alpha = 0.55f * shimmerAlpha),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(18.dp)
                 )
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .clickable(enabled = !isUploading, onClick = onRescan)
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 when {
                     isUploading && localBmp == null -> {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
                     }
                     localBmp != null -> {
                         Image(
@@ -1780,7 +1931,7 @@ private fun CnicStepPreviewTile(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(12.dp),
+                                .padding(18.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
@@ -1791,65 +1942,59 @@ private fun CnicStepPreviewTile(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(0.55f)
-                                        .height(6.dp)
+                                        .height(8.dp)
                                         .clip(CircleShape)
                                         .background(ZulvazaOrange.copy(alpha = 0.35f * shimmerAlpha))
                                 )
-                                Surface(
-                                    color = ZulvazaOrange.copy(alpha = 0.16f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = title.uppercase(Locale.US),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ZulvazaOrange,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Default.CameraAlt,
+                                    contentDescription = null,
+                                    tint = ZulvazaOrange.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                             if (isFrontCard) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(8.dp),
                                         color = ZulvazaNavy.copy(alpha = 0.12f),
-                                        modifier = Modifier.size(width = 30.dp, height = 34.dp)
+                                        modifier = Modifier.size(width = 48.dp, height = 56.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.Person,
                                                 contentDescription = null,
                                                 tint = ZulvazaNavy.copy(alpha = 0.55f),
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(26.dp)
                                             )
                                         }
                                     }
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(0.85f)
-                                                .height(5.dp)
+                                                .height(7.dp)
                                                 .clip(CircleShape)
                                                 .background(ZulvazaNavy.copy(alpha = 0.16f))
                                         )
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(0.65f)
-                                                .height(5.dp)
+                                                .height(7.dp)
                                                 .clip(CircleShape)
                                                 .background(ZulvazaNavy.copy(alpha = 0.12f))
                                         )
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(0.9f)
-                                                .height(5.dp)
+                                                .height(7.dp)
                                                 .clip(CircleShape)
                                                 .background(ZulvazaOrange.copy(alpha = 0.24f))
                                         )
@@ -1863,40 +2008,46 @@ private fun CnicStepPreviewTile(
                                 ) {
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(0.85f)
-                                                .height(5.dp)
+                                                .height(7.dp)
                                                 .clip(CircleShape)
                                                 .background(ZulvazaNavy.copy(alpha = 0.16f))
                                         )
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(0.60f)
-                                                .height(5.dp)
+                                                .height(7.dp)
                                                 .clip(CircleShape)
                                                 .background(ZulvazaNavy.copy(alpha = 0.12f))
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(8.dp),
                                         color = ZulvazaNavy.copy(alpha = 0.14f),
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(44.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.Badge,
                                                 contentDescription = null,
                                                 tint = ZulvazaNavy.copy(alpha = 0.55f),
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(22.dp)
                                             )
                                         }
                                     }
                                 }
                             }
+                            Text(
+                                text = "Tap to scan ${title.lowercase(Locale.US)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
                 }
@@ -1906,28 +2057,19 @@ private fun CnicStepPreviewTile(
                         shape = CircleShape,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(6.dp)
+                            .padding(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = "Captured",
                             tint = Color.White,
                             modifier = Modifier
-                                .padding(2.dp)
-                                .size(14.dp)
+                                .padding(3.dp)
+                                .size(16.dp)
                         )
                     }
                 }
             }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        if (hasCapturedImage) {
-            Text(
-                text = "Tap to rescan",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

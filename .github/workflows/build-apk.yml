@@ -102,22 +102,28 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build Debug APK
+      - name: Build Debug APK & Base AAB
         run: |
           mkdir -p release-assets
-          gradle :app:assembleDebug --no-daemon --stacktrace --console=plain
+          gradle :app:assembleDebug :app:bundleDebug --no-daemon --stacktrace --console=plain
           DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
+          DEBUG_AAB=$(find app/build/outputs/bundle/debug -maxdepth 2 -name "*.aab" | head -n 1)
           if [ -z "$DEBUG_APK" ]; then
             echo "Debug APK not found!"
             exit 1
           fi
           cp "$DEBUG_APK" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.apk"
+          if [ -n "$DEBUG_AAB" ]; then
+            cp "$DEBUG_AAB" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.aab"
+          fi
 
-      - name: Upload Debug APK Artifact
+      - name: Upload Debug APK & Base AAB Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: zulvaza-seller-debug-apk
-          path: release-assets/*-debug.apk
+          name: zulvaza-seller-debug-builds
+          path: |
+            release-assets/*-debug.apk
+            release-assets/*-debug.aab
           if-no-files-found: error
 
       - name: Check release keystore secrets
@@ -133,7 +139,7 @@ jobs:
             echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build & Verify Signed Release APK & AAB
+      - name: Build & Verify Signed Release APK & Base AAB
         if: steps.check_release.outputs.has_release == 'true'
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -158,7 +164,7 @@ jobs:
           fi
           rm -f my-upload-key.jks
 
-      - name: Upload Release APK & AAB Artifacts
+      - name: Upload Release APK & Base AAB Artifacts
         if: steps.check_release.outputs.has_release == 'true'
         uses: actions/upload-artifact@v4
         with:
@@ -185,11 +191,11 @@ jobs:
         run: |
           {
             echo "## ZULVAZA Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})"
-            echo "- **Debug APK**: Signed with \`debug.keystore\`"
+            echo "- **Debug APK & Base AAB**: Signed with \`debug.keystore\`"
             if [ "${{ steps.check_release.outputs.has_release }}" = "true" ]; then
-              echo "- **Release APK & AAB**: Signed with your \`upload\` release keystore"
+              echo "- **Release APK & Base AAB**: Signed with your \`upload\` release keystore"
             else
-              echo "- **Release APK & AAB**: Skipped (add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in Repository Secrets to sign release builds)"
+              echo "- **Release APK & Base AAB**: Skipped (add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in Repository Secrets to sign release builds)"
             fi
             echo "- **Release Tag**: \`${{ steps.app_ver.outputs.release_tag }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -4,20 +4,27 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -38,6 +45,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,10 +61,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CameraAlt
@@ -105,6 +111,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -140,65 +147,44 @@ import kotlin.math.roundToInt
 private enum class DualScanPhase {
     SCAN_FRONT,
     FLIP_ANIMATION,
-    SCAN_BACK,
-    REVIEW
+    SCAN_BACK
 }
 
 @Composable
 fun CnicDualScannerScreen(
-    initialFront: CnicCaptureResult? = null,
-    initialBack: CnicCaptureResult? = null,
-    startOnSide: String? = null, // null = normal flow, "Front" or "Back" = single rescan
+    startOnSide: String? = null, // null = normal dual flow, "Front" or "Back" = single-side rescan only
     onCompleted: (CnicDualScanResult) -> Unit,
+    onSingleSideCompleted: ((side: String, capture: CnicCaptureResult) -> Unit)? = null,
     onClose: () -> Unit
 ) {
-    var frontResult by remember { mutableStateOf(initialFront) }
-    var backResult by remember { mutableStateOf(initialBack) }
+    val singleSideMode = startOnSide != null
+    var frontResult by remember { mutableStateOf<CnicCaptureResult?>(null) }
     var phase by remember {
         mutableStateOf(
             when {
                 startOnSide.equals("Back", ignoreCase = true) -> DualScanPhase.SCAN_BACK
-                startOnSide.equals("Front", ignoreCase = true) -> DualScanPhase.SCAN_FRONT
-                initialFront != null && initialBack != null -> DualScanPhase.REVIEW
                 else -> DualScanPhase.SCAN_FRONT
             }
         )
     }
 
-    BackHandler {
-        when (phase) {
-            DualScanPhase.REVIEW -> onClose()
-            else -> {
-                if (frontResult != null && backResult != null) {
-                    phase = DualScanPhase.REVIEW
-                } else {
-                    onClose()
-                }
-            }
-        }
-    }
+    BackHandler { onClose() }
 
     when (phase) {
         DualScanPhase.SCAN_FRONT -> {
             key("scan_front") {
                 CnicLiveCameraOverlayScreen(
                     sideLabel = "Front",
-                    stepBadge = "Step 1 of 2 • Front Side",
+                    stepBadge = if (singleSideMode) "Rescan • Front Side" else "Step 1 of 2 • Front Side",
                     onCaptured = { captured ->
-                        frontResult = captured
-                        phase = if (backResult != null && startOnSide != null) {
-                            DualScanPhase.REVIEW
+                        if (singleSideMode && onSingleSideCompleted != null) {
+                            onSingleSideCompleted("Front", captured)
                         } else {
-                            DualScanPhase.FLIP_ANIMATION
+                            frontResult = captured
+                            phase = DualScanPhase.FLIP_ANIMATION
                         }
                     },
-                    onClose = {
-                        if (frontResult != null && backResult != null) {
-                            phase = DualScanPhase.REVIEW
-                        } else {
-                            onClose()
-                        }
-                    }
+                    onClose = onClose
                 )
             }
         }
@@ -215,32 +201,19 @@ fun CnicDualScannerScreen(
             key("scan_back") {
                 CnicLiveCameraOverlayScreen(
                     sideLabel = "Back",
-                    stepBadge = "Step 2 of 2 • Back Side",
+                    stepBadge = if (singleSideMode) "Rescan • Back Side" else "Step 2 of 2 • Back Side",
                     onCaptured = { captured ->
-                        backResult = captured
-                        phase = DualScanPhase.REVIEW
-                    },
-                    onClose = {
-                        if (frontResult != null && backResult != null) {
-                            phase = DualScanPhase.REVIEW
+                        if (singleSideMode && onSingleSideCompleted != null) {
+                            onSingleSideCompleted("Back", captured)
                         } else {
-                            onClose()
+                            val front = frontResult
+                            if (front != null) {
+                                onCompleted(CnicDualScanResult(front = front, back = captured))
+                            } else {
+                                onClose()
+                            }
                         }
-                    }
-                )
-            }
-        }
-
-        DualScanPhase.REVIEW -> {
-            val front = frontResult
-            val back = backResult
-            if (front != null && back != null) {
-                CnicDualReviewScreen(
-                    front = front,
-                    back = back,
-                    onRescanFront = { phase = DualScanPhase.SCAN_FRONT },
-                    onRescanBack = { phase = DualScanPhase.SCAN_BACK },
-                    onUseNow = { onCompleted(CnicDualScanResult(front = front, back = back)) },
+                    },
                     onClose = onClose
                 )
             }
@@ -463,199 +436,6 @@ private fun CnicFlipTransitionScreen(
 }
 
 @Composable
-private fun CnicDualReviewScreen(
-    front: CnicCaptureResult,
-    back: CnicCaptureResult,
-    onRescanFront: () -> Unit,
-    onRescanBack: () -> Unit,
-    onUseNow: () -> Unit,
-    onClose: () -> Unit
-) {
-    val frontBitmap = remember(front.jpegBytes) {
-        BitmapFactory.decodeByteArray(front.jpegBytes, 0, front.jpegBytes.size)
-    }
-    val backBitmap = remember(back.jpegBytes) {
-        BitmapFactory.decodeByteArray(back.jpegBytes, 0, back.jpegBytes.size)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF060B14))
-            .systemBarsPadding()
-            .padding(20.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(Color.White.copy(alpha = 0.08f), CircleShape)
-            ) {
-                Icon(Icons.Default.Close, contentDescription = "Close review", tint = Color.White)
-            }
-
-            Surface(
-                color = SuccessGreen.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Both Sides Cropped Cleanly",
-                        color = SuccessGreen,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.size(48.dp))
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Review Scanned CNIC",
-                color = Color.White,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Only the CNIC card area inside the frame was captured. Tap Use Now to upload and run background OCR matching.",
-                color = Color.White.copy(alpha = 0.74f),
-                style = MaterialTheme.typography.bodySmall
-            )
-
-            CnicReviewCardTile(
-                title = "CNIC Front Side",
-                bitmap = frontBitmap,
-                onRescan = onRescanFront,
-                rescanTag = "rescan_cnic_front_button"
-            )
-
-            CnicReviewCardTile(
-                title = "CNIC Back Side",
-                bitmap = backBitmap,
-                onRescan = onRescanBack,
-                rescanTag = "rescan_cnic_back_button"
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Button(
-            onClick = onUseNow,
-            colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
-            shape = RoundedCornerShape(16.dp),
-            contentPadding = PaddingValues(vertical = 14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 54.dp)
-                .testTag("cnic_use_now_button")
-        ) {
-            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Use Now",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun CnicReviewCardTile(
-    title: String,
-    bitmap: Bitmap?,
-    onRescan: () -> Unit,
-    rescanTag: String
-) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Badge,
-                        contentDescription = null,
-                        tint = ZulvazaOrange,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onRescan,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
-                        .testTag(rescanTag)
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Rescan", color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(85.6f / 54f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.5.dp, SuccessGreen.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun CnicLiveCameraOverlayScreen(
     sideLabel: String, // "Front" or "Back"
     stepBadge: String = "CNIC $sideLabel • Auto-Scan",
@@ -771,14 +551,15 @@ fun CnicLiveCameraOverlayScreen(
                         return
                     }
                     // Crop strictly to the exact pixels inside the CNIC guide frame
-                    val cardBitmap = cropBitmapToCnicFrame(
+                    val croppedBitmap = cropBitmapToCnicFrame(
                         rotated = rotated,
                         previewWidthPx = vpW,
                         previewHeightPx = vpH,
                         topOffsetPx = topOffsetPx
                     )
+                    val cleanCardBitmap = enhanceCapturedCnicClarity(croppedBitmap)
                     val baos = ByteArrayOutputStream()
-                    cardBitmap.compress(Bitmap.CompressFormat.JPEG, 92, baos)
+                    cleanCardBitmap.compress(Bitmap.CompressFormat.JPEG, 96, baos)
                     capturedReadyResult = CnicCaptureResult(
                         jpegBytes = baos.toByteArray(),
                         extractedText = "",
@@ -795,12 +576,34 @@ fun CnicLiveCameraOverlayScreen(
         )
     }
 
+    fun focusOnPoint(normX: Float, normY: Float) {
+        val cam = boundCamera ?: return
+        runCatching {
+            val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
+            val point = factory.createPoint(normX.coerceIn(0.1f, 0.9f), normY.coerceIn(0.1f, 0.9f))
+            val action = FocusMeteringAction.Builder(
+                point,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+            )
+                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                .build()
+            cam.cameraControl.startFocusAndMetering(action)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF060B14))
             .systemBarsPadding()
             .onSizeChanged { previewSize = it }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val w = previewSize.width.toFloat().coerceAtLeast(1f)
+                    val h = previewSize.height.toFloat().coerceAtLeast(1f)
+                    focusOnPoint(offset.x / w, offset.y / h)
+                }
+            }
     ) {
         if (!hasCameraPermission) {
             Column(
@@ -880,6 +683,11 @@ fun CnicLiveCameraOverlayScreen(
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                     .build()
 
+                val highResCaptureSelector = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                    .build()
+
                 cameraProviderFuture.addListener({
                     try {
                         val cameraProvider = cameraProviderFuture.get()
@@ -890,7 +698,7 @@ fun CnicLiveCameraOverlayScreen(
                                 it.setSurfaceProvider(previewView.surfaceProvider)
                             }
                         val capture = ImageCapture.Builder()
-                            .setResolutionSelector(ratioSelector)
+                            .setResolutionSelector(highResCaptureSelector)
                             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                             .build()
 
@@ -916,9 +724,9 @@ fun CnicLiveCameraOverlayScreen(
                                     var faceNormRect: RectF? = null
                                     var faceSideStr: String? = null
 
-                                    val cardStructureSeen = metrics.meanLuma in 40.0..242.0 &&
-                                        metrics.edgeScore >= 5.5 &&
-                                        metrics.borderContrast >= 5.5 &&
+                                    val cardStructureSeen = metrics.meanLuma in 48.0..208.0 &&
+                                        metrics.edgeScore >= 6.8 &&
+                                        metrics.borderContrast >= 5.8 &&
                                         metrics.quadrantsWithTexture >= 3
 
                                     if (cardStructureSeen) {
@@ -976,12 +784,19 @@ fun CnicLiveCameraOverlayScreen(
                                     mainExecutor.execute {
                                         if (isCapturing || showSuccessTick) return@execute
                                         when {
-                                            metrics.meanLuma < 40.0 -> {
+                                            metrics.meanLuma < 48.0 -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = false
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Too dark — turn on flash or move to brighter light"
+                                                liveHint = "Too dark — move to brighter light or tap flash"
+                                            }
+                                            metrics.meanLuma > 208.0 -> {
+                                                confirmedCardHits = 0
+                                                cardDetectedState = false
+                                                featureReadyState = false
+                                                detectedFaceBoxNorm = null
+                                                liveHint = "Too bright — reduce glare or tilt card slightly"
                                             }
                                             !cardStructureSeen -> {
                                                 confirmedCardHits = 0
@@ -1019,7 +834,7 @@ fun CnicLiveCameraOverlayScreen(
                                                 cardDetectedState = true
                                                 featureReadyState = true
                                                 detectedFaceBoxNorm = faceNormRect
-                                                liveHint = "Hold steady..."
+                                                liveHint = "Hold steady — focusing card text..."
                                             }
                                             else -> {
                                                 confirmedCardHits++
@@ -1041,13 +856,30 @@ fun CnicLiveCameraOverlayScreen(
 
                         imageCapture = capture
                         cameraProvider.unbindAll()
-                        boundCamera = cameraProvider.bindToLifecycle(
+                        val camera = cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             CameraSelector.DEFAULT_BACK_CAMERA,
                             preview,
                             capture,
                             analysis
                         )
+                        boundCamera = camera
+                        // Center-card AF/AE metering and gentle anti-glare exposure bias
+                        runCatching {
+                            val expRange = camera.cameraInfo.exposureState.exposureCompensationRange
+                            if (expRange.contains(-1)) {
+                                camera.cameraControl.setExposureCompensationIndex(-1)
+                            }
+                            val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
+                            val centerPt = factory.createPoint(0.5f, 0.48f)
+                            val action = FocusMeteringAction.Builder(
+                                centerPt,
+                                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                            )
+                                .setAutoCancelDuration(4, TimeUnit.SECONDS)
+                                .build()
+                            camera.cameraControl.startFocusAndMetering(action)
+                        }
                     } catch (e: Exception) {
                         cameraError = e.message ?: "Unable to start rear camera"
                     }
@@ -1583,6 +1415,30 @@ private fun cropBitmapToCnicFrame(
     val cropW = (bmpRight - bmpLeft).coerceIn(1, bmpW - bmpLeft)
     val cropH = (bmpBottom - bmpTop).coerceIn(1, bmpH - bmpTop)
     return Bitmap.createBitmap(rotated, bmpLeft, bmpTop, cropW, cropH)
+}
+
+private fun enhanceCapturedCnicClarity(source: Bitmap): Bitmap {
+    return try {
+        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(out)
+        val contrast = 1.07f
+        val translate = (-0.5f * contrast + 0.5f) * 255f - 5f
+        val matrix = ColorMatrix(
+            floatArrayOf(
+                contrast, 0f, 0f, 0f, translate,
+                0f, contrast, 0f, 0f, translate,
+                0f, 0f, contrast, 0f, translate,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(matrix)
+        }
+        canvas.drawBitmap(source, 0f, 0f, paint)
+        out
+    } catch (_: Exception) {
+        source
+    }
 }
 
 private fun imageProxyToRotatedBitmap(image: ImageProxy): Bitmap? {

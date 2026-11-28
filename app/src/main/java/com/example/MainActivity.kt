@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -335,6 +336,10 @@ private fun MainSellerShell(
         }
     }
 
+    BackHandler(enabled = state.activeTab != MainTab.HOME) {
+        viewModel.selectTab(MainTab.HOME)
+    }
+
     if (state.isAppLocked) {
         AppLockPinOverlay(
             onVerifyPin = { entered, onResult ->
@@ -607,8 +612,7 @@ private fun MainSellerShell(
                         val railItems = listOf(
                             Triple(MainTab.HOME, "Home", Pair(R.drawable.ic_nav_home_filled, R.drawable.ic_nav_home_outlined)),
                             Triple(MainTab.PRODUCTS, "All Products", Pair(R.drawable.ic_nav_products_filled, R.drawable.ic_nav_products_outlined)),
-                            Triple(MainTab.ADD_PRODUCT, "Add Product", Pair(R.drawable.ic_nav_add_filled, R.drawable.ic_nav_add_outlined)),
-                            Triple(MainTab.MY_STORE, "My Store", Pair(R.drawable.ic_nav_store_filled, R.drawable.ic_nav_store_outlined))
+                            Triple(MainTab.ADD_PRODUCT, "Add Product", Pair(R.drawable.ic_nav_add_filled, R.drawable.ic_nav_add_outlined))
                         )
                         railItems.forEach { (tab, label, iconResPair) ->
                             val selected = state.activeTab == tab
@@ -616,12 +620,12 @@ private fun MainSellerShell(
                                 selected = selected,
                                 onClick = { viewModel.selectTab(tab) },
                                 icon = {
-                                    StoreTabNavIcon(
-                                        isMyStore = tab == MainTab.MY_STORE,
-                                        storeLogoUrl = storeLogoUrl,
-                                        selected = selected,
-                                        fallbackIconRes = if (selected) iconResPair.first else iconResPair.second,
-                                        label = label
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (selected) iconResPair.first else iconResPair.second
+                                        ),
+                                        contentDescription = label,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -704,52 +708,21 @@ private fun MainSellerShell(
                             onEditStore = { showEditStoreSheet = true },
                             onShareStore = { showShareStoreSheet = true },
                             onOpenProductDetail = { p -> dashboardDetailProduct = p },
+                            onBack = { viewModel.selectTab(MainTab.HOME) },
                             onToast = viewModel::showToast
                         )
                     }
                 }
             }
 
-            // Uniform 4-Tab Bottom Navigation Bar (Home, All Products, Add Product, My Store)
+            // Clean 3-Tab Bottom Navigation Bar (Home, All Products, Add Product)
             if (!useRail) {
                 SellerBottomNavBar(
                     activeTab = state.activeTab,
-                    storeLogoUrl = storeLogoUrl,
                     onSelectTab = viewModel::selectTab
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun StoreTabNavIcon(
-    isMyStore: Boolean,
-    storeLogoUrl: String?,
-    selected: Boolean,
-    fallbackIconRes: Int,
-    label: String
-) {
-    if (isMyStore && !storeLogoUrl.isNullOrBlank()) {
-        SignedRemoteImage(
-            url = storeLogoUrl,
-            contentDescription = label,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .border(
-                    width = if (selected) 1.5.dp else 1.dp,
-                    color = if (selected) ZulvazaOrange else MaterialTheme.colorScheme.outline,
-                    shape = CircleShape
-                )
-        )
-    } else {
-        Icon(
-            painter = painterResource(id = fallbackIconRes),
-            contentDescription = label,
-            modifier = Modifier.size(22.dp)
-        )
     }
 }
 
@@ -892,26 +865,24 @@ private fun SellerTopAppBar(
 @Composable
 private fun SellerBottomNavBar(
     activeTab: MainTab,
-    storeLogoUrl: String?,
     onSelectTab: (MainTab) -> Unit
 ) {
     val navItems = listOf(
         Triple(MainTab.HOME, "Home", Pair(R.drawable.ic_nav_home_filled, R.drawable.ic_nav_home_outlined)),
         Triple(MainTab.PRODUCTS, "All Products", Pair(R.drawable.ic_nav_products_filled, R.drawable.ic_nav_products_outlined)),
-        Triple(MainTab.ADD_PRODUCT, "Add Product", Pair(R.drawable.ic_nav_add_filled, R.drawable.ic_nav_add_outlined)),
-        Triple(MainTab.MY_STORE, "My Store", Pair(R.drawable.ic_nav_store_filled, R.drawable.ic_nav_store_outlined))
+        Triple(MainTab.ADD_PRODUCT, "Add Product", Pair(R.drawable.ic_nav_add_filled, R.drawable.ic_nav_add_outlined))
     )
     val navTags = mapOf(
         MainTab.HOME to "nav_home",
         MainTab.PRODUCTS to "nav_products",
-        MainTab.ADD_PRODUCT to "nav_add_product",
-        MainTab.MY_STORE to "nav_my_store"
+        MainTab.ADD_PRODUCT to "nav_add_product"
     )
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 14.dp,
+        shadowElevation = 16.dp,
         tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -931,12 +902,12 @@ private fun SellerBottomNavBar(
                         onClick = { onSelectTab(tab) },
                         alwaysShowLabel = true,
                         icon = {
-                            StoreTabNavIcon(
-                                isMyStore = tab == MainTab.MY_STORE,
-                                storeLogoUrl = storeLogoUrl,
-                                selected = selected,
-                                fallbackIconRes = if (selected) iconResPair.first else iconResPair.second,
-                                label = label
+                            Icon(
+                                painter = painterResource(
+                                    id = if (selected) iconResPair.first else iconResPair.second
+                                ),
+                                contentDescription = label,
+                                modifier = Modifier.size(23.dp)
                             )
                         },
                         label = {

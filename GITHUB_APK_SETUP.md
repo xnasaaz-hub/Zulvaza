@@ -3,8 +3,8 @@
 This project includes a GitHub Actions workflow at `.github/workflows/build-apk.yml` that builds, signs, and publishes a **GitHub Release** automatically on every push to `main` (so in-app **Check for Updates** immediately detects new versions).
 
 ## 1. Current Signing Status
-- **Debug APK (`debug.keystore`)**: Automatically signed during every build using the repository's `debug.keystore.base64`. Good for testing and sideloaded debug updates.
-- **Release APK / AAB (`my-upload-key.jks`)**: **Not signed until you add your 3 signing secrets to GitHub.** `app/build.gradle.kts` expects key alias `upload`.
+- **Debug APK & Base AAB (`debug.keystore`)**: Automatically built (`*-debug.apk` and `*-debug.aab`) and signed during every workflow run using the repository's `debug.keystore.base64`. Good for testing and sideloaded debug updates.
+- **Release APK & Base AAB (`my-upload-key.jks`)**: Automatically built (`*-release.apk` and Play-ready base `*-release.aab`) and signed once you add your 3 signing secrets to GitHub. `app/build.gradle.kts` expects key alias `upload`.
 
 ## 2. Create Your Release Signing Key (One-Time)
 Run this on your computer (with Java JDK installed):

@@ -263,4 +263,63 @@ class ExampleUnitTest {
         assertEquals("44000", com.example.util.LocationHelper.lookupPakistanPostalCode("Islamabad", "ICT", "F-7"))
         assertEquals("", com.example.util.LocationHelper.lookupPakistanPostalCode("UnknownCityXYZ", "", ""))
     }
+
+    @Test
+    fun urduCnicExtractionValidationAndSideDetection_workCorrectly() {
+        val urduFront = """
+            اسلامی جمہوریہ پاکستان
+            قومی شناختی کارڈ
+            نام: محمد بلال
+            جنس: مرد
+            شناختی نمبر: ۵۴۴۰۰-۱۲۳۴۵۶۷-۳
+            تاریخ پیدائش: ۱۴.۰۸.۱۹۹۷
+            تاریخ اجراء: ۱۰.۰۴.۲۰۲۰
+            تاریخ تنسیخ: ۱۰.۰۴.۲۰۳۰
+        """.trimIndent()
+        val urduBack = """
+            موجودہ پتہ: کوئٹہ، بلوچستان
+            مستقل پتہ: سریاب روڈ کوئٹہ
+            ۵۴۴۰۰-۱۲۳۴۵۶۷-۳
+        """.trimIndent()
+
+        assertTrue(CnicMatchValidator.isPlausibleCnicFrame("Front", urduFront, 2))
+        assertTrue(CnicMatchValidator.isPlausibleCnicFrame("Back", urduBack, 2))
+        assertTrue(
+            CnicMatchValidator.isWrongCnicSide(
+                expectedSide = "Front",
+                rawText = urduBack,
+                hasFaceDetected = false
+            )
+        )
+        assertFalse(
+            CnicMatchValidator.isWrongCnicSide(
+                expectedSide = "Front",
+                rawText = urduFront,
+                hasFaceDetected = true
+            )
+        )
+
+        val extracted = CnicMatchValidator.extractCnicDetails(urduFront, urduBack)
+        assertEquals("محمد بلال", extracted.fullName)
+        assertEquals("5440012345673", extracted.cnicDigits)
+        assertEquals("male", extracted.gender)
+        assertEquals("1997-08-14", extracted.dateOfBirth)
+        assertEquals("2020-04-10", extracted.issueDate)
+        assertEquals("2030-04-10", extracted.expiryDate)
+
+        val femaleMatch = CnicMatchValidator.extractCnicDetails("نام: عائشہ خان\nجنس: عورت\n35202-7654321-2", "")
+        assertEquals("female", femaleMatch.gender)
+        assertEquals("عائشہ خان", femaleMatch.fullName)
+
+        val validation = CnicMatchValidator.validateAgainstEnteredDetails(
+            fullName = "محمد بلال",
+            cnicDigits = "54400-1234567-3",
+            issueDateIso = "2020-04-10",
+            expiryDateIso = "2030-04-10",
+            frontText = urduFront,
+            backText = urduBack
+        )
+        assertTrue(validation.isMatch)
+        assertTrue(validation.mismatches.isEmpty())
+    }
 }

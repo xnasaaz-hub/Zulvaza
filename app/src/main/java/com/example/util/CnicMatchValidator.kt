@@ -25,10 +25,21 @@ object CnicMatchValidator {
         "DATE", "ISSUE", "EXPIRY", "NICOP", "NADRA"
     )
 
+    private val URDU_FRONT_KEYWORDS = setOf(
+        "پاکستان", "اسلامی", "جمہوریہ", "قومی", "شناختی", "کارڈ", "نام",
+        "ولدیت", "والد", "شوہر", "جنس", "تاریخ", "پیدائش", "اجراء",
+        "تنسیخ", "میعاد", "نمبر"
+    )
+
     private val BACK_KEYWORDS = setOf(
         "REGISTRAR", "GENERAL", "PAKISTAN", "CURRENT", "PERMANENT",
         "ADDRESS", "SIGNATURE", "HOLDER", "IDENTITY", "CARD", "GOVT",
         "ISSUING", "AUTHORITY", "NADRA", "LOST", "POST"
+    )
+
+    private val URDU_BACK_KEYWORDS = setOf(
+        "پتہ", "موجودہ", "مستقل", "رجسٹرار", "جنرل", "دستخط", "حامل",
+        "ضلع", "تحصیل", "ڈاکخانہ", "گمشدہ"
     )
 
     private val NON_NAME_WORDS = setOf(
@@ -39,22 +50,38 @@ object CnicMatchValidator {
         "PAK", "OF", "THE", "LIFETIME"
     )
 
+    private val URDU_NON_NAME_WORDS = setOf(
+        "پاکستان", "اسلامی", "جمہوریہ", "قومی", "شناختی", "کارڈ",
+        "نام", "پورا", "ولدیت", "والد", "کا", "شوہر", "سرپرست",
+        "جنس", "مرد", "عورت", "خاتون", "مذکر", "مونث", "مؤنث",
+        "ملک", "قیام", "تاریخ", "پیدائش", "اجراء", "تنسیخ", "میعاد",
+        "تاحیات", "نمبر", "پتہ", "موجودہ", "مستقل", "دستخط",
+        "رجسٹرار", "جنرل", "حکومت", "کی"
+    )
+
+    private val URDU_CHAR_REGEX = Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
+    private val BIDI_CONTROL_REGEX = Regex("[\\u200E\\u200F\\u202A-\\u202E\\u061C]")
     private val CNIC_REGEX = Regex("\\b(\\d{5})[-\\s]?(\\d{7})[-\\s]?(\\d)\\b")
-    private val DATE_DMY_REGEX = Regex("\\b(\\d{2})\\s*[./-]\\s*(\\d{2})\\s*[./-]\\s*(\\d{4})\\b")
-    private val DATE_YMD_REGEX = Regex("\\b(\\d{4})\\s*[./-]\\s*(\\d{2})\\s*[./-]\\s*(\\d{2})\\b")
+    private val DATE_DMY_REGEX = Regex("\\b(\\d{1,2})\\s*[./\\-\\\\]\\s*(\\d{1,2})\\s*[./\\-\\\\]\\s*(\\d{4})\\b")
+    private val DATE_YMD_REGEX = Regex("\\b(\\d{4})\\s*[./\\-\\\\]\\s*(\\d{1,2})\\s*[./\\-\\\\]\\s*(\\d{1,2})\\b")
 
     fun normalizeUrduDigits(raw: String): String {
         if (raw.isEmpty()) return raw
-        val sb = StringBuilder(raw.length)
-        for (ch in raw) {
+        val cleaned = raw.replace(BIDI_CONTROL_REGEX, "")
+        val sb = StringBuilder(cleaned.length)
+        for (ch in cleaned) {
             when (ch) {
                 in '\u06F0'..'\u06F9' -> sb.append(('0'.code + (ch.code - '\u06F0'.code)).toChar())
                 in '\u0660'..'\u0669' -> sb.append(('0'.code + (ch.code - '\u0660'.code)).toChar())
+                '\u06D4', '\u066B', '\u066C' -> sb.append('.')
+                '\u060D' -> sb.append('/')
                 else -> sb.append(ch)
             }
         }
         return sb.toString()
     }
+
+    fun containsUrduScript(raw: String): Boolean = URDU_CHAR_REGEX.containsMatchIn(raw)
 
     fun extractCnicDigits(rawText: String): String? {
         val cleaned = normalizeUrduDigits(rawText)
@@ -72,10 +99,13 @@ object CnicMatchValidator {
         val cleaned = normalizeUrduDigits(rawText)
             .replace('O', '0')
             .replace('o', '0')
-        return CNIC_REGEX.findAll(cleaned)
+        val formatted = CNIC_REGEX.findAll(cleaned)
             .map { it.groupValues[1] + it.groupValues[2] + it.groupValues[3] }
-            .distinct()
-            .toList()
+            .toMutableList()
+        Regex("\\b\\d{13}\\b").findAll(cleaned.replace("-", "").replace(" ", "")).forEach { m ->
+            formatted += m.value
+        }
+        return formatted.distinct()
     }
 
     fun extractIsoDates(rawText: String): List<String> {
@@ -104,45 +134,46 @@ object CnicMatchValidator {
         val combined = listOf(frontText, backText).filter { it.isNotBlank() }.joinToString("\n")
         val cnicDigits = extractCnicDigits(combined).orEmpty()
 
-        // Sort dates chronologically; typical Pakistan CNIC carries [DOB, Issue, Expiry]
-        val sortedDates = extractIsoDates(frontText.ifBlank { combined }).distinct().sorted()
-        val dob: String
-        val issueDate: String
-        val expiryDate: String
-        when {
-            sortedDates.size >= 3 -> {
-                dob = sortedDates.first()
-                issueDate = sortedDates[1]
-                expiryDate = sortedDates.last()
-            }
-            sortedDates.size == 2 -> {
-                val firstYear = sortedDates[0].take(4).toIntOrNull() ?: 2000
-                if (firstYear <= 2008) {
-                    dob = sortedDates[0]
-                    issueDate = sortedDates[1]
-                    expiryDate = ""
-                } else {
-                    dob = ""
-                    issueDate = sortedDates[0]
-                    expiryDate = sortedDates[1]
+        val primaryDateSource = frontText.ifBlank { combined }
+        val labeledDates = extractLabeledDates(primaryDateSource)
+        val sortedDates = extractIsoDates(primaryDateSource).distinct().sorted()
+
+        var dob = labeledDates.dob
+        var issueDate = labeledDates.issueDate
+        var expiryDate = labeledDates.expiryDate
+
+        val remaining = sortedDates.filter { it != dob && it != issueDate && it != expiryDate }
+        if (dob.isBlank() || issueDate.isBlank() || expiryDate.isBlank()) {
+            when {
+                sortedDates.size >= 3 -> {
+                    if (dob.isBlank()) dob = sortedDates.first()
+                    if (issueDate.isBlank()) {
+                        issueDate = sortedDates.firstOrNull { it != dob && it != expiryDate } ?: sortedDates[1]
+                    }
+                    if (expiryDate.isBlank()) {
+                        expiryDate = sortedDates.lastOrNull { it != dob && it != issueDate } ?: sortedDates.last()
+                    }
                 }
-            }
-            sortedDates.size == 1 -> {
-                val yr = sortedDates[0].take(4).toIntOrNull() ?: 2000
-                if (yr <= 2008) {
-                    dob = sortedDates[0]
-                    issueDate = ""
-                    expiryDate = ""
-                } else {
-                    dob = ""
-                    issueDate = sortedDates[0]
-                    expiryDate = ""
+                remaining.size == 2 -> {
+                    val firstYear = remaining[0].take(4).toIntOrNull() ?: 2000
+                    if (dob.isBlank() && firstYear <= 2008) {
+                        dob = remaining[0]
+                        if (issueDate.isBlank()) issueDate = remaining[1]
+                    } else {
+                        if (issueDate.isBlank()) issueDate = remaining[0]
+                        if (expiryDate.isBlank()) expiryDate = remaining[1]
+                    }
                 }
-            }
-            else -> {
-                dob = ""
-                issueDate = ""
-                expiryDate = ""
+                remaining.size == 1 -> {
+                    val yr = remaining[0].take(4).toIntOrNull() ?: 2000
+                    if (dob.isBlank() && yr <= 2008) {
+                        dob = remaining[0]
+                    } else if (issueDate.isBlank()) {
+                        issueDate = remaining[0]
+                    } else if (expiryDate.isBlank()) {
+                        expiryDate = remaining[0]
+                    }
+                }
             }
         }
 
@@ -159,16 +190,67 @@ object CnicMatchValidator {
         )
     }
 
+    private data class LabeledCnicDates(
+        val dob: String = "",
+        val issueDate: String = "",
+        val expiryDate: String = ""
+    )
+
+    private fun extractLabeledDates(rawText: String): LabeledCnicDates {
+        val lines = normalizeUrduDigits(rawText)
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        var dob = ""
+        var issueDate = ""
+        var expiryDate = ""
+
+        for (i in lines.indices) {
+            val line = lines[i]
+            val upper = line.uppercase(Locale.US)
+            val dateInSameOrNext = extractIsoDates(line).firstOrNull()
+                ?: lines.getOrNull(i + 1)?.let { nextLine ->
+                    extractIsoDates(nextLine).firstOrNull()
+                }
+                ?: ""
+
+            if (dateInSameOrNext.isBlank()) continue
+
+            when {
+                dob.isBlank() && (upper.contains("BIRTH") || line.contains("پیدائش")) -> {
+                    dob = dateInSameOrNext
+                }
+                issueDate.isBlank() && (upper.contains("ISSUE") || line.contains("اجراء") || line.contains("اجرا")) -> {
+                    issueDate = dateInSameOrNext
+                }
+                expiryDate.isBlank() && (upper.contains("EXPIRY") || line.contains("تنسیخ") || line.contains("میعاد")) -> {
+                    expiryDate = dateInSameOrNext
+                }
+            }
+        }
+        return LabeledCnicDates(dob = dob, issueDate = issueDate, expiryDate = expiryDate)
+    }
+
     private fun detectGenderFromOcr(rawText: String, cnicDigits: String): String {
         val upper = rawText.uppercase(Locale.US)
         return when {
             Regex("\\bFEMALE\\b").containsMatchIn(upper) ||
                 Regex("GENDER\\s*[:\\-]?\\s*F\\b").containsMatchIn(upper) ||
                 upper.contains("W/O") ||
-                upper.contains("D/O") -> "female"
+                upper.contains("D/O") ||
+                rawText.contains("عورت") ||
+                rawText.contains("خاتون") ||
+                rawText.contains("مونث") ||
+                rawText.contains("مؤنث") ||
+                rawText.contains("زوجہ") ||
+                rawText.contains("بنت") -> "female"
             Regex("\\bMALE\\b").containsMatchIn(upper) ||
                 Regex("GENDER\\s*[:\\-]?\\s*M\\b").containsMatchIn(upper) ||
-                upper.contains("S/O") -> "male"
+                upper.contains("S/O") ||
+                rawText.contains("مرد") ||
+                rawText.contains("مذکر") ||
+                Regex("(^|\\s)ولد(\\s|$)").containsMatchIn(rawText) -> "male"
             cnicDigits.length == 13 -> {
                 val lastDigit = cnicDigits.last().digitToIntOrNull()
                 if (lastDigit != null && lastDigit % 2 == 0) "female" else "male"
@@ -178,39 +260,85 @@ object CnicMatchValidator {
     }
 
     private fun extractNameFromOcr(frontText: String): String {
-        val lines = frontText.lines().map { it.trim() }.filter { it.isNotBlank() }
-        // Pass 1: Look for explicit "Name" label (handles inline, next-line, or +2 line past Urdu text)
+        val lines = frontText.lines()
+            .map { it.replace(BIDI_CONTROL_REGEX, "").trim() }
+            .filter { it.isNotBlank() }
+
+        var urduFallbackName = ""
+
+        // Pass 1: Explicit English "Name" label (prefers Latin name on bilingual cards)
         for (i in lines.indices) {
             val line = lines[i]
             val upper = line.uppercase(Locale.US)
-            val isNameHeader = Regex("^N[A4]ME\\b.*").matches(upper) &&
+            val isEnglishNameHeader = Regex("^N[A4]ME\\b.*").matches(upper) &&
                 !upper.contains("FATHER") &&
                 !upper.contains("HUSBAND")
-            if (isNameHeader) {
+            if (isEnglishNameHeader) {
                 val inline = line.substringAfter(':', "").trim()
-                if (inline.length >= 3 && isLikelyPersonName(inline)) {
+                if (inline.length >= 3 && isLikelyLatinPersonName(inline)) {
                     return formatDisplayName(inline)
                 }
                 val afterWord = line.replace(Regex("(?i)^N[A4]ME\\b[:\\s-]*"), "").trim()
-                if (afterWord.length >= 3 && isLikelyPersonName(afterWord)) {
+                if (afterWord.length >= 3 && isLikelyLatinPersonName(afterWord)) {
                     return formatDisplayName(afterWord)
                 }
                 for (offset in 1..2) {
                     val candidate = lines.getOrNull(i + offset).orEmpty()
                     val candUpper = candidate.uppercase(Locale.US)
                     if (candUpper.contains("FATHER") || candUpper.contains("HUSBAND")) break
-                    if (isLikelyPersonName(candidate)) {
+                    if (isLikelyLatinPersonName(candidate)) {
                         return formatDisplayName(candidate)
+                    }
+                    if (urduFallbackName.isBlank() && isLikelyUrduPersonName(candidate)) {
+                        urduFallbackName = formatDisplayName(candidate)
                     }
                 }
             }
         }
-        // Pass 2: Fallback heuristic when ML Kit omits or misreads the "Name" label
+
+        // Pass 2: Explicit Urdu "نام" label
+        for (i in lines.indices) {
+            val line = lines[i]
+            val isUrduFatherOrHusband = line.contains("والد") ||
+                line.contains("ولدیت") ||
+                line.contains("شوہر") ||
+                line.contains("سرپرست")
+            val isUrduNameHeader = (line == "نام" ||
+                line.startsWith("نام:") ||
+                line.startsWith("نام :") ||
+                line.startsWith("نام ") ||
+                line.startsWith("پورا نام")) && !isUrduFatherOrHusband
+            if (isUrduNameHeader) {
+                val inlineColon = line.substringAfter(':', "").trim()
+                val afterLabel = if (inlineColon.isNotBlank()) {
+                    inlineColon
+                } else {
+                    line.removePrefix("پورا نام").removePrefix("نام").trim()
+                }
+                if (afterLabel.length >= 2 && isLikelyAnyPersonName(afterLabel)) {
+                    val formatted = formatDisplayName(afterLabel)
+                    if (!containsUrduScript(formatted)) return formatted
+                    if (urduFallbackName.isBlank()) urduFallbackName = formatted
+                }
+                for (offset in 1..2) {
+                    val candidate = lines.getOrNull(i + offset).orEmpty()
+                    if (candidate.contains("والد") || candidate.contains("ولدیت") || candidate.contains("شوہر")) break
+                    if (isLikelyLatinPersonName(candidate)) {
+                        return formatDisplayName(candidate)
+                    }
+                    if (urduFallbackName.isBlank() && isLikelyUrduPersonName(candidate)) {
+                        urduFallbackName = formatDisplayName(candidate)
+                    }
+                }
+            }
+        }
+
+        // Pass 3: Fallback Latin name heuristic when label is missing
         for (i in lines.indices) {
             val line = lines[i]
             val upper = line.uppercase(Locale.US)
             if (upper.contains("FATHER") || upper.contains("HUSBAND")) break
-            if (isLikelyPersonName(line)) {
+            if (isLikelyLatinPersonName(line)) {
                 val words = line.uppercase(Locale.US)
                     .split(Regex("[^A-Z]+"))
                     .filter { it.length >= 2 }
@@ -219,11 +347,29 @@ object CnicMatchValidator {
                 }
             }
         }
-        return ""
+
+        // Pass 4: Fallback Urdu name heuristic when label was missed
+        if (urduFallbackName.isBlank()) {
+            for (line in lines) {
+                if (line.contains("والد") || line.contains("ولدیت") || line.contains("شوہر")) break
+                if (isLikelyUrduPersonName(line)) {
+                    val words = extractUrduWords(line)
+                    if (words.size in 2..4 && words.all { it !in URDU_NON_NAME_WORDS }) {
+                        return formatDisplayName(line)
+                    }
+                }
+            }
+        }
+
+        return urduFallbackName
     }
 
-    private fun isLikelyPersonName(candidate: String): Boolean {
-        if (candidate.any { it.isDigit() }) return false
+    private fun isLikelyAnyPersonName(candidate: String): Boolean {
+        return isLikelyLatinPersonName(candidate) || isLikelyUrduPersonName(candidate)
+    }
+
+    private fun isLikelyLatinPersonName(candidate: String): Boolean {
+        if (normalizeUrduDigits(candidate).any { it.isDigit() }) return false
         val words = candidate.uppercase(Locale.US)
             .split(Regex("[^A-Z]+"))
             .filter { it.length >= 2 }
@@ -231,15 +377,40 @@ object CnicMatchValidator {
         return words.any { it !in NON_NAME_WORDS }
     }
 
+    private fun isLikelyUrduPersonName(candidate: String): Boolean {
+        if (!containsUrduScript(candidate)) return false
+        if (normalizeUrduDigits(candidate).any { it.isDigit() }) return false
+        val words = extractUrduWords(candidate)
+        if (words.isEmpty() || words.size > 5) return false
+        return words.any { it !in URDU_NON_NAME_WORDS }
+    }
+
+    private fun extractUrduWords(raw: String): List<String> {
+        return raw.split(Regex("\\s+"))
+            .map { token ->
+                token.filter { ch ->
+                    ch in '\u0600'..'\u06FF' ||
+                        ch in '\u0750'..'\u077F' ||
+                        ch in '\uFB50'..'\uFDFF' ||
+                        ch in '\uFE70'..'\uFEFF'
+                }
+            }
+            .filter { it.length >= 2 }
+    }
+
     private fun formatDisplayName(raw: String): String {
-        return raw.replace(Regex("[^A-Za-z\\s.-]"), "")
+        val cleanedLatin = raw.replace(Regex("[^A-Za-z\\s.-]"), "")
             .trim()
             .split(Regex("\\s+"))
-            .joinToString(" ") { word ->
+            .filter { it.isNotBlank() }
+        if (cleanedLatin.isNotEmpty() && cleanedLatin.joinToString("").length >= 2) {
+            return cleanedLatin.joinToString(" ") { word ->
                 word.lowercase(Locale.US).replaceFirstChar { c ->
                     if (c.isLowerCase()) c.titlecase(Locale.US) else c.toString()
                 }
             }
+        }
+        return extractUrduWords(raw).joinToString(" ")
     }
 
     fun isPlausibleCnicFrame(
@@ -249,14 +420,15 @@ object CnicMatchValidator {
     ): Boolean {
         val upper = rawText.uppercase(Locale.US)
         val tokens = upper.split(Regex("[^A-Z0-9]+")).filter { it.length >= 3 }.toSet()
+        val urduTokens = extractUrduWords(rawText).toSet()
         val hasCnicNumber = extractCnicDigits(rawText) != null
         val dates = extractIsoDates(rawText)
 
         return if (sideLabel.equals("Front", ignoreCase = true)) {
-            val frontMatches = tokens.count { it in FRONT_KEYWORDS }
+            val frontMatches = tokens.count { it in FRONT_KEYWORDS } + urduTokens.count { it in URDU_FRONT_KEYWORDS }
             lineCount >= 2 && (hasCnicNumber || frontMatches >= 2 || (frontMatches >= 1 && dates.isNotEmpty()))
         } else {
-            val backMatches = tokens.count { it in BACK_KEYWORDS }
+            val backMatches = tokens.count { it in BACK_KEYWORDS } + urduTokens.count { it in URDU_BACK_KEYWORDS }
             lineCount >= 2 && (hasCnicNumber || backMatches >= 1 || dates.isNotEmpty())
         }
     }
@@ -268,23 +440,38 @@ object CnicMatchValidator {
     fun isWrongCnicSide(expectedSide: String, rawText: String, hasFaceDetected: Boolean): Boolean {
         val upper = rawText.uppercase(Locale.US)
         val tokens = upper.split(Regex("[^A-Z0-9]+")).filter { it.length >= 3 }.toSet()
+        val urduTokens = extractUrduWords(rawText).toSet()
         return if (expectedSide.equals("Front", ignoreCase = true)) {
             val hasBackCues = tokens.contains("REGISTRAR") ||
                 tokens.contains("ADDRESS") ||
                 tokens.contains("CURRENT") ||
-                tokens.contains("PERMANENT")
+                tokens.contains("PERMANENT") ||
+                urduTokens.contains("پتہ") ||
+                urduTokens.contains("موجودہ") ||
+                urduTokens.contains("مستقل") ||
+                urduTokens.contains("رجسٹرار")
             val hasFrontIdentityCues = tokens.contains("NAME") ||
                 tokens.contains("FATHER") ||
                 tokens.contains("HUSBAND") ||
-                tokens.contains("BIRTH")
+                tokens.contains("BIRTH") ||
+                urduTokens.contains("نام") ||
+                urduTokens.contains("پیدائش") ||
+                urduTokens.contains("ولدیت")
             hasBackCues && !hasFrontIdentityCues && !hasFaceDetected
         } else {
-            val hasFrontCues = (tokens.contains("FATHER") || tokens.contains("HUSBAND") || tokens.contains("BIRTH")) &&
+            val hasFrontCues = (tokens.contains("FATHER") ||
+                tokens.contains("HUSBAND") ||
+                tokens.contains("BIRTH") ||
+                urduTokens.contains("پیدائش") ||
+                urduTokens.contains("ولدیت")) &&
                 hasFaceDetected
             val hasBackCues = tokens.contains("ADDRESS") ||
                 tokens.contains("REGISTRAR") ||
                 tokens.contains("CURRENT") ||
-                tokens.contains("PERMANENT")
+                tokens.contains("PERMANENT") ||
+                urduTokens.contains("پتہ") ||
+                urduTokens.contains("موجودہ") ||
+                urduTokens.contains("مستقل")
             hasFrontCues && !hasBackCues
         }
     }
@@ -313,7 +500,8 @@ object CnicMatchValidator {
             mismatches += "CNIC Number does not match the scanned CNIC card ($firstDetected). Check digits or re-scan."
         }
 
-        val frontUpper = (frontText ?: combinedText).uppercase(Locale.US)
+        val frontSource = frontText ?: combinedText
+        val frontUpper = frontSource.uppercase(Locale.US)
         val alphaCharCount = frontUpper.count { it in 'A'..'Z' }
         val cardWords = frontUpper
             .split(Regex("[^A-Z]+"))
@@ -322,7 +510,17 @@ object CnicMatchValidator {
             .split(Regex("[^A-Z]+"))
             .filter { it.length >= 3 && it !in setOf("BIN", "BINT", "MRS", "MR") }
 
-        if (alphaCharCount >= 24 && cardWords.size >= 4 && nameTokens.isNotEmpty()) {
+        val urduNameTokens = extractUrduWords(fullName)
+        val urduCardWords = extractUrduWords(frontSource)
+
+        if (urduNameTokens.isNotEmpty() && urduCardWords.size >= 3) {
+            val matchedUrdu = urduNameTokens.count { token ->
+                urduCardWords.any { word -> word == token || word.contains(token) || token.contains(word) }
+            }
+            if (matchedUrdu < 1) {
+                mismatches += "Full Legal Name does not match the Urdu name detected on the scanned CNIC card."
+            }
+        } else if (alphaCharCount >= 24 && cardWords.size >= 4 && nameTokens.isNotEmpty()) {
             val matchedTokens = nameTokens.count { token ->
                 cardWords.any { word -> fuzzyWordMatches(token, word) }
             }
