@@ -412,10 +412,14 @@ class SupabaseClient {
     }
 
     suspend fun signOut(session: UserSession) {
+        signOutLocal(session)
+    }
+
+    suspend fun signOutLocal(session: UserSession) {
         try {
             executeJson(
                 method = "POST",
-                url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/logout",
+                url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/logout?scope=local",
                 bodyJson = "{}",
                 accessToken = session.accessToken
             )
@@ -423,245 +427,114 @@ class SupabaseClient {
         }
     }
 
-    suspend fun fetchCurrentNetworkGeo(): Pair<String, String> = withContext(Dispatchers.IO) {
-        // Provider 1: ipwho.is
-        runCatching {
-            val req = Request.Builder()
-                .url("https://ipwho.is/")
-                .header("Accept", "application/json")
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val json = JSONObject(resp.body?.string().orEmpty())
-                    if (json.optBoolean("success", true)) {
-                        val ip = json.optString("ip").takeIf { it.isNotBlank() && it != "null" }
-                        val city = json.optString("city").takeIf { it.isNotBlank() && it != "null" }
-                        val country = json.optString("country").takeIf { it.isNotBlank() && it != "null" }
-                        if (!ip.isNullOrBlank()) {
-                            val loc = listOfNotNull(city, country).joinToString(", ").ifBlank { "Pakistan" }
-                            return@withContext ip to loc
-                        }
-                    }
-                }
-            }
-        }
+    data class RecordDeviceSessionResult(
+        val revoked: Boolean,
+        val deviceId: String
+    )
 
-        // Provider 2: ipapi.co
-        runCatching {
-            val req = Request.Builder()
-                .url("https://ipapi.co/json/")
-                .header("User-Agent", "ZulvazaSellerAndroid/1.0")
-                .header("Accept", "application/json")
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val json = JSONObject(resp.body?.string().orEmpty())
-                    if (!json.optBoolean("error", false)) {
-                        val ip = json.optString("ip").takeIf { it.isNotBlank() && it != "null" }
-                        val city = json.optString("city").takeIf { it.isNotBlank() && it != "null" }
-                        val country = json.optString("country_name").takeIf { it.isNotBlank() && it != "null" }
-                        if (!ip.isNullOrBlank()) {
-                            val loc = listOfNotNull(city, country).joinToString(", ").ifBlank { "Pakistan" }
-                            return@withContext ip to loc
-                        }
-                    }
-                }
-            }
-        }
-
-        // Provider 3: freeipapi.com
-        runCatching {
-            val req = Request.Builder()
-                .url("https://freeipapi.com/api/json")
-                .header("Accept", "application/json")
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val json = JSONObject(resp.body?.string().orEmpty())
-                    val ip = json.optString("ipAddress").takeIf { it.isNotBlank() && it != "null" }
-                    val city = json.optString("cityName").takeIf { it.isNotBlank() && it != "null" }
-                    val country = json.optString("countryName").takeIf { it.isNotBlank() && it != "null" }
-                    if (!ip.isNullOrBlank()) {
-                        val loc = listOfNotNull(city, country).joinToString(", ").ifBlank { "Pakistan" }
-                        return@withContext ip to loc
-                    }
-                }
-            }
-        }
-
-        val localIp = runCatching {
-            java.net.NetworkInterface.getNetworkInterfaces()?.toList()
-                ?.flatMap { it.inetAddresses.toList() }
-                ?.firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
-                ?.hostAddress
-        }.getOrNull() ?: "Detected Network"
-        localIp to "Pakistan"
-    }
-
-    suspend fun syncActiveDevices(
+    suspend fun recordDeviceSession(
         session: UserSession,
-        currentDeviceId: String,
-        deviceName: String,
-        osVersion: String
-    ): Pair<List<ActiveDeviceSession>, Boolean> {
+        deviceId: String,
+        online: Boolean,
+        deviceType: String,
+        os: String,
+        browser: String,
+        userAgent: String
+    ): RecordDeviceSessionResult {
+        val payload = JSONObject().apply {
+            put("_device_id", deviceId)
+            put("_online", online)
+            put("_device_type", deviceType)
+            put("_os", os)
+            put("_browser", browser)
+            put("_user_agent", userAgent.take(500))
+        }
         val resp = executeJson(
-            method = "GET",
-            url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/user",
+            method = "POST",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/record_device_session",
+            bodyJson = payload.toString(),
             accessToken = session.accessToken
+        ).trim()
+
+        val obj = when {
+            resp.startsWith("{") -> JSONObject(resp)
+            resp.startsWith("[") -> JSONArray(resp).optJSONObject(0) ?: JSONObject()
+            else -> JSONObject()
+        }
+        return RecordDeviceSessionResult(
+            revoked = obj.optBoolean("revoked", false),
+            deviceId = obj.optString("device_id", deviceId).ifBlank { deviceId }
         )
-        val userJson = JSONObject(resp)
-        val meta = userJson.optJSONObject("user_metadata") ?: JSONObject()
-
-        val revokedArr = meta.optJSONArray("revoked_device_ids") ?: JSONArray()
-        val revokedIds = buildSet {
-            for (i in 0 until revokedArr.length()) {
-                val id = revokedArr.optString(i)
-                if (id.isNotBlank()) add(id)
-            }
-        }
-        if (currentDeviceId in revokedIds) {
-            return emptyList<ActiveDeviceSession>() to true
-        }
-
-        val (ip, cityCountry) = fetchCurrentNetworkGeo()
-        val nowSec = System.currentTimeMillis() / 1000L
-
-        val existingArr = meta.optJSONArray("active_devices") ?: JSONArray()
-        val devices = mutableListOf<ActiveDeviceSession>()
-        for (i in 0 until existingArr.length()) {
-            val obj = existingArr.optJSONObject(i) ?: continue
-            val dId = obj.optString("device_id")
-            if (dId.isBlank() || dId == currentDeviceId || dId in revokedIds) continue
-            val lastSeen = obj.optLong("last_active_epoch", 0L)
-            devices.add(
-                ActiveDeviceSession(
-                    deviceId = dId,
-                    deviceName = obj.optString("device_name", "Seller Device"),
-                    osVersion = obj.optString("os_version", "Android"),
-                    ipAddress = obj.optString("ip_address", "Unknown"),
-                    cityCountry = obj.optString("city_country", "Pakistan"),
-                    isOnline = (nowSec - lastSeen) <= 900L,
-                    isCurrentDevice = false,
-                    lastActiveEpochSec = lastSeen
-                )
-            )
-        }
-
-        val currentDevice = ActiveDeviceSession(
-            deviceId = currentDeviceId,
-            deviceName = deviceName,
-            osVersion = osVersion,
-            ipAddress = ip,
-            cityCountry = cityCountry,
-            isOnline = true,
-            isCurrentDevice = true,
-            lastActiveEpochSec = nowSec
-        )
-        val allDevices = listOf(currentDevice) + devices
-
-        val updatedArr = JSONArray().apply {
-            allDevices.forEach { d ->
-                put(
-                    JSONObject().apply {
-                        put("device_id", d.deviceId)
-                        put("device_name", d.deviceName)
-                        put("os_version", d.osVersion)
-                        put("ip_address", d.ipAddress)
-                        put("city_country", d.cityCountry)
-                        put("last_active_epoch", d.lastActiveEpochSec)
-                    }
-                )
-            }
-        }
-        val putPayload = JSONObject().apply {
-            put("data", JSONObject().apply {
-                put("active_devices", updatedArr)
-            })
-        }
-        runCatching {
-            executeJson(
-                method = "PUT",
-                url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/user",
-                bodyJson = putPayload.toString(),
-                accessToken = session.accessToken
-            )
-        }
-
-        return allDevices to false
     }
 
-    suspend fun removeOtherDevice(
+    suspend fun fetchSellerSessions(
         session: UserSession,
-        targetDeviceId: String
+        currentDeviceId: String
     ): List<ActiveDeviceSession> {
+        val encodedUserId = URLEncoder.encode(session.userId, "UTF-8")
+        val url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/seller_sessions" +
+            "?select=*&seller_id=eq.$encodedUserId&removed_at=is.null&order=last_seen_at.desc"
         val resp = executeJson(
             method = "GET",
-            url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/user",
+            url = url,
             accessToken = session.accessToken
         )
-        val userJson = JSONObject(resp)
-        val meta = userJson.optJSONObject("user_metadata") ?: JSONObject()
+        return parseSellerSessionsJson(resp, currentDeviceId)
+    }
 
-        val revokedSet = linkedSetOf<String>()
-        val oldRevoked = meta.optJSONArray("revoked_device_ids") ?: JSONArray()
-        for (i in 0 until oldRevoked.length()) {
-            val id = oldRevoked.optString(i)
-            if (id.isNotBlank()) revokedSet.add(id)
-        }
-        revokedSet.add(targetDeviceId)
-
-        val kept = mutableListOf<ActiveDeviceSession>()
-        val oldDevices = meta.optJSONArray("active_devices") ?: JSONArray()
-        val updatedArr = JSONArray()
-        val nowSec = System.currentTimeMillis() / 1000L
-        for (i in 0 until oldDevices.length()) {
-            val obj = oldDevices.optJSONObject(i) ?: continue
-            val dId = obj.optString("device_id")
-            if (dId.isBlank() || dId == targetDeviceId) continue
-            updatedArr.put(obj)
-            val lastSeen = obj.optLong("last_active_epoch", nowSec)
-            kept.add(
-                ActiveDeviceSession(
-                    deviceId = dId,
-                    deviceName = obj.optString("device_name", "Seller Device"),
-                    osVersion = obj.optString("os_version", "Android"),
-                    ipAddress = obj.optString("ip_address", "Unknown"),
-                    cityCountry = obj.optString("city_country", "Pakistan"),
-                    isOnline = (nowSec - lastSeen) <= 900L,
-                    isCurrentDevice = false,
-                    lastActiveEpochSec = lastSeen
-                )
-            )
-        }
-
-        val revokedArr = JSONArray().apply { revokedSet.toList().takeLast(25).forEach { put(it) } }
-        val putPayload = JSONObject().apply {
-            put("data", JSONObject().apply {
-                put("active_devices", updatedArr)
-                put("revoked_device_ids", revokedArr)
-            })
+    suspend fun removeDeviceSessionById(
+        session: UserSession,
+        rowId: String
+    ) {
+        val payload = JSONObject().apply {
+            put("_id", rowId)
         }
         executeJson(
-            method = "PUT",
-            url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/user",
-            bodyJson = putPayload.toString(),
+            method = "POST",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/rpc/remove_device_session",
+            bodyJson = payload.toString(),
             accessToken = session.accessToken
         )
+    }
 
-        // Revoke other refresh tokens in Supabase GoTrue if no other active devices remain or to enforce session cutoff
-        runCatching {
-            executeJson(
-                method = "POST",
-                url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/logout?scope=others",
-                bodyJson = "{}",
-                accessToken = session.accessToken
-            )
+    companion object {
+        fun parseSellerSessionsJson(
+            rawJson: String,
+            currentDeviceId: String
+        ): List<ActiveDeviceSession> {
+            val arr = runCatching { JSONArray(rawJson) }.getOrNull() ?: return emptyList()
+            val list = mutableListOf<ActiveDeviceSession>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val dId = obj.optString("device_id").takeIf { it.isNotBlank() && !it.equals("null", true) } ?: continue
+                val rowId = obj.optString("id").takeIf { !it.equals("null", true) }.orEmpty()
+                val lastSeenIso = obj.optString("last_seen_at").takeIf { !it.equals("null", true) }.orEmpty()
+                val createdIso = obj.optString("created_at").takeIf { !it.equals("null", true) }.orEmpty()
+                val ip = obj.optString("ip_address").takeIf { it.isNotBlank() && !it.equals("null", true) }
+                    ?: obj.optString("ip").takeIf { it.isNotBlank() && !it.equals("null", true) }
+                    ?: "Unknown"
+                list.add(
+                    ActiveDeviceSession(
+                        rowId = rowId,
+                        deviceId = dId,
+                        deviceType = obj.optString("device_type", "Mobile").ifBlank { "Mobile" },
+                        os = obj.optString("os", "Unknown OS").ifBlank { "Unknown OS" },
+                        browser = obj.optString("browser", "Unknown Browser").ifBlank { "Unknown Browser" },
+                        userAgent = obj.optString("user_agent", "").takeIf { !it.equals("null", true) }.orEmpty(),
+                        ipAddress = ip,
+                        city = obj.optString("city", "").takeIf { !it.equals("null", true) }.orEmpty(),
+                        country = obj.optString("country", "").takeIf { !it.equals("null", true) }.orEmpty(),
+                        isOnlineRaw = obj.optBoolean("is_online", false),
+                        lastSeenAtIso = lastSeenIso,
+                        createdAtIso = createdIso,
+                        lastSeenEpochSec = com.example.util.Formatters.parseIsoEpochSec(lastSeenIso),
+                        createdAtEpochSec = com.example.util.Formatters.parseIsoEpochSec(createdIso),
+                        isCurrentDevice = dId == currentDeviceId
+                    )
+                )
+            }
+            return list
         }
-
-        return kept
     }
 
     private fun parseSession(json: JSONObject): UserSession {

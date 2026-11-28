@@ -228,26 +228,49 @@ object Formatters {
         return "$first$rest"
     }
 
-    fun formatIsoTimestamp(iso: String?): String {
-        if (iso.isNullOrBlank()) return "—"
+    fun parseIsoEpochSec(iso: String?): Long {
+        if (iso.isNullOrBlank()) return 0L
+        var cleaned = iso.trim().replace(" ", "T")
+        cleaned = Regex("\\.(\\d{3})\\d*").replace(cleaned) { ".${it.groupValues[1]}" }
+        if (Regex("[+-]\\d{2}$").containsMatchIn(cleaned)) {
+            cleaned += ":00"
+        }
         val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
             "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
             "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss",
             "yyyy-MM-dd"
         )
         for (pattern in patterns) {
             try {
                 val parser = SimpleDateFormat(pattern, Locale.US)
                 parser.timeZone = TimeZone.getTimeZone("UTC")
-                val date = parser.parse(iso)
-                if (date != null) {
-                    val out = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US)
-                    return out.format(date)
-                }
+                val date = parser.parse(cleaned)
+                if (date != null) return date.time / 1000L
             } catch (_: Exception) {
             }
+        }
+        return 0L
+    }
+
+    fun formatSessionTimestamp(epochSec: Long, rawIso: String? = null): String {
+        val resolvedSec = if (epochSec > 0L) epochSec else parseIsoEpochSec(rawIso)
+        if (resolvedSec <= 0L) return "Unknown"
+        val out = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+        out.timeZone = TimeZone.getDefault()
+        return out.format(Date(resolvedSec * 1000L))
+    }
+
+    fun formatIsoTimestamp(iso: String?): String {
+        if (iso.isNullOrBlank()) return "—"
+        val epochSec = parseIsoEpochSec(iso)
+        if (epochSec > 0L) {
+            val out = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+            out.timeZone = TimeZone.getDefault()
+            return out.format(Date(epochSec * 1000L))
         }
         return iso.take(16).replace('T', ' ')
     }

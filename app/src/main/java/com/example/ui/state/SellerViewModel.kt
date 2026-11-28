@@ -133,6 +133,7 @@ data class SellerUiState(
     val localPreviewUrls: Map<String, String> = emptyMap(),
     val mfaFactors: List<MfaFactor> = emptyList(),
     val activeDevices: List<ActiveDeviceSession> = emptyList(),
+    val isDevicesRefreshing: Boolean = false,
     val pendingMfaSession: UserSession? = null,
     val pendingMfaFactorId: String? = null,
     val mfaEnrollment: MfaTotpEnrollment? = null,
@@ -176,8 +177,18 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     private var pendingDeepLink: DeepLinkDestination? = null
     private var cnicOcrJob: Job? = null
+    private var heartbeatJob: Job? = null
+    @Volatile private var isAppInForeground: Boolean = true
     private val notificationMutex = Mutex()
     private val refreshResumeMutex = Mutex()
+    private val sessionRevokeMutex = Mutex()
+    private val backgroundSyncScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+    )
+    private val realtimeSessions = com.example.data.remote.SupabaseRealtimeSessions(
+        onSessionsChanged = { refreshActiveDevicesSilent() },
+        onCurrentDeviceRevoked = { handleRemoteDeviceRevoked() }
+    )
 
     init {
         NotificationHelper.ensureChannel(application.applicationContext)
@@ -215,6 +226,32 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         bootstrapSession()
+    }
+
+    override fun onCleared() {
+        heartbeatJob?.cancel()
+        realtimeSessions.disconnect()
+        super.onCleared()
+    }
+
+    private data class DeviceDescriptor(
+        val deviceType: String,
+        val os: String,
+        val browser: String,
+        val userAgent: String
+    )
+
+    private fun currentDeviceDescriptor(): DeviceDescriptor {
+        val smallestDp = getApplication<Application>().resources.configuration.smallestScreenWidthDp
+        val deviceType = if (smallestDp >= 600) "Tablet" else "Mobile"
+        val os = "Android ${Build.VERSION.RELEASE}"
+        val model = listOf(Build.MANUFACTURER, Build.MODEL)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+        val browser = if (model.isNotBlank()) "ZULVAZA App · $model" else "ZULVAZA App"
+        val userAgent = "ZulvazaSeller/${com.example.BuildConfig.VERSION_NAME} ($os; ${model.ifBlank { "Android" }})".take(500)
+        return DeviceDescriptor(deviceType, os, browser, userAgent)
     }
 
     fun markPermissionsPromptCompleted() {
@@ -486,6 +523,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         val usable = if (current.isExpired()) {
             val refreshed = supabase.refreshSession(current.refreshToken)
             sessionStore.saveSession(refreshed)
+            realtimeSessions.updateAccessToken(refreshed.accessToken)
             _uiState.update { it.copy(session = refreshed) }
             refreshed
         } else {
@@ -497,6 +535,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             if (e.statusCode == 401) {
                 val refreshed = supabase.refreshSession(usable.refreshToken)
                 sessionStore.saveSession(refreshed)
+                realtimeSessions.updateAccessToken(refreshed.accessToken)
                 _uiState.update { it.copy(session = refreshed) }
                 block(refreshed)
             } else {
@@ -515,29 +554,27 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             val drafts = runCatching { supabase.fetchDrafts(session) }.getOrDefault(emptyList())
             val factors = runCatching { supabase.getMfaFactors(session) }.getOrDefault(emptyList())
             val deviceId = sessionStore.getOrCreateDeviceId()
-            val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
-                .filter { it.isNotBlank() }
-                .joinToString(" ")
-                .ifBlank { "Android Device" }
-            val osVersion = "Android ${Build.VERSION.RELEASE}"
-            val (devices, wasRevoked) = runCatching {
-                supabase.syncActiveDevices(session, deviceId, deviceName, osVersion)
-            }.getOrDefault(emptyList<ActiveDeviceSession>() to false)
+            val desc = currentDeviceDescriptor()
+            val rpcResult = runCatching {
+                supabase.recordDeviceSession(
+                    session = session,
+                    deviceId = deviceId,
+                    online = isAppInForeground,
+                    deviceType = desc.deviceType,
+                    os = desc.os,
+                    browser = desc.browser,
+                    userAgent = desc.userAgent
+                )
+            }.getOrNull()
 
-            if (wasRevoked) {
-                supabase.signOut(session)
-                sessionStore.clearSession()
-                _uiState.update {
-                    SellerUiState(
-                        rootDestination = RootDestination.LOGIN,
-                        isOnline = it.isOnline,
-                        themeMode = ThemeMode.LIGHT,
-                        githubRepo = it.githubRepo
-                    )
-                }
-                showToast("This device session was removed", isError = true)
+            if (rpcResult?.revoked == true) {
+                handleRemoteDeviceRevokedLocked(session)
                 return
             }
+
+            val devices = runCatching {
+                supabase.fetchSellerSessions(session, deviceId)
+            }.getOrDefault(emptyList())
 
             val dest = if (verification.status == VerificationStatus.UNSUBMITTED) {
                 RootDestination.VERIFICATION
@@ -574,6 +611,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     isBusy = false
                 )
             }
+
+            startForegroundSessionSync(session, deviceId)
 
             // Detect alerts: new device logins, verification decision, and app updates
             evaluateDeviceLoginNotifications(devices, deviceId, session.userId)
@@ -1063,24 +1102,159 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun signOut() {
         cnicOcrJob?.cancel()
+        heartbeatJob?.cancel()
+        realtimeSessions.disconnect()
         viewModelScope.launch {
-            _uiState.value.session?.let { supabase.signOut(it) }
-            sessionStore.clearSession()
-            val pinExists = sessionStore.hasAppPin()
-            val pinEnabled = sessionStore.isAppPinEnabled()
-            _uiState.update {
-                SellerUiState(
-                    rootDestination = RootDestination.LOGIN,
-                    isOnline = it.isOnline,
-                    themeMode = it.themeMode,
-                    githubRepo = it.githubRepo,
-                    permissionsPromptCompleted = it.permissionsPromptCompleted,
-                    hasAppPin = pinExists,
-                    isAppPinEnabled = pinEnabled,
-                    isAppLocked = false
+            val currentSession = _uiState.value.session
+            if (currentSession != null) {
+                val deviceId = sessionStore.getOrCreateDeviceId()
+                val desc = currentDeviceDescriptor()
+                runCatching {
+                    supabase.recordDeviceSession(
+                        session = currentSession,
+                        deviceId = deviceId,
+                        online = false,
+                        deviceType = desc.deviceType,
+                        os = desc.os,
+                        browser = desc.browser,
+                        userAgent = desc.userAgent
+                    )
+                }
+                supabase.signOutLocal(currentSession)
+            }
+            performLocalLogoutStateReset("Logged out safely", isError = false)
+        }
+    }
+
+    private fun handleRemoteDeviceRevoked() {
+        val currentSession = _uiState.value.session ?: return
+        viewModelScope.launch {
+            handleRemoteDeviceRevokedLocked(currentSession)
+        }
+    }
+
+    private suspend fun handleRemoteDeviceRevokedLocked(session: UserSession) {
+        if (!sessionRevokeMutex.tryLock()) return
+        try {
+            if (_uiState.value.session == null && _uiState.value.rootDestination == RootDestination.LOGIN) {
+                return
+            }
+            cnicOcrJob?.cancel()
+            heartbeatJob?.cancel()
+            realtimeSessions.disconnect()
+            runCatching { supabase.signOutLocal(session) }
+            performLocalLogoutStateReset("This device was logged out", isError = true)
+        } finally {
+            sessionRevokeMutex.unlock()
+        }
+    }
+
+    private suspend fun performLocalLogoutStateReset(toastMessage: String, isError: Boolean) {
+        sessionStore.clearSession()
+        val pinExists = sessionStore.hasAppPin()
+        val pinEnabled = sessionStore.isAppPinEnabled()
+        _uiState.update {
+            SellerUiState(
+                rootDestination = RootDestination.LOGIN,
+                isOnline = it.isOnline,
+                themeMode = it.themeMode,
+                githubRepo = it.githubRepo,
+                permissionsPromptCompleted = it.permissionsPromptCompleted,
+                hasAppPin = pinExists,
+                isAppPinEnabled = pinEnabled,
+                isAppLocked = false
+            )
+        }
+        showToast(toastMessage, isError = isError)
+    }
+
+    private fun startForegroundSessionSync(session: UserSession, deviceId: String) {
+        if (!isAppInForeground) return
+        realtimeSessions.connect(session.userId, session.accessToken, deviceId)
+        heartbeatJob?.cancel()
+        heartbeatJob = viewModelScope.launch {
+            while (isAppInForeground && _uiState.value.session != null) {
+                kotlinx.coroutines.delay(20_000L)
+                if (!isAppInForeground || _uiState.value.session == null) break
+                if (!_uiState.value.isOnline) continue
+                runCatching {
+                    withValidSession { valid ->
+                        val dId = sessionStore.getOrCreateDeviceId()
+                        val desc = currentDeviceDescriptor()
+                        val res = supabase.recordDeviceSession(
+                            session = valid,
+                            deviceId = dId,
+                            online = true,
+                            deviceType = desc.deviceType,
+                            os = desc.os,
+                            browser = desc.browser,
+                            userAgent = desc.userAgent
+                        )
+                        if (res.revoked) {
+                            handleRemoteDeviceRevokedLocked(valid)
+                            return@withValidSession
+                        }
+                        val devices = supabase.fetchSellerSessions(valid, dId)
+                        _uiState.update { it.copy(activeDevices = devices) }
+                        evaluateDeviceLoginNotifications(devices, dId, valid.userId)
+                    }
+                }
+            }
+        }
+    }
+
+    fun onAppForegrounded() {
+        isAppInForeground = true
+        val activeSession = _uiState.value.session ?: return
+        viewModelScope.launch {
+            val deviceId = sessionStore.getOrCreateDeviceId()
+            startForegroundSessionSync(activeSession, deviceId)
+            if (_uiState.value.isOnline) {
+                runCatching {
+                    withValidSession { valid ->
+                        val desc = currentDeviceDescriptor()
+                        val res = supabase.recordDeviceSession(
+                            session = valid,
+                            deviceId = deviceId,
+                            online = true,
+                            deviceType = desc.deviceType,
+                            os = desc.os,
+                            browser = desc.browser,
+                            userAgent = desc.userAgent
+                        )
+                        if (res.revoked) {
+                            handleRemoteDeviceRevokedLocked(valid)
+                            return@withValidSession
+                        }
+                        val devices = supabase.fetchSellerSessions(valid, deviceId)
+                        _uiState.update { it.copy(activeDevices = devices) }
+                        evaluateDeviceLoginNotifications(devices, deviceId, valid.userId)
+                    }
+                }
+            }
+        }
+        refreshNotificationsAndStatusOnResume()
+    }
+
+    fun onAppBackgrounded() {
+        isAppInForeground = false
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        val activeSession = _uiState.value.session ?: return
+        backgroundSyncScope.launch {
+            runCatching {
+                val deviceId = sessionStore.getOrCreateDeviceId()
+                val desc = currentDeviceDescriptor()
+                supabase.recordDeviceSession(
+                    session = activeSession,
+                    deviceId = deviceId,
+                    online = false,
+                    deviceType = desc.deviceType,
+                    os = desc.os,
+                    browser = desc.browser,
+                    userAgent = desc.userAgent
                 )
             }
-            showToast("Logged out safely")
         }
     }
 
@@ -1287,27 +1461,13 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     withValidSession { session ->
                         val verification = supabase.fetchVerification(session)
                         val events = runCatching { supabase.fetchVerificationEvents(session) }.getOrDefault(_uiState.value.verificationEvents)
-                        val deviceId = sessionStore.getOrCreateDeviceId()
-                        val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" ")
-                            .ifBlank { "Android Device" }
-                        val (devices, wasRevoked) = runCatching {
-                            supabase.syncActiveDevices(session, deviceId, deviceName, "Android ${Build.VERSION.RELEASE}")
-                        }.getOrDefault(_uiState.value.activeDevices to false)
-                        if (wasRevoked) {
-                            signOut()
-                            return@withValidSession
-                        }
                         _uiState.update {
                             it.copy(
                                 verification = verification,
-                                verificationEvents = events,
-                                activeDevices = devices
+                                verificationEvents = events
                             )
                         }
                         evaluateVerificationStatusNotification(verification, session.userId)
-                        evaluateDeviceLoginNotifications(devices, deviceId, session.userId)
                         checkForAppUpdateSilent()
                     }
                 }
@@ -1623,42 +1783,76 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun refreshActiveDevices() {
+    private fun refreshActiveDevicesSilent() {
+        if (_uiState.value.session == null) return
         viewModelScope.launch {
-            try {
+            runCatching {
                 withValidSession { session ->
                     val deviceId = sessionStore.getOrCreateDeviceId()
-                    val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" ")
-                        .ifBlank { "Android Device" }
-                    val (devices, wasRevoked) = supabase.syncActiveDevices(
-                        session = session,
-                        currentDeviceId = deviceId,
-                        deviceName = deviceName,
-                        osVersion = "Android ${Build.VERSION.RELEASE}"
-                    )
-                    if (wasRevoked) {
-                        signOut()
-                    } else {
-                        _uiState.update { it.copy(activeDevices = devices) }
-                        evaluateDeviceLoginNotifications(devices, deviceId)
-                    }
+                    val devices = supabase.fetchSellerSessions(session, deviceId)
+                    _uiState.update { it.copy(activeDevices = devices) }
+                    evaluateDeviceLoginNotifications(devices, deviceId, session.userId)
                 }
-            } catch (_: Exception) {
             }
         }
     }
 
-    fun removeDeviceSession(targetDeviceId: String) {
+    fun refreshActiveDevices() {
+        if (_uiState.value.session == null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDevicesRefreshing = true) }
+            try {
+                withValidSession { session ->
+                    val deviceId = sessionStore.getOrCreateDeviceId()
+                    val desc = currentDeviceDescriptor()
+                    val res = runCatching {
+                        supabase.recordDeviceSession(
+                            session = session,
+                            deviceId = deviceId,
+                            online = isAppInForeground,
+                            deviceType = desc.deviceType,
+                            os = desc.os,
+                            browser = desc.browser,
+                            userAgent = desc.userAgent
+                        )
+                    }.getOrNull()
+                    if (res?.revoked == true) {
+                        handleRemoteDeviceRevokedLocked(session)
+                        return@withValidSession
+                    }
+                    val devices = supabase.fetchSellerSessions(session, deviceId)
+                    _uiState.update { it.copy(activeDevices = devices, isDevicesRefreshing = false) }
+                    evaluateDeviceLoginNotifications(devices, deviceId, session.userId)
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isDevicesRefreshing = false) }
+            }
+        }
+    }
+
+    fun removeDeviceSession(rowId: String, targetDeviceId: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             try {
-                val remaining = withValidSession { session ->
-                    supabase.removeOtherDevice(session, targetDeviceId)
+                val localDeviceId = sessionStore.getOrCreateDeviceId()
+                val session = withValidSession { valid ->
+                    val targetRowId = rowId.ifBlank { targetDeviceId }
+                    supabase.removeDeviceSessionById(valid, targetRowId)
+                    valid
                 }
-                _uiState.update { it.copy(activeDevices = remaining, isBusy = false) }
-                showToast("Device session removed")
+                if (targetDeviceId == localDeviceId) {
+                    cnicOcrJob?.cancel()
+                    heartbeatJob?.cancel()
+                    realtimeSessions.disconnect()
+                    runCatching { supabase.signOutLocal(session) }
+                    performLocalLogoutStateReset("Device removed and logged out", isError = false)
+                } else {
+                    val remaining = runCatching {
+                        supabase.fetchSellerSessions(session, localDeviceId)
+                    }.getOrDefault(_uiState.value.activeDevices.filterNot { it.rowId == rowId || it.deviceId == targetDeviceId })
+                    _uiState.update { it.copy(activeDevices = remaining, isBusy = false) }
+                    showToast("Device removed and logged out")
+                }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
                 showToast(e.message ?: "Could not remove device", isError = true)

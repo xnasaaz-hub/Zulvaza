@@ -71,15 +71,22 @@ class SessionStore(private val context: Context) {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    private val devicePrefs by lazy {
+        context.getSharedPreferences("zulvaza_device_prefs", Context.MODE_PRIVATE)
+    }
+
     val themeModeFlow: Flow<ThemeMode> = context.sellerDataStore.data.map { ThemeMode.LIGHT }
 
     suspend fun getOrCreateDeviceId(): String {
+        val persisted = devicePrefs.getString("zulvaza-seller-device", null)?.trim()
+        if (!persisted.isNullOrBlank()) return persisted
+
+        // Migrate any existing DataStore device_id once so installs keep stable identity
         val prefs = context.sellerDataStore.data.first()
-        val existing = prefs[Keys.DEVICE_ID]
-        if (!existing.isNullOrBlank()) return existing
-        val generated = java.util.UUID.randomUUID().toString()
-        context.sellerDataStore.edit { it[Keys.DEVICE_ID] = generated }
-        return generated
+        val legacy = prefs[Keys.DEVICE_ID]?.trim()?.takeIf { it.isNotBlank() }
+        val resolved = legacy ?: java.util.UUID.randomUUID().toString()
+        devicePrefs.edit().putString("zulvaza-seller-device", resolved).apply()
+        return resolved
     }
 
     suspend fun getGithubRepo(): String {

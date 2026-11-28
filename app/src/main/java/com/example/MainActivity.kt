@@ -171,7 +171,11 @@ class MainActivity : ComponentActivity() {
             }
 
             LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshNotificationsAndStatusOnResume()
+                viewModel.onAppForegrounded()
+            }
+
+            LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+                viewModel.onAppBackgrounded()
             }
 
             ZulvazaSellerTheme(themeMode = state.themeMode) {
@@ -458,6 +462,7 @@ private fun MainSellerShell(
                 hasAppPin = state.hasAppPin,
                 isAppPinEnabled = state.isAppPinEnabled,
                 isBusy = state.isBusy,
+                isDevicesRefreshing = state.isDevicesRefreshing,
                 initialSubScreen = settingsInitialSubScreen,
                 resolveStoreMedia = viewModel::resolveStoreMediaUrl,
                 resolveDocUrl = viewModel::resolveVerificationDocUrl,

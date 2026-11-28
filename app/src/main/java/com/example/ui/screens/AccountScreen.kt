@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TabletAndroid
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -63,6 +68,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,6 +79,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -153,6 +160,7 @@ fun AccountScreen(
     hasAppPin: Boolean,
     isAppPinEnabled: Boolean,
     isBusy: Boolean,
+    isDevicesRefreshing: Boolean = false,
     initialSubScreen: AccountSubScreen = AccountSubScreen.MENU,
     resolveStoreMedia: (String?) -> String?,
     resolveDocUrl: (String) -> String?,
@@ -168,7 +176,7 @@ fun AccountScreen(
     onCancelTotpEnroll: () -> Unit,
     onDisableTotp: (String, String, () -> Unit) -> Unit,
     onRefreshDevices: () -> Unit,
-    onRemoveDevice: (String) -> Unit,
+    onRemoveDevice: (String, String) -> Unit,
     onCheckForUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onSignOut: () -> Unit,
@@ -198,24 +206,7 @@ fun AccountScreen(
         )
     }
 
-    val displayDevices = if (activeDevices.isNotEmpty()) {
-        activeDevices
-    } else {
-        listOf(
-            ActiveDeviceSession(
-                deviceId = "current",
-                deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" ")
-                    .ifBlank { "Android Device" },
-                osVersion = "Android ${Build.VERSION.RELEASE}",
-                ipAddress = "Active Session",
-                cityCountry = "Pakistan",
-                isOnline = true,
-                isCurrentDevice = true
-            )
-        )
-    }
+    val displayDevices = activeDevices
 
     val verifiedFactor = mfaFactors.firstOrNull {
         it.factorType.equals("totp", true) && it.status.equals("verified", true)
@@ -274,6 +265,7 @@ fun AccountScreen(
         AccountSubScreen.SECURITY_DEVICES -> DeviceLoginsPage(
             devices = displayDevices,
             isBusy = isBusy,
+            isRefreshing = isDevicesRefreshing,
             onRefreshDevices = onRefreshDevices,
             onRemoveDevice = onRemoveDevice,
             onBack = { subScreen = AccountSubScreen.SECURITY_HUB }
@@ -292,11 +284,17 @@ fun AccountScreen(
                 ?: verification.details.fullName.takeIf { it.isNotBlank() }
                 ?: "ZULVAZA Seller"
 
-            LazyColumn(
+            Box(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                contentAlignment = Alignment.TopCenter
             ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
@@ -434,10 +432,12 @@ fun AccountScreen(
                     }
                 }
             }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsMenuNavigationCard(
     icon: ImageVector,
@@ -481,30 +481,36 @@ private fun SettingsMenuNavigationCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     )
                     if (!badgeText.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        StatusPill(
-                            text = badgeText,
-                            bg = if (badgePositive) SuccessGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
-                            fg = if (badgePositive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                            StatusPill(
+                                text = badgeText,
+                                bg = if (badgePositive) SuccessGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
+                                fg = if (badgePositive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Spacer(modifier = Modifier.width(4.dp))
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
@@ -528,27 +534,32 @@ private fun SecurityHubSubScreen(
 ) {
     BackHandler { onBack() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("security_back_button")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("security_back_button")) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Security", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "Manage your account protection & sessions",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(4.dp))
-            Column {
-                Text("Security", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "Manage your account protection & sessions",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
 
         // Security overview banner
         Surface(
@@ -639,16 +650,17 @@ private fun SecurityHubSubScreen(
             testTag = "security_open_password"
         )
 
-        SettingsMenuNavigationCard(
-            icon = Icons.Default.Devices,
-            iconTint = SuccessGreen,
-            title = "Device Logins",
-            subtitle = "Inspect signed-in devices & revoke access",
-            badgeText = "$deviceCount Active",
-            badgePositive = true,
-            onClick = onOpenDevices,
-            testTag = "security_open_devices"
-        )
+            SettingsMenuNavigationCard(
+                icon = Icons.Default.Devices,
+                iconTint = SuccessGreen,
+                title = "Device Logins",
+                subtitle = "Inspect signed-in devices & revoke access",
+                badgeText = "$deviceCount Active",
+                badgePositive = deviceCount > 0,
+                onClick = onOpenDevices,
+                testTag = "security_open_devices"
+            )
+        }
     }
 }
 
@@ -1629,168 +1641,326 @@ private fun PasswordRuleRow(label: String, met: Boolean) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceLoginsPage(
     devices: List<ActiveDeviceSession>,
     isBusy: Boolean,
+    isRefreshing: Boolean,
     onRefreshDevices: () -> Unit,
-    onRemoveDevice: (String) -> Unit,
+    onRemoveDevice: (String, String) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
 
+    var pendingRemoveDevice by remember { mutableStateOf<ActiveDeviceSession?>(null) }
+
     LaunchedEffect(Unit) {
         onRefreshDevices()
+        while (true) {
+            delay(20_000L)
+            onRefreshDevices()
+        }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("devices_back_button")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Device Logins", style = MaterialTheme.typography.headlineSmall)
+    if (pendingRemoveDevice != null) {
+        val target = pendingRemoveDevice!!
+        AlertDialog(
+            onDismissRequest = { pendingRemoveDevice = null },
+            title = { Text("Remove device?") },
+            text = {
+                Text(
+                    if (target.isCurrentDevice) {
+                        "Removing this device will immediately log you out of ZULVAZA Seller Center on this phone."
+                    } else {
+                        "This will end the session for ${target.os} · ${target.browser} and sign it out."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingRemoveDevice = null
+                        onRemoveDevice(target.rowId, target.deviceId)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveDevice = null }) { Text("Cancel") }
             }
-            OutlinedButton(
-                onClick = onRefreshDevices,
-                enabled = !isBusy,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Sync", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        )
+    }
 
-        devices.forEach { device ->
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(
-                    1.dp,
-                    if (device.isCurrentDevice) ZulvazaOrange.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
-                ),
-                modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    val deviceDescriptor = "${device.deviceName} ${device.osVersion}".lowercase()
-                    val deviceIcon = when {
-                        listOf("windows", "mac", "linux", "desktop", "laptop", "pc").any { it in deviceDescriptor } -> Icons.Default.LaptopMac
-                        listOf("web", "browser", "chrome", "safari", "firefox", "edge").any { it in deviceDescriptor } -> Icons.Default.Language
-                        else -> Icons.Default.PhoneAndroid
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("devices_back_button")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = (if (device.isOnline) SuccessGreen else MaterialTheme.colorScheme.outline).copy(alpha = 0.14f),
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = deviceIcon,
-                                contentDescription = null,
-                                tint = if (device.isOnline) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Device Logins",
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onRefreshDevices,
+                    enabled = !isBusy && !isRefreshing,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("devices_sync_button")
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Sync", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
 
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefreshDevices,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (devices.isEmpty()) {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
                                 modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(if (device.isOnline) SuccessGreen else MaterialTheme.colorScheme.outline)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (device.isOnline) "Online" else "Offline",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (device.isOnline) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (device.isCurrentDevice) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                StatusPill(
-                                    text = "This device",
-                                    bg = ZulvazaOrange.copy(alpha = 0.14f),
-                                    fg = ZulvazaOrange
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Devices,
+                                    contentDescription = null,
+                                    tint = ZulvazaOrange,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Text(
+                                    text = if (isRefreshing) "Syncing active devices..." else "No active device sessions",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Pull down or tap Sync to load signed-in phones and computers.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${device.deviceName} • ${device.osVersion}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Public,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "IP: ${device.ipAddress}",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    }
+
+                    devices.forEach { device ->
+                        val isDeviceOnline = device.isCurrentlyOnline()
+                        val deviceIcon = when {
+                            device.deviceType.equals("Mobile", ignoreCase = true) -> Icons.Default.PhoneAndroid
+                            device.deviceType.equals("Tablet", ignoreCase = true) -> Icons.Default.TabletAndroid
+                            else -> Icons.Default.LaptopMac
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.LocationOn,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = device.cityCountry,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(
+                                1.dp,
+                                if (device.isCurrentDevice) ZulvazaOrange.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("device_card_${device.deviceId}")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = (if (isDeviceOnline) SuccessGreen else MaterialTheme.colorScheme.outline).copy(alpha = 0.14f),
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = deviceIcon,
+                                                contentDescription = device.deviceType,
+                                                tint = if (isDeviceOnline) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.align(Alignment.CenterVertically)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (isDeviceOnline) SuccessGreen else MaterialTheme.colorScheme.outline
+                                                        )
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (isDeviceOnline) "Online" else "Offline",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isDeviceOnline) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                                                StatusPill(
+                                                    text = device.deviceType,
+                                                    bg = MaterialTheme.colorScheme.surfaceVariant,
+                                                    fg = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (device.isCurrentDevice) {
+                                                Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+                                                    StatusPill(
+                                                        text = "This device",
+                                                        bg = ZulvazaOrange.copy(alpha = 0.14f),
+                                                        fg = ZulvazaOrange
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "${device.os} · ${device.browser}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { pendingRemoveDevice = device },
+                                        enabled = !isBusy,
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("remove_device_${device.deviceId}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = "Remove device",
+                                            tint = ErrorRed
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.LocationOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = device.locationDisplay,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Public,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "IP: ${device.ipAddress}",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Icon(
+                                        Icons.Default.AccessTime,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "Last active: ${Formatters.formatSessionTimestamp(device.lastSeenEpochSec, device.lastSeenAtIso)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "First login: ${Formatters.formatSessionTimestamp(device.createdAtEpochSec, device.createdAtIso)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    if (!device.isCurrentDevice) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = { onRemoveDevice(device.deviceId) },
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
-                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.45f)),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 44.dp)
-                                .testTag("remove_device_${device.deviceId}")
-                        ) {
-                            Text("Remove", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }

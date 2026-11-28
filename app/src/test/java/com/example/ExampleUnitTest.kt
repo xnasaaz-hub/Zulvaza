@@ -341,4 +341,46 @@ class ExampleUnitTest {
         assertTrue(validation.isMatch)
         assertTrue(validation.mismatches.isEmpty())
     }
+
+    @Test
+    fun activeDeviceSession_applies75SecondOnlineRuleAndLocationDisplay() {
+        val lastSeenIso = "2026-11-28T10:00:00.123456+00:00"
+        val createdIso = "2026-11-20T08:30:00+00"
+        val lastSeenEpoch = Formatters.parseIsoEpochSec(lastSeenIso)
+        val createdEpoch = Formatters.parseIsoEpochSec(createdIso)
+
+        assertTrue(lastSeenEpoch > 0L)
+        assertTrue(createdEpoch > 0L)
+        assertTrue(lastSeenEpoch > createdEpoch)
+
+        val phone = com.example.data.model.ActiveDeviceSession(
+            rowId = "row-phone-1",
+            deviceId = "dev-android-uuid",
+            deviceType = "Mobile",
+            os = "Android 14",
+            browser = "ZULVAZA App · Samsung SM-A515F",
+            ipAddress = "103.255.4.12",
+            city = "Quetta",
+            country = "Pakistan",
+            isOnlineRaw = true,
+            lastSeenAtIso = lastSeenIso,
+            createdAtIso = createdIso,
+            lastSeenEpochSec = lastSeenEpoch,
+            createdAtEpochSec = createdEpoch,
+            isCurrentDevice = true
+        )
+
+        assertEquals("Quetta, Pakistan", phone.locationDisplay)
+        assertTrue(phone.isCurrentlyOnline(lastSeenEpoch + 74L))
+        assertFalse(phone.isCurrentlyOnline(lastSeenEpoch + 75L))
+        assertFalse(phone.copy(isOnlineRaw = false).isCurrentlyOnline(lastSeenEpoch + 10L))
+
+        val unknownLocDesktop = phone.copy(
+            deviceType = "Desktop",
+            city = "",
+            country = "null",
+            isCurrentDevice = false
+        )
+        assertEquals("Unknown location", unknownLocDesktop.locationDisplay)
+    }
 }

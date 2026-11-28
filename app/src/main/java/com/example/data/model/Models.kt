@@ -33,15 +33,39 @@ data class LoginResult(
 )
 
 data class ActiveDeviceSession(
+    val rowId: String = "",
     val deviceId: String,
-    val deviceName: String,
-    val osVersion: String,
-    val ipAddress: String,
-    val cityCountry: String,
-    val isOnline: Boolean = true,
-    val isCurrentDevice: Boolean = false,
-    val lastActiveEpochSec: Long = System.currentTimeMillis() / 1000L
-)
+    val deviceType: String = "Mobile",
+    val os: String = "Android",
+    val browser: String = "ZULVAZA App",
+    val userAgent: String = "",
+    val ipAddress: String = "Unknown",
+    val city: String = "",
+    val country: String = "",
+    val isOnlineRaw: Boolean = false,
+    val lastSeenAtIso: String = "",
+    val createdAtIso: String = "",
+    val lastSeenEpochSec: Long = 0L,
+    val createdAtEpochSec: Long = 0L,
+    val isCurrentDevice: Boolean = false
+) {
+    fun isCurrentlyOnline(nowEpochSec: Long = System.currentTimeMillis() / 1000L): Boolean {
+        return isOnlineRaw && lastSeenEpochSec > 0L && (nowEpochSec - lastSeenEpochSec) < 75L
+    }
+
+    val isOnline: Boolean
+        get() = isCurrentlyOnline()
+
+    val locationDisplay: String
+        get() = listOf(city.trim(), country.trim())
+            .filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            .joinToString(", ")
+            .ifBlank { "Unknown location" }
+
+    val deviceName: String get() = browser
+    val osVersion: String get() = os
+    val cityCountry: String get() = locationDisplay
+}
 
 enum class VerificationStatus(val raw: String, val label: String) {
     UNSUBMITTED("unsubmitted", "Unsubmitted"),
