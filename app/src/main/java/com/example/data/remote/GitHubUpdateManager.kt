@@ -7,6 +7,7 @@ import android.os.Build
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -63,24 +64,61 @@ object GitHubUpdateManager {
             .removePrefix("https://github.com/")
             .removePrefix("http://github.com/")
             .trim('/')
+            .ifBlank { SupabaseConfig.DEFAULT_GITHUB_REPO }
         require(cleanSlug.contains("/") && cleanSlug.split("/").size == 2) {
-            "Enter a valid GitHub repository (owner/repo)"
+            "Invalid update source configuration"
         }
 
-        val latestJson = fetchLatestOrFallbackReleaseJson(cleanSlug)
-        parseReleaseJson(
-            json = latestJson,
-            currentVersionName = BuildConfig.VERSION_NAME,
-            currentVersionCode = BuildConfig.VERSION_CODE,
-            isCurrentDebugBuild = BuildConfig.DEBUG,
-            supportedAbis = Build.SUPPORTED_ABIS?.toList().orEmpty()
-        )
+        val parsedReleases = fetchPublishedReleases(cleanSlug).map { relJson ->
+            parseReleaseJson(
+                json = relJson,
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                isCurrentDebugBuild = BuildConfig.DEBUG,
+                supportedAbis = Build.SUPPORTED_ABIS?.toList().orEmpty()
+            )
+        }
+
+        selectHighestRelease(parsedReleases)
+            ?: throw IllegalStateException("No published release found yet for ZULVAZA Seller Center.")
     }
 
-    private fun fetchLatestOrFallbackReleaseJson(cleanSlug: String): JSONObject {
+    private fun fetchPublishedReleases(cleanSlug: String): List<JSONObject> {
+        val listReq = Request.Builder()
+            .url("https://api.github.com/repos/$cleanSlug/releases?per_page=20")
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache")
+            .header("User-Agent", "ZulvazaSellerCenter/${BuildConfig.VERSION_NAME}")
+            .get()
+            .build()
+
+        client.newCall(listReq).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (resp.isSuccessful) {
+                val arr = JSONArray(body)
+                val list = mutableListOf<JSONObject>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    if (!obj.optBoolean("draft", false)) {
+                        list += obj
+                    }
+                }
+                if (list.isNotEmpty()) return list
+            } else if (resp.code != 404) {
+                val msg = runCatching { JSONObject(body).optString("message") }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Unable to reach update server (${resp.code})"
+                throw IllegalStateException(msg)
+            }
+        }
+
+        // Direct /releases/latest fallback
         val latestReq = Request.Builder()
             .url("https://api.github.com/repos/$cleanSlug/releases/latest")
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache")
             .header("User-Agent", "ZulvazaSellerCenter/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
@@ -88,45 +126,33 @@ object GitHubUpdateManager {
         client.newCall(latestReq).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful) {
-                return JSONObject(body)
+                return listOf(JSONObject(body))
             }
-            if (resp.code != 404) {
-                val msg = runCatching { JSONObject(body).optString("message") }.getOrNull()
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "Update check failed (${resp.code})"
-                throw IllegalStateException(msg)
+            if (resp.code == 404) {
+                throw IllegalStateException(
+                    "No downloadable release is published yet. Trigger the APK release build first."
+                )
             }
+            val msg = runCatching { JSONObject(body).optString("message") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: "Update check failed (${resp.code})"
+            throw IllegalStateException(msg)
         }
+    }
 
-        // Fallback: check /releases?per_page=10 in case latest wasn't tagged as official latest yet
-        val listReq = Request.Builder()
-            .url("https://api.github.com/repos/$cleanSlug/releases?per_page=10")
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "ZulvazaSellerCenter/${BuildConfig.VERSION_NAME}")
-            .get()
-            .build()
-
-        client.newCall(listReq).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                if (resp.code == 404) {
-                    throw IllegalStateException(
-                        "Repository releases not found (404) for $cleanSlug. Make sure the GitHub repository is Public and at least one APK release is published."
-                    )
-                }
-                val msg = runCatching { JSONObject(body).optString("message") }.getOrNull()
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "Update check failed (${resp.code})"
-                throw IllegalStateException(msg)
+    internal fun selectHighestRelease(releases: List<GitHubReleaseInfo>): GitHubReleaseInfo? {
+        if (releases.isEmpty()) return null
+        val withApk = releases.filter { !it.apkDownloadUrl.isNullOrBlank() }
+        val pool = withApk.ifEmpty { releases }
+        return pool.maxWithOrNull { a, b ->
+            val verCmp = compareVersions(a.versionName, b.versionName)
+            if (verCmp != 0) {
+                verCmp
+            } else {
+                val bA = a.buildCode ?: -1
+                val bB = b.buildCode ?: -1
+                bA.compareTo(bB)
             }
-            val arr = JSONArray(body)
-            for (i in 0 until arr.length()) {
-                val rel = arr.optJSONObject(i) ?: continue
-                if (!rel.optBoolean("draft", false)) {
-                    return rel
-                }
-            }
-            throw IllegalStateException("No published app release found yet for $cleanSlug. Run the GitHub APK build workflow first.")
         }
     }
 
@@ -141,7 +167,7 @@ object GitHubUpdateManager {
         val remoteVersion = normalizeVersion(tag)
         val currentVersion = normalizeVersion(currentVersionName)
         val releaseTitle = json.optString("name").ifBlank { tag }
-        val releaseNotes = json.optString("body").ifBlank { "Bug fixes and performance improvements." }
+        val releaseNotes = json.optString("body").ifBlank { "Performance upgrades, security fixes, and UI polish." }
         val publishedAt = json.optString("published_at")
         val htmlUrl = json.optString("html_url")
         val remoteBuildCode = extractBuildCode(tag, releaseTitle)
@@ -199,12 +225,14 @@ object GitHubUpdateManager {
 
         fun pickByAbi(pool: List<ReleaseApkAssetCandidate>): ReleaseApkAssetCandidate? {
             if (pool.isEmpty()) return null
+            // Prefer single universal release APK first if present, else match ABI
+            val universal = pool.firstOrNull { it.name.contains("universal", ignoreCase = true) }
+            if (universal != null) return universal
             for (abi in supportedAbis) {
                 val matched = pool.firstOrNull { it.name.contains(abi, ignoreCase = true) }
                 if (matched != null) return matched
             }
-            return pool.firstOrNull { it.name.contains("universal", ignoreCase = true) }
-                ?: pool.firstOrNull { it.name.contains("release", ignoreCase = true) }
+            return pool.firstOrNull { it.name.contains("release", ignoreCase = true) }
                 ?: pool.firstOrNull()
         }
 

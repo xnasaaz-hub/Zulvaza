@@ -7,8 +7,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,9 +20,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -44,6 +47,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -80,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.PasswordStrength
 import com.example.ui.components.OtpCodeBoxes
+import com.example.ui.components.ZulvazaFieldShape
+import com.example.ui.components.zulvazaOutlinedFieldColors
 import com.example.ui.state.RecoveryStep
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.ErrorRedSoft
@@ -136,220 +143,198 @@ fun SignUpScreen(
     val passwordsMatch = confirmPassword.isNotEmpty() && password == confirmPassword
     val canSubmit = emailValid && passwordValid && passwordsMatch && !isBusy
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .systemBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    AuthScaffoldShell(
+        headline = if (otpPendingEmail == null) "Open your store" else "Verify your inbox",
+        subtitle = if (otpPendingEmail == null) {
+            "Create your seller credentials to start listing on ZULVAZA."
+        } else {
+            "Enter the 6-digit verification code sent to $otpPendingEmail."
+        },
+        showBack = true,
+        onBackClick = { if (otpPendingEmail != null) onCancelOtp() else onGoToLogin() }
     ) {
-        Column(modifier = Modifier.widthIn(max = 520.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { if (otpPendingEmail != null) onCancelOtp() else onGoToLogin() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Login")
+        if (otpPendingEmail == null) {
+            val emailBringer = remember { BringIntoViewRequester() }
+            val passBringer = remember { BringIntoViewRequester() }
+            val confirmBringer = remember { BringIntoViewRequester() }
+
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Seller email") },
+                placeholder = { Text("seller@store.pk") },
+                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next
+                ),
+                singleLine = true,
+                isError = email.isNotBlank() && !emailValid,
+                shape = ZulvazaFieldShape,
+                colors = zulvazaOutlinedFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(emailBringer)
+                    .onFocusEvent { if (it.isFocused) scope.launch { emailBringer.bringIntoView() } }
+                    .testTag("signup_email_input")
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Create password") },
+                leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        AnimatedContent(targetState = showPassword, label = "eye1") { visible ->
+                            Icon(
+                                imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (visible) "Hide password" else "Show password"
+                            )
+                        }
+                    }
+                },
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Next
+                ),
+                singleLine = true,
+                shape = ZulvazaFieldShape,
+                colors = zulvazaOutlinedFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(passBringer)
+                    .onFocusEvent { if (it.isFocused) scope.launch { passBringer.bringIntoView() } }
+                    .testTag("signup_password_input")
+            )
+
+            if (password.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                PasswordStrengthMeter(strength = strength, lengthOk = passwordValid)
+                Spacer(modifier = Modifier.height(8.dp))
+                PasswordChecklistRow(label = "Minimum 8 characters", met = passwordValid)
+                PasswordChecklistRow(label = "Letters & numbers recommended", met = hasLetterAndNumber)
+                PasswordChecklistRow(label = "Special symbol (!@#$%^&*)", met = hasSymbol)
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = confirmPassword,
+                onValueChange = { confirmPassword = it },
+                label = { Text("Confirm password") },
+                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = { showConfirm = !showConfirm }) {
+                        AnimatedContent(targetState = showConfirm, label = "eye2") { visible ->
+                            Icon(
+                                imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (visible) "Hide confirm password" else "Show confirm password"
+                            )
+                        }
+                    }
+                },
+                visualTransformation = if (showConfirm) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                singleLine = true,
+                isError = confirmPassword.isNotEmpty() && !passwordsMatch,
+                shape = ZulvazaFieldShape,
+                colors = zulvazaOutlinedFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(confirmBringer)
+                    .onFocusEvent { if (it.isFocused) scope.launch { confirmBringer.bringIntoView() } }
+                    .testTag("signup_confirm_password_input")
+            )
+
+            if (confirmPassword.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (passwordsMatch) Icons.Default.CheckCircle else Icons.Default.Close,
+                        contentDescription = null,
+                        tint = if (passwordsMatch) SuccessGreen else ErrorRed,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (passwordsMatch) "Passwords match" else "Passwords do not match",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (passwordsMatch) SuccessGreen else ErrorRed
+                    )
                 }
             }
 
-            AuthBrandHeader()
+            Spacer(modifier = Modifier.height(22.dp))
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Button(
+                onClick = { onSignUp(email.trim(), password) },
+                enabled = canSubmit,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .testTag("signup_submit_button")
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                } else {
+                    Text(
+                        text = "Create Account & Verify Email",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
-            if (otpPendingEmail == null) {
-                Text("Create Seller Account", style = MaterialTheme.typography.headlineMedium)
-                Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    "Register with email & password. We will verify your inbox with a 6-digit code.",
+                    text = "Already registered?",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        val emailBringer = remember { BringIntoViewRequester() }
-                        val passBringer = remember { BringIntoViewRequester() }
-                        val confirmBringer = remember { BringIntoViewRequester() }
-
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = { email = it },
-                            label = { Text("Seller email") },
-                            placeholder = { Text("seller@store.pk") },
-                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Email,
-                                imeAction = ImeAction.Next
-                            ),
-                            singleLine = true,
-                            isError = email.isNotBlank() && !emailValid,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewRequester(emailBringer)
-                                .onFocusEvent { if (it.isFocused) scope.launch { emailBringer.bringIntoView() } }
-                                .testTag("signup_email_input")
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text("Create password") },
-                            leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
-                            trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
-                                    AnimatedContent(targetState = showPassword, label = "eye1") { visible ->
-                                        Icon(
-                                            imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = if (visible) "Hide password" else "Show password"
-                                        )
-                                    }
-                                }
-                            },
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Next
-                            ),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewRequester(passBringer)
-                                .onFocusEvent { if (it.isFocused) scope.launch { passBringer.bringIntoView() } }
-                                .testTag("signup_password_input")
-                        )
-
-                        // Only show password strength meter when password is NOT empty
-                        if (password.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            PasswordStrengthMeter(strength = strength, lengthOk = passwordValid)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            PasswordChecklistRow(label = "Minimum 8 characters", met = passwordValid)
-                            PasswordChecklistRow(label = "Letters & numbers recommended", met = hasLetterAndNumber)
-                            PasswordChecklistRow(label = "Special symbol (!@#$%^&*)", met = hasSymbol)
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        OutlinedTextField(
-                            value = confirmPassword,
-                            onValueChange = { confirmPassword = it },
-                            label = { Text("Confirm password") },
-                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                            trailingIcon = {
-                                IconButton(onClick = { showConfirm = !showConfirm }) {
-                                    AnimatedContent(targetState = showConfirm, label = "eye2") { visible ->
-                                        Icon(
-                                            imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = if (visible) "Hide confirm password" else "Show confirm password"
-                                        )
-                                    }
-                                }
-                            },
-                            visualTransformation = if (showConfirm) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done
-                            ),
-                            singleLine = true,
-                            isError = confirmPassword.isNotEmpty() && !passwordsMatch,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewRequester(confirmBringer)
-                                .onFocusEvent { if (it.isFocused) scope.launch { confirmBringer.bringIntoView() } }
-                                .testTag("signup_confirm_password_input")
-                        )
-
-                        if (confirmPassword.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = if (passwordsMatch) Icons.Default.CheckCircle else Icons.Default.Close,
-                                    contentDescription = null,
-                                    tint = if (passwordsMatch) SuccessGreen else ErrorRed,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (passwordsMatch) "Passwords match" else "Passwords do not match",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (passwordsMatch) SuccessGreen else ErrorRed
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        Button(
-                            onClick = { onSignUp(email.trim(), password) },
-                            enabled = canSubmit,
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .testTag("signup_submit_button")
-                        ) {
-                            if (isBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                            } else {
-                                Text(
-                                    text = "Create Account & Verify Email",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                TextButton(onClick = onGoToLogin) {
+                    Text(
+                        text = "Sign In",
+                        fontWeight = FontWeight.Bold,
+                        color = ZulvazaOrange
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                TextButton(
-                    onClick = onGoToLogin,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Text("Already have a seller account? Sign In")
-                }
-            } else {
-                // 6-digit OTP verification step
-                OtpVerifyCard(
-                    title = "Verify Your Email",
-                    subtitle = "Enter the 6-digit verification code sent to $otpPendingEmail. Check your inbox or spam folder — verifies automatically once all 6 digits are entered.",
-                    code = otpCode,
-                    resendSeconds = resendSeconds,
-                    isBusy = isBusy,
-                    onCodeChange = { otpCode = it },
-                    onVerify = { onVerifyOtp(otpPendingEmail, it) },
-                    onResend = {
-                        onResendOtp(otpPendingEmail)
-                        resendSeconds = 60
-                    },
-                    onCancel = onCancelOtp,
-                    verifyButtonTag = "otp_verify_button"
-                )
             }
+        } else {
+            OtpVerifySection(
+                helperNote = "Verifies automatically once all 6 digits are entered.",
+                code = otpCode,
+                resendSeconds = resendSeconds,
+                isBusy = isBusy,
+                onCodeChange = { otpCode = it },
+                onVerify = { onVerifyOtp(otpPendingEmail, it) },
+                onResend = {
+                    onResendOtp(otpPendingEmail)
+                    resendSeconds = 60
+                },
+                onCancel = onCancelOtp,
+                verifyButtonTag = "otp_verify_button"
+            )
         }
     }
 }
@@ -416,658 +401,495 @@ fun LoginScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .systemBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Column(modifier = Modifier.widthIn(max = 520.dp)) {
-            if (inSubFlow) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            when {
-                                requiresMfa -> onCancelMfa()
-                                recoveryStep == RecoveryStep.OTP -> onChangeRecoveryEmail()
-                                else -> onCancelRecovery()
-                            }
-                        }
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            } else {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+    val headerHeadline = when {
+        requiresMfa -> "Two-factor check"
+        recoveryStep == RecoveryStep.EMAIL -> "Reset password"
+        recoveryStep == RecoveryStep.OTP -> "Enter reset code"
+        recoveryStep == RecoveryStep.NEW_PASSWORD -> "Set new password"
+        recoveryStep == RecoveryStep.SUCCESS -> "Password updated"
+        else -> "Welcome back"
+    }
+    val headerSubtitle = when {
+        requiresMfa -> "Enter the 6-digit code from your authenticator app."
+        recoveryStep == RecoveryStep.EMAIL -> "Step 1 of 3 • Enter your seller email address."
+        recoveryStep == RecoveryStep.OTP -> "Step 2 of 3 • Code sent to $recoveryEmail"
+        recoveryStep == RecoveryStep.NEW_PASSWORD -> "Step 3 of 3 • Choose a new password for $recoveryEmail"
+        recoveryStep == RecoveryStep.SUCCESS -> "Your seller password has been reset."
+        else -> "Sign in to manage products, inventory, and store settings."
+    }
 
-            AuthBrandHeader()
-
-            Spacer(modifier = Modifier.height(18.dp))
-
+    AuthScaffoldShell(
+        headline = headerHeadline,
+        subtitle = headerSubtitle,
+        showBack = inSubFlow,
+        onBackClick = {
             when {
-                requiresMfa -> {
+                requiresMfa -> onCancelMfa()
+                recoveryStep == RecoveryStep.OTP -> onChangeRecoveryEmail()
+                else -> onCancelRecovery()
+            }
+        }
+    ) {
+        when {
+            requiresMfa -> {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
+                        shape = CircleShape,
+                        color = ZulvazaOrange.copy(alpha = 0.12f),
+                        modifier = Modifier.size(56.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = ZulvazaOrange.copy(alpha = 0.14f),
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Security,
-                                        contentDescription = null,
-                                        tint = ZulvazaOrange,
-                                        modifier = Modifier.size(32.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text("Two-Factor Authentication", style = MaterialTheme.typography.headlineSmall)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                "Enter the 6-digit code from your authenticator app to finish signing in.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = null,
+                                tint = ZulvazaOrange,
+                                modifier = Modifier.size(28.dp)
                             )
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            OtpCodeBoxes(
-                                code = totpCode,
-                                onCodeChange = { totpCode = it },
-                                onComplete = { code -> if (!isBusy) onVerifyMfa(code) },
-                                enabled = !isBusy
-                            )
-
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            Button(
-                                onClick = { onVerifyMfa(totpCode) },
-                                enabled = totpCode.length == 6 && !isBusy,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 52.dp)
-                                    .testTag("mfa_verify_button")
-                            ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-                                } else {
-                                    Text("Verify Authenticator", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
                         }
                     }
-                }
-
-                // Step 1: Enter email -> Send reset code
-                recoveryStep == RecoveryStep.EMAIL -> {
-                    val emailValid = Patterns.EMAIL_ADDRESS.matcher(emailInput.trim()).matches()
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(22.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = ZulvazaOrange.copy(alpha = 0.14f),
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.LockReset, contentDescription = null, tint = ZulvazaOrange)
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text("Forgot Password?", style = MaterialTheme.typography.headlineSmall)
-                                    Text(
-                                        "Step 1 of 3 • Enter your email",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ZulvazaOrange,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                "Enter your registered seller email. We will send a 6-digit verification code to reset your password.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (recoveryErrorMessage != null) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Surface(
-                                    color = ErrorRedSoft,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = recoveryErrorMessage,
-                                        color = ErrorRed,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(16.dp))
-                            OutlinedTextField(
-                                value = emailInput,
-                                onValueChange = { emailInput = it },
-                                label = { Text("Seller email") },
-                                placeholder = { Text("seller@store.pk") },
-                                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Email,
-                                    imeAction = ImeAction.Done
-                                ),
-                                singleLine = true,
-                                isError = emailInput.isNotBlank() && !emailValid,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("recovery_email_input")
-                            )
-                            Spacer(modifier = Modifier.height(18.dp))
-                            Button(
-                                onClick = { onSendPasswordReset(emailInput.trim()) },
-                                enabled = emailValid && !isBusy,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 52.dp)
-                                    .testTag("recovery_send_code_button")
-                            ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-                                } else {
-                                    Text("Send reset code", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(
-                                onClick = onCancelRecovery,
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            ) {
-                                Text("Back to Sign In")
-                            }
-                        }
-                    }
-                }
-
-                // Step 2: Auto-verify 6-digit email OTP
-                recoveryStep == RecoveryStep.OTP -> {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = ZulvazaOrange.copy(alpha = 0.14f),
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.MarkEmailRead,
-                                        contentDescription = null,
-                                        tint = ZulvazaOrange,
-                                        modifier = Modifier.size(32.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text("Verify Reset Code", style = MaterialTheme.typography.headlineSmall)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Password reset code sent to $recoveryEmail",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (recoveryErrorMessage != null) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Surface(
-                                    color = ErrorRedSoft,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = recoveryErrorMessage,
-                                        color = ErrorRed,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(20.dp))
-                            OtpCodeBoxes(
-                                code = recoveryOtp,
-                                onCodeChange = { recoveryOtp = it },
-                                onComplete = { entered ->
-                                    if (!isBusy) onVerifyRecoveryOtp(entered)
-                                },
-                                enabled = !isBusy,
-                                isError = recoveryErrorMessage != null
-                            )
-                            Spacer(modifier = Modifier.height(18.dp))
-                            if (isBusy) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        "Verifying reset code...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = ZulvazaOrange,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            } else {
-                                Text(
-                                    text = "Verifies automatically when all 6 digits are entered",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    onClick = onChangeRecoveryEmail,
-                                    enabled = !isBusy
-                                ) {
-                                    Text("Change email address")
-                                }
-                                TextButton(
-                                    onClick = {
-                                        onResendRecoveryOtp()
-                                        recoveryResendSeconds = 60
-                                    },
-                                    enabled = recoveryResendSeconds == 0 && !isBusy
-                                ) {
-                                    Text(
-                                        if (recoveryResendSeconds > 0) "Resend (${recoveryResendSeconds}s)"
-                                        else "Resend code"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Step 3: Set New Password + Confirm Password
-                recoveryStep == RecoveryStep.NEW_PASSWORD -> {
-                    val recStrength = remember(newPassword) { Formatters.evaluatePasswordStrength(newPassword) }
-                    val lengthOk = newPassword.length >= 8
-                    val matchOk = confirmNewPassword.isNotEmpty() && newPassword == confirmNewPassword
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(22.dp)) {
-                            Text("Create New Password", style = MaterialTheme.typography.headlineSmall)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                "Step 3 of 3 • Set a strong new password for $recoveryEmail",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (recoveryErrorMessage != null) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Surface(
-                                    color = ErrorRedSoft,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = recoveryErrorMessage,
-                                        color = ErrorRed,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(16.dp))
-                            OutlinedTextField(
-                                value = newPassword,
-                                onValueChange = { newPassword = it },
-                                label = { Text("New Password") },
-                                leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
-                                trailingIcon = {
-                                    IconButton(onClick = { showNewPassword = !showNewPassword }) {
-                                        Icon(
-                                            imageVector = if (showNewPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = "Toggle password"
-                                        )
-                                    }
-                                },
-                                visualTransformation = if (showNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("recovery_new_password_input")
-                            )
-                            if (newPassword.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                PasswordStrengthMeter(strength = recStrength, lengthOk = lengthOk)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                PasswordChecklistRow(label = "Minimum 8 characters", met = lengthOk)
-                                PasswordChecklistRow(
-                                    label = "Letters & numbers recommended",
-                                    met = newPassword.any { it.isDigit() } && newPassword.any { it.isLetter() }
-                                )
-                                PasswordChecklistRow(
-                                    label = "Special symbol (!@#$%^&*)",
-                                    met = newPassword.any { !it.isLetterOrDigit() }
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedTextField(
-                                value = confirmNewPassword,
-                                onValueChange = { confirmNewPassword = it },
-                                label = { Text("Confirm New Password") },
-                                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                                trailingIcon = {
-                                    IconButton(onClick = { showConfirmNewPassword = !showConfirmNewPassword }) {
-                                        Icon(
-                                            imageVector = if (showConfirmNewPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = "Toggle confirm password"
-                                        )
-                                    }
-                                },
-                                visualTransformation = if (showConfirmNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                isError = confirmNewPassword.isNotEmpty() && !matchOk,
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("recovery_confirm_password_input")
-                            )
-                            if (confirmNewPassword.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = if (matchOk) Icons.Default.CheckCircle else Icons.Default.Close,
-                                        contentDescription = null,
-                                        tint = if (matchOk) SuccessGreen else ErrorRed,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (matchOk) "Passwords match" else "Passwords do not match",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (matchOk) SuccessGreen else ErrorRed
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(18.dp))
-                            Button(
-                                onClick = { onSaveRecoveredPassword(newPassword) },
-                                enabled = lengthOk && matchOk && !isBusy,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 52.dp)
-                                    .testTag("recovery_save_password_button")
-                            ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-                                } else {
-                                    Text("Save New Password", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Success Confirmation -> Log in
-                recoveryStep == RecoveryStep.SUCCESS -> {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.4f)),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = SuccessGreen.copy(alpha = 0.14f),
-                                modifier = Modifier.size(72.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = SuccessGreen,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "Your password has been changed.",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "You can now sign in with your new password.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(20.dp))
-                            Button(
-                                onClick = onCancelRecovery,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 52.dp)
-                                    .testTag("recovery_login_button")
-                            ) {
-                                Text("Log in", style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    Text("Seller Sign In", style = MaterialTheme.typography.headlineMedium)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        "Sign in with your ZULVAZA seller email and password.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Spacer(modifier = Modifier.height(18.dp))
+                    OtpCodeBoxes(
+                        code = totpCode,
+                        onCodeChange = { totpCode = it },
+                        onComplete = { code -> if (!isBusy) onVerifyMfa(code) },
+                        enabled = !isBusy
                     )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            val emailBringer = remember { BringIntoViewRequester() }
-                            val passBringer = remember { BringIntoViewRequester() }
-
-                            OutlinedTextField(
-                                value = email,
-                                onValueChange = { email = it },
-                                label = { Text("Seller email") },
-                                placeholder = { Text("seller@store.pk") },
-                                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Email,
-                                    imeAction = ImeAction.Next
-                                ),
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .bringIntoViewRequester(emailBringer)
-                                    .onFocusEvent { if (it.isFocused) scope.launch { emailBringer.bringIntoView() } }
-                                    .testTag("login_email_input")
-                            )
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text("Password") },
-                                leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
-                                trailingIcon = {
-                                    IconButton(onClick = { showPassword = !showPassword }) {
-                                        AnimatedContent(targetState = showPassword, label = "loginEye") { visible ->
-                                            Icon(
-                                                imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                                contentDescription = if (visible) "Hide password" else "Show password"
-                                            )
-                                        }
-                                    }
-                                },
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Password,
-                                    imeAction = ImeAction.Done
-                                ),
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .bringIntoViewRequester(passBringer)
-                                    .onFocusEvent { if (it.isFocused) scope.launch { passBringer.bringIntoView() } }
-                                    .testTag("login_password_input")
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(
-                                    onClick = { onOpenForgotPassword(email) },
-                                    modifier = Modifier.testTag("forgot_password_button")
-                                ) {
-                                    Text("Forgot password?", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            Button(
-                                onClick = { onLogin(email.trim(), password) },
-                                enabled = email.isNotBlank() && password.isNotBlank() && !isBusy,
-                                shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 52.dp)
-                                    .testTag("login_submit_button")
-                            ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color.White
-                                    )
-                                } else {
-                                    Text(
-                                        text = "Sign In",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(22.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                        Text(
-                            text = "New to ZULVAZA?",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    OutlinedButton(
-                        onClick = onGoToSignUp,
-                        border = BorderStroke(1.dp, ZulvazaOrange),
-                        shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    Button(
+                        onClick = { onVerifyMfa(totpCode) },
+                        enabled = totpCode.length == 6 && !isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 52.dp)
-                            .testTag("login_create_seller_button")
+                            .testTag("mfa_verify_button")
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                        } else {
+                            Text("Verify Authenticator", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+
+            recoveryStep == RecoveryStep.EMAIL -> {
+                val emailValid = Patterns.EMAIL_ADDRESS.matcher(emailInput.trim()).matches()
+                RecoveryStepBar(activeStep = 1)
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (recoveryErrorMessage != null) {
+                    AuthErrorCallout(recoveryErrorMessage)
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                OutlinedTextField(
+                    value = emailInput,
+                    onValueChange = { emailInput = it },
+                    label = { Text("Seller email") },
+                    placeholder = { Text("seller@store.pk") },
+                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Done
+                    ),
+                    singleLine = true,
+                    isError = emailInput.isNotBlank() && !emailValid,
+                    shape = ZulvazaFieldShape,
+                    colors = zulvazaOutlinedFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("recovery_email_input")
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Button(
+                    onClick = { onSendPasswordReset(emailInput.trim()) },
+                    enabled = emailValid && !isBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .testTag("recovery_send_code_button")
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        Text("Send Reset Code", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(
+                    onClick = onCancelRecovery,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text("Back to Sign In", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            recoveryStep == RecoveryStep.OTP -> {
+                RecoveryStepBar(activeStep = 2)
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (recoveryErrorMessage != null) {
+                    AuthErrorCallout(recoveryErrorMessage)
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                OtpCodeBoxes(
+                    code = recoveryOtp,
+                    onCodeChange = { recoveryOtp = it },
+                    onComplete = { entered -> if (!isBusy) onVerifyRecoveryOtp(entered) },
+                    enabled = !isBusy,
+                    isError = recoveryErrorMessage != null
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                if (isBusy) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ZulvazaOrange)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Verifying reset code...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ZulvazaOrange,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Verifies automatically when all 6 digits are entered.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onChangeRecoveryEmail, enabled = !isBusy) {
+                        Text("Change email")
+                    }
+                    TextButton(
+                        onClick = {
+                            onResendRecoveryOtp()
+                            recoveryResendSeconds = 60
+                        },
+                        enabled = recoveryResendSeconds == 0 && !isBusy
                     ) {
                         Text(
-                            text = "Create Seller Account",
-                            style = MaterialTheme.typography.titleMedium,
+                            if (recoveryResendSeconds > 0) "Resend (${recoveryResendSeconds}s)"
+                            else "Resend code"
+                        )
+                    }
+                }
+            }
+
+            recoveryStep == RecoveryStep.NEW_PASSWORD -> {
+                val recStrength = remember(newPassword) { Formatters.evaluatePasswordStrength(newPassword) }
+                val lengthOk = newPassword.length >= 8
+                val matchOk = confirmNewPassword.isNotEmpty() && newPassword == confirmNewPassword
+
+                RecoveryStepBar(activeStep = 3)
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (recoveryErrorMessage != null) {
+                    AuthErrorCallout(recoveryErrorMessage)
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it },
+                    label = { Text("New Password") },
+                    leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { showNewPassword = !showNewPassword }) {
+                            Icon(
+                                imageVector = if (showNewPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = "Toggle password"
+                            )
+                        }
+                    },
+                    visualTransformation = if (showNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = ZulvazaFieldShape,
+                    colors = zulvazaOutlinedFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("recovery_new_password_input")
+                )
+                if (newPassword.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    PasswordStrengthMeter(strength = recStrength, lengthOk = lengthOk)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    PasswordChecklistRow(label = "Minimum 8 characters", met = lengthOk)
+                    PasswordChecklistRow(
+                        label = "Letters & numbers recommended",
+                        met = newPassword.any { it.isDigit() } && newPassword.any { it.isLetter() }
+                    )
+                    PasswordChecklistRow(
+                        label = "Special symbol (!@#$%^&*)",
+                        met = newPassword.any { !it.isLetterOrDigit() }
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = confirmNewPassword,
+                    onValueChange = { confirmNewPassword = it },
+                    label = { Text("Confirm New Password") },
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { showConfirmNewPassword = !showConfirmNewPassword }) {
+                            Icon(
+                                imageVector = if (showConfirmNewPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = "Toggle confirm password"
+                            )
+                        }
+                    },
+                    visualTransformation = if (showConfirmNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    isError = confirmNewPassword.isNotEmpty() && !matchOk,
+                    singleLine = true,
+                    shape = ZulvazaFieldShape,
+                    colors = zulvazaOutlinedFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("recovery_confirm_password_input")
+                )
+                if (confirmNewPassword.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (matchOk) Icons.Default.CheckCircle else Icons.Default.Close,
+                            contentDescription = null,
+                            tint = if (matchOk) SuccessGreen else ErrorRed,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (matchOk) "Passwords match" else "Passwords do not match",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (matchOk) SuccessGreen else ErrorRed
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = { onSaveRecoveredPassword(newPassword) },
+                    enabled = lengthOk && matchOk && !isBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .testTag("recovery_save_password_button")
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        Text("Save New Password", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            recoveryStep == RecoveryStep.SUCCESS -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = SuccessGreen.copy(alpha = 0.14f),
+                        modifier = Modifier.size(72.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = SuccessGreen,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Your password has been changed.",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "You can now sign in with your new password.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(22.dp))
+                    Button(
+                        onClick = onCancelRecovery,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("recovery_login_button")
+                    ) {
+                        Text("Log in", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            else -> {
+                val emailBringer = remember { BringIntoViewRequester() }
+                val passBringer = remember { BringIntoViewRequester() }
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Seller email") },
+                    placeholder = { Text("seller@store.pk") },
+                    leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next
+                    ),
+                    singleLine = true,
+                    shape = ZulvazaFieldShape,
+                    colors = zulvazaOutlinedFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(emailBringer)
+                        .onFocusEvent { if (it.isFocused) scope.launch { emailBringer.bringIntoView() } }
+                        .testTag("login_email_input")
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            AnimatedContent(targetState = showPassword, label = "loginEye") { visible ->
+                                Icon(
+                                    imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (visible) "Hide password" else "Show password"
+                                )
+                            }
+                        }
+                    },
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    singleLine = true,
+                    shape = ZulvazaFieldShape,
+                    colors = zulvazaOutlinedFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(passBringer)
+                        .onFocusEvent { if (it.isFocused) scope.launch { passBringer.bringIntoView() } }
+                        .testTag("login_password_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = { onOpenForgotPassword(email) },
+                        modifier = Modifier.testTag("forgot_password_button")
+                    ) {
+                        Text(
+                            text = "Forgot password?",
+                            style = MaterialTheme.typography.labelMedium,
                             color = ZulvazaOrange,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = { onLogin(email.trim(), password) },
+                    enabled = email.isNotBlank() && password.isNotBlank() && !isBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .testTag("login_submit_button")
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                    } else {
+                        Text(
+                            text = "Sign In",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                    Text(
+                        text = "New to ZULVAZA?",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OutlinedButton(
+                    onClick = onGoToSignUp,
+                    border = BorderStroke(1.2.dp, ZulvazaOrange),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 52.dp)
+                        .testTag("login_create_seller_button")
+                ) {
+                    Text(
+                        text = "Create Seller Account",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ZulvazaOrange,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -1075,9 +897,183 @@ fun LoginScreen(
 }
 
 @Composable
-private fun OtpVerifyCard(
-    title: String,
+private fun AuthScaffoldShell(
+    headline: String,
     subtitle: String,
+    showBack: Boolean,
+    onBackClick: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFFFFF4EC),
+                        Color(0xFFFAF7F2),
+                        Color.White
+                    )
+                )
+            )
+    ) {
+        val isWide = maxWidth >= 600.dp
+        val isCompactHeight = maxHeight < 680.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = if (isCompactHeight) 10.dp else 18.dp, bottom = 18.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(Color.White)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(13.dp))
+                                .padding(5.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_auth_logo),
+                                contentDescription = "ZULVAZA Seller Center",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "ZULVAZA",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = ZulvazaNavy
+                            )
+                            Text(
+                                text = "Seller Center",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZulvazaOrange,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (showBack) {
+                        IconButton(onClick = onBackClick) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = ZulvazaNavy
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 22.dp))
+
+                Text(
+                    text = headline,
+                    style = if (isCompactHeight) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ZulvazaNavy
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                shape = if (isWide) RoundedCornerShape(26.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .then(if (isWide) Modifier.padding(horizontal = 20.dp, vertical = 8.dp) else Modifier)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    content = content
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthErrorCallout(message: String) {
+    Surface(
+        color = ErrorRedSoft,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = message,
+            color = ErrorRed,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(12.dp)
+        )
+    }
+}
+
+@Composable
+private fun RecoveryStepBar(activeStep: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val labels = listOf("1. Email", "2. Code", "3. Password")
+        labels.forEachIndexed { idx, label ->
+            val stepNum = idx + 1
+            val active = stepNum <= activeStep
+            Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(if (active) ZulvazaOrange else MaterialTheme.colorScheme.outline)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (stepNum == activeStep) ZulvazaOrange else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (stepNum == activeStep) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OtpVerifySection(
+    helperNote: String,
     code: String,
     resendSeconds: Int,
     isBusy: Boolean,
@@ -1087,89 +1083,79 @@ private fun OtpVerifyCard(
     onCancel: () -> Unit,
     verifyButtonTag: String
 ) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shadowElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Surface(
+            shape = CircleShape,
+            color = ZulvazaOrange.copy(alpha = 0.12f),
+            modifier = Modifier.size(58.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = ZulvazaOrange.copy(alpha = 0.14f),
-                modifier = Modifier.size(64.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.MarkEmailRead,
-                        contentDescription = null,
-                        tint = ZulvazaOrange,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.MarkEmailRead,
+                    contentDescription = null,
+                    tint = ZulvazaOrange,
+                    modifier = Modifier.size(28.dp)
+                )
             }
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = helperNote,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(20.dp))
 
-            Spacer(modifier = Modifier.height(22.dp))
+        OtpCodeBoxes(
+            code = code,
+            onCodeChange = onCodeChange,
+            onComplete = { entered -> if (!isBusy) onVerify(entered) },
+            enabled = !isBusy
+        )
 
-            OtpCodeBoxes(
-                code = code,
-                onCodeChange = onCodeChange,
-                onComplete = { entered -> if (!isBusy) onVerify(entered) },
-                enabled = !isBusy
-            )
+        Spacer(modifier = Modifier.height(22.dp))
 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            if (isBusy) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Verifying code...", style = MaterialTheme.typography.bodyMedium)
-                }
-            } else {
-                Button(
-                    onClick = { onVerify(code) },
-                    enabled = code.length == 6,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 52.dp)
-                        .testTag(verifyButtonTag)
-                ) {
-                    Text("Verify & Continue", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+        if (isBusy) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ZulvazaOrange)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Verifying code...", style = MaterialTheme.typography.bodyMedium)
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        } else {
+            Button(
+                onClick = { onVerify(code) },
+                enabled = code.length == 6,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .testTag(verifyButtonTag)
             ) {
-                TextButton(onClick = onCancel) {
-                    Text("Change email")
-                }
-                TextButton(
-                    onClick = onResend,
-                    enabled = resendSeconds == 0 && !isBusy
-                ) {
-                    Text(
-                        text = if (resendSeconds > 0) "Resend (${resendSeconds}s)" else "Resend code"
-                    )
-                }
+                Text("Verify & Continue", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onCancel) {
+                Text("Change email")
+            }
+            TextButton(
+                onClick = onResend,
+                enabled = resendSeconds == 0 && !isBusy
+            ) {
+                Text(
+                    text = if (resendSeconds > 0) "Resend (${resendSeconds}s)" else "Resend code"
+                )
             }
         }
     }
@@ -1237,45 +1223,6 @@ private fun PasswordStrengthMeter(
                 text = if (lengthOk) "8+ chars ✓" else "Min 8 chars",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (lengthOk) SuccessGreen else ErrorRed
-            )
-        }
-    }
-}
-
-@Composable
-private fun AuthBrandHeader() {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            shadowElevation = 3.dp,
-            modifier = Modifier.size(88.dp)
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_auth_logo),
-                contentDescription = "ZULVAZA Seller Center",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(10.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Surface(
-            color = ZulvazaOrange.copy(alpha = 0.12f),
-            shape = RoundedCornerShape(50),
-            border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.28f))
-        ) {
-            Text(
-                text = "ZULVAZA SELLER CENTER",
-                style = MaterialTheme.typography.labelSmall,
-                color = ZulvazaOrange,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
             )
         }
     }

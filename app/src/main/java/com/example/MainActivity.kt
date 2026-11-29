@@ -740,7 +740,8 @@ private fun SellerTopAppBar(
     onSettingsClick: () -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.background,
+        color = Color.White,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
@@ -753,22 +754,21 @@ private fun SellerTopAppBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: Clickable My Store avatar & title opening MainTab.MY_STORE
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(onClick = onMyStoreClick)
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                        .padding(vertical = 6.dp, horizontal = 4.dp)
                         .testTag("topbar_logo")
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = ZulvazaOrange.copy(alpha = 0.12f),
-                        border = BorderStroke(1.5.dp, ZulvazaOrange.copy(alpha = 0.7f)),
+                        color = ZulvazaOrange.copy(alpha = 0.10f),
+                        border = BorderStroke(1.5.dp, ZulvazaOrange.copy(alpha = 0.65f)),
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                     ) {
                         if (!storeLogoUrl.isNullOrBlank()) {
@@ -784,7 +784,7 @@ private fun SellerTopAppBar(
                                     imageVector = Icons.Default.Storefront,
                                     contentDescription = "My Store",
                                     tint = ZulvazaOrange,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -794,7 +794,7 @@ private fun SellerTopAppBar(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "My Store",
+                            text = "MY STORE",
                             style = MaterialTheme.typography.labelSmall,
                             color = ZulvazaOrange,
                             fontWeight = FontWeight.Bold,
@@ -813,11 +813,17 @@ private fun SellerTopAppBar(
                     }
                 }
 
-                // Right: Notification Bell + Settings
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     IconButton(
                         onClick = onNotificationsClick,
-                        modifier = Modifier.testTag("topbar_notifications_button")
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("topbar_notifications_button")
                     ) {
                         BadgedBox(
                             badge = {
@@ -843,7 +849,9 @@ private fun SellerTopAppBar(
                     }
                     IconButton(
                         onClick = onSettingsClick,
-                        modifier = Modifier.testTag("topbar_settings_button")
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("topbar_settings_button")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
@@ -854,17 +862,13 @@ private fun SellerTopAppBar(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
+                modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
     }
 }
-
 
 @Composable
 private fun SellerBottomNavBar(
@@ -883,10 +887,9 @@ private fun SellerBottomNavBar(
     )
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 16.dp,
+        color = Color.White,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -894,10 +897,11 @@ private fun SellerBottomNavBar(
                 .fillMaxWidth()
                 .navigationBarsPadding()
         ) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
             NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp
+                containerColor = Color.White,
+                tonalElevation = 0.dp,
+                modifier = Modifier.height(66.dp)
             ) {
                 navItems.forEach { (tab, label, iconResPair) ->
                     val selected = activeTab == tab
@@ -911,7 +915,7 @@ private fun SellerBottomNavBar(
                                     id = if (selected) iconResPair.first else iconResPair.second
                                 ),
                                 contentDescription = label,
-                                modifier = Modifier.size(23.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         },
                         label = {
@@ -928,7 +932,7 @@ private fun SellerBottomNavBar(
                             selectedTextColor = ZulvazaOrange,
                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            indicatorColor = ZulvazaOrange.copy(alpha = 0.14f)
+                            indicatorColor = ZulvazaOrange.copy(alpha = 0.12f)
                         ),
                         modifier = Modifier.testTag(navTags[tab] ?: tab.name)
                     )

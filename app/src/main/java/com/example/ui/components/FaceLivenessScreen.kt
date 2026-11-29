@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -343,7 +344,9 @@ fun FaceLivenessScreen(
                 Spacer(modifier = Modifier.height(28.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 480.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedButton(
@@ -657,9 +660,9 @@ fun FaceLivenessScreen(
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val circleDiameter = size.width * 0.72f
+            val circleDiameter = min(size.width * 0.70f, size.height * 0.44f)
             val left = (size.width - circleDiameter) / 2f
-            val top = (size.height - circleDiameter) / 2f - 18.dp.toPx()
+            val top = (size.height - circleDiameter) / 2f - size.height * 0.03f
             val circleRect = Rect(left, top, left + circleDiameter, top + circleDiameter)
             val circlePath = Path().apply { addOval(circleRect) }
 
@@ -760,6 +763,7 @@ fun FaceLivenessScreen(
             border = BorderStroke(1.dp, ringColor.copy(alpha = 0.55f)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .widthIn(max = 480.dp)
                 .padding(horizontal = 24.dp, vertical = 34.dp)
         ) {
             Text(

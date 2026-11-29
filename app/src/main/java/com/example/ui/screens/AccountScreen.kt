@@ -123,7 +123,9 @@ import com.example.ui.components.QrCodeImage
 import com.example.ui.components.SignedRemoteImage
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VerifyCurrentPinModal
+import com.example.ui.components.ZulvazaFieldShape
 import com.example.ui.components.copyToClipboard
+import com.example.ui.components.zulvazaOutlinedFieldColors
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.ErrorRedSoft
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -437,7 +439,6 @@ fun AccountScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsMenuNavigationCard(
     icon: ImageVector,
@@ -450,19 +451,20 @@ private fun SettingsMenuNavigationCard(
     testTag: String
 ) {
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
@@ -481,36 +483,31 @@ private fun SettingsMenuNavigationCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                    )
-                    if (!badgeText.isNullOrBlank()) {
-                        Box(modifier = Modifier.align(Alignment.CenterVertically)) {
-                            StatusPill(
-                                text = badgeText,
-                                bg = if (badgePositive) SuccessGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
-                                fg = if (badgePositive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
+            if (!badgeText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                StatusPill(
+                    text = badgeText,
+                    bg = if (badgePositive) SuccessGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
+                    fg = if (badgePositive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
@@ -745,13 +742,18 @@ private fun AppLockPinPage(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("pin_back_button")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -872,6 +874,7 @@ private fun AppLockPinPage(
                 }
             }
         }
+        }
     }
 }
 
@@ -950,14 +953,19 @@ private fun TwoFactorSecurityPage(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("two_factor_back_button")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -1262,6 +1270,7 @@ private fun TwoFactorSecurityPage(
                 }
             }
         }
+        }
     }
 }
 
@@ -1305,14 +1314,19 @@ private fun ChangePasswordPage(
     val hasLetterAndNumber = newPassword.any { it.isDigit() } && newPassword.any { it.isLetter() }
     val hasSymbol = newPassword.any { !it.isLetterOrDigit() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("password_back_button")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -1382,7 +1396,8 @@ private fun ChangePasswordPage(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = ZulvazaFieldShape,
+                        colors = zulvazaOutlinedFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .bringIntoViewRequester(currentPwRequester)
@@ -1410,7 +1425,8 @@ private fun ChangePasswordPage(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = ZulvazaFieldShape,
+                        colors = zulvazaOutlinedFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .bringIntoViewRequester(newPwRequester)
@@ -1475,7 +1491,8 @@ private fun ChangePasswordPage(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = ZulvazaFieldShape,
+                        colors = zulvazaOutlinedFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .bringIntoViewRequester(confirmPwRequester)
@@ -1616,6 +1633,7 @@ private fun ChangePasswordPage(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1985,13 +2003,18 @@ private fun VerificationDetailsPage(
         VerificationStatus.UNSUBMITTED -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("verification_details_back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -2186,6 +2209,7 @@ private fun VerificationDetailsPage(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+        }
     }
 }
 
@@ -2222,13 +2246,24 @@ private fun UpdatesSubScreen(
     BackHandler { onBack() }
     val uriHandler = LocalUriHandler.current
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    LaunchedEffect(Unit) {
+        if (updateStatus is AppUpdateStatus.Idle || updateStatus is AppUpdateStatus.Error) {
+            onCheckForUpdate()
+        }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("updates_back_button")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -2500,6 +2535,7 @@ private fun UpdatesSubScreen(
                     }
                 }
             }
+        }
         }
     }
 }

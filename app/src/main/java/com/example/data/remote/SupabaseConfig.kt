@@ -20,9 +20,9 @@ object SupabaseConfig {
     const val DEFAULT_GITHUB_REPO = "xnasaaz-hub/Zulvaza-Seller-Center"
 
     val CURRENT_VERSION_CHANGELOG = listOf(
-        "Refreshed crisp ZULVAZA launcher icon without cropped text",
-        "Removed REQUEST_INSTALL_PACKAGES and enabled R8 release shrinking for faster, lighter installs",
-        "Automatic incremental GitHub version & release tagging on every build",
-        "Enhanced Urdu + English CNIC card OCR and high-accuracy face liveness capture"
+        "Restored original ZULVAZA Seller Center icon with full unclipped badge sizing",
+        "Brand-new Auth, Splash, Security, Settings & My Store layouts optimized for all screen resolutions",
+        "Clean 6-digit OTP boxes without dark borders or clutter",
+        "Single universal signed APK builds & reliable automatic in-app update detection"
     )
 }

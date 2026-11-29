@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build & Release Android APK
+    name: Build & Release Single Signed APK
     runs-on: ubuntu-latest
 
     steps:
@@ -136,35 +136,7 @@ jobs:
             echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Debug APK & Base AAB (Fallback / Artifacts)
-        run: |
-          mkdir -p debug-assets release-assets
-          gradle :app:assembleDebug :app:bundleDebug \
-            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
-            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
-            --no-daemon --stacktrace --console=plain
-          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
-          DEBUG_AAB=$(find app/build/outputs/bundle/debug -maxdepth 2 -name "*.aab" | head -n 1)
-          if [ -n "$DEBUG_APK" ]; then
-            cp "$DEBUG_APK" "debug-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.apk"
-          fi
-          if [ -n "$DEBUG_AAB" ]; then
-            cp "$DEBUG_AAB" "debug-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.aab"
-          fi
-          if [ "${{ steps.check_release.outputs.has_release }}" != "true" ]; then
-            cp debug-assets/* release-assets/
-          fi
-
-      - name: Upload Debug APK & Base AAB Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: zulvaza-seller-debug-builds
-          path: |
-            debug-assets/*-debug.apk
-            debug-assets/*-debug.aab
-          if-no-files-found: warn
-
-      - name: Build & Verify Slim Signed Release APKs & Base AAB
+      - name: Build Single Signed Universal Release APK
         if: steps.check_release.outputs.has_release == 'true'
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -176,54 +148,53 @@ jobs:
           echo "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
           keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null
 
-          # 1. Build universal Play Store Base AAB (with R8 shrinking)
-          gradle :app:bundleRelease \
+          gradle :app:assembleRelease \
+            -PmobileOnlyApk=true \
             -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
             -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
             --no-daemon --stacktrace --console=plain
 
-          # 2. Build slim ABI-split Release APKs (arm64-v8a & armeabi-v7a) so phones download ~25-35 MB instead of 112 MB
-          gradle :app:assembleRelease \
-            -PsplitReleaseApk=true \
-            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
-            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
-            --no-daemon --stacktrace --console=plain
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | head -n 1)
+          if [ -z "$RELEASE_APK" ]; then
+            echo "Error: Release APK was not generated!"
+            exit 1
+          fi
+
+          OUT_APK="release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk"
+          cp "$RELEASE_APK" "$OUT_APK"
 
           SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           APKSIGNER_BIN="$SDK_DIR/build-tools/36.0.0/apksigner"
-
-          for apk_file in $(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | sort); do
-            if [ -x "$APKSIGNER_BIN" ]; then
-              "$APKSIGNER_BIN" verify --print-certs "$apk_file"
-            fi
-            base_name=$(basename "$apk_file")
-            if echo "$base_name" | grep -qi "arm64-v8a"; then
-              cp "$apk_file" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-arm64-v8a-release.apk"
-            elif echo "$base_name" | grep -qi "armeabi-v7a"; then
-              cp "$apk_file" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-armeabi-v7a-release.apk"
-            else
-              cp "$apk_file" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk"
-            fi
-          done
-
-          RELEASE_AAB=$(find app/build/outputs/bundle/release -maxdepth 2 -name "*.aab" | head -n 1)
-          if [ -n "$RELEASE_AAB" ]; then
-            cp "$RELEASE_AAB" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-play-store.aab"
+          if [ -x "$APKSIGNER_BIN" ]; then
+            "$APKSIGNER_BIN" verify --verbose --print-certs "$OUT_APK"
           fi
+
           rm -f my-upload-key.jks
           ls -lh release-assets/
 
-      - name: Upload Release APK & Base AAB Artifacts
-        if: steps.check_release.outputs.has_release == 'true'
+      - name: Build Single Fallback Debug APK (only when release secrets are not configured)
+        if: steps.check_release.outputs.has_release != 'true'
+        run: |
+          mkdir -p release-assets
+          gradle :app:assembleDebug \
+            -PmobileOnlyApk=true \
+            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
+            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
+            --no-daemon --stacktrace --console=plain
+          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
+          if [ -n "$DEBUG_APK" ]; then
+            cp "$DEBUG_APK" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.apk"
+          fi
+          ls -lh release-assets/
+
+      - name: Upload Single APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zulvaza-seller-release-builds
-          path: |
-            release-assets/*-release.apk
-            release-assets/*.aab
-          if-no-files-found: warn
+          name: zulvaza-seller-apk
+          path: release-assets/*.apk
+          if-no-files-found: error
 
-      - name: Publish GitHub Release (for In-App Updates)
+      - name: Publish GitHub Release (Single APK for In-App Updates)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
@@ -231,8 +202,8 @@ jobs:
           name: ZULVAZA Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})
           make_latest: true
           generate_release_notes: true
-          files: release-assets/*
-          fail_on_unmatched_files: false
+          files: release-assets/*.apk
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -241,9 +212,9 @@ jobs:
           {
             echo "## ZULVAZA Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})"
             if [ "${{ steps.check_release.outputs.has_release }}" = "true" ]; then
-              echo "- **Release APKs**: Signed slim ABI builds (`arm64-v8a` for modern phones, `armeabi-v7a` for 32-bit phones) attached to GitHub Release \`${{ steps.app_ver.outputs.release_tag }}\`"
-              echo "- **Play Store Base Bundle**: \`zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-play-store.aab\` (upload this to Google Play Console to remove Play Protect sideload warnings)"
+              echo "- **Single Universal APK**: \`zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk\` (Release Signed, R8 shrunk, arm64-v8a + armeabi-v7a, NO .aab / NO split files)"
+              echo "- **Signing Verification**: Verified with \`apksigner verify\` using \`upload\` key from Repository Secrets."
             else
-              echo "- **Debug Builds Only**: Add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in Repository Secrets for signed slim Release APKs & AAB."
+              echo "- **Debug Fallback APK Only**: Add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in Repository Secrets for signed Release APK builds."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -195,6 +195,62 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun githubUpdateManager_selectsHighestReleaseWithApkAcrossPublishedReleases() {
+        val v120 = com.example.data.remote.GitHubReleaseInfo(
+            tagName = "v1.2.0-b2",
+            versionName = "1.2.0",
+            buildCode = 2,
+            releaseTitle = "v1.2.0",
+            releaseNotes = "",
+            publishedAt = "2026-11-27T00:00:00Z",
+            htmlUrl = "https://github.com/xnasaaz-hub/Zulvaza-Seller-Center/releases/tag/v1.2.0-b2",
+            apkDownloadUrl = "https://example.com/v1.2.0.apk",
+            apkFileName = "zulvaza-seller-v1.2.0-release.apk",
+            apkSizeBytes = 25_000_000L,
+            isDebugApkAsset = false,
+            isCompatibleSignature = true,
+            isNewerThanCurrent = false
+        )
+        val v130 = v120.copy(
+            tagName = "v1.3.0-b3",
+            versionName = "1.3.0",
+            buildCode = 3,
+            apkDownloadUrl = "https://example.com/v1.3.0.apk",
+            apkFileName = "zulvaza-seller-v1.3.0-release.apk",
+            isNewerThanCurrent = true
+        )
+        val v140NoApk = v120.copy(
+            tagName = "v1.4.0-b4",
+            versionName = "1.4.0",
+            buildCode = 4,
+            apkDownloadUrl = null,
+            apkFileName = null,
+            apkSizeBytes = 0L,
+            isNewerThanCurrent = true
+        )
+
+        val picked = com.example.data.remote.GitHubUpdateManager.selectHighestRelease(
+            listOf(v120, v140NoApk, v130)
+        )
+        assertEquals("v1.3.0-b3", picked?.tagName)
+        assertEquals("zulvaza-seller-v1.3.0-release.apk", picked?.apkFileName)
+
+        val universalPick = com.example.data.remote.GitHubUpdateManager.selectBestApkAsset(
+            candidates = listOf(
+                com.example.data.remote.ReleaseApkAssetCandidate(
+                    name = "zulvaza-seller-v1.3.0-release.apk",
+                    downloadUrl = "https://example.com/zulvaza-seller-v1.3.0-release.apk",
+                    sizeBytes = 28_000_000L
+                )
+            ),
+            isCurrentDebugBuild = false,
+            supportedAbis = listOf("arm64-v8a")
+        )
+        assertEquals("zulvaza-seller-v1.3.0-release.apk", universalPick?.asset?.name)
+        assertTrue(universalPick?.isCompatibleSignature == true)
+    }
+
+    @Test
     fun cnicMatchSummary_capturesFaceAndMatchOutcome() {
         val extracted = CnicMatchValidator.extractCnicDetails(
             frontText = "PAKISTAN Name: Ali Raza 35202-1234567-1",

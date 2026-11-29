@@ -278,7 +278,8 @@ fun StoreUsernameField(
                 keyboardType = KeyboardType.Ascii,
                 imeAction = ImeAction.Next
             ),
-            shape = RoundedCornerShape(14.dp),
+            shape = ZulvazaFieldShape,
+            colors = zulvazaOutlinedFieldColors(),
             modifier = fieldModifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)

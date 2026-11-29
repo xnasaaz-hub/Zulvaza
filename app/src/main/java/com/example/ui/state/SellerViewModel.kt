@@ -194,13 +194,16 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         NotificationHelper.ensureChannel(application.applicationContext)
         viewModelScope.launch {
             val savedRepo = sessionStore.getGithubRepo()
+            val resolvedRepo = savedRepo.trim()
+                .takeIf { it.contains("/") && it.split("/").size == 2 }
+                ?: SupabaseConfig.DEFAULT_GITHUB_REPO
             val savedNotifs = sessionStore.loadNotifications()
             val permsDone = sessionStore.isPermissionsPromptDone()
             val pinExists = sessionStore.hasAppPin()
             val pinEnabled = sessionStore.isAppPinEnabled()
             _uiState.update {
                 it.copy(
-                    githubRepo = savedRepo,
+                    githubRepo = resolvedRepo,
                     notifications = savedNotifs,
                     permissionsPromptCompleted = permsDone,
                     hasAppPin = pinExists,
@@ -1366,7 +1369,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun checkForAppUpdate() {
-        val repo = _uiState.value.githubRepo
+        val repo = _uiState.value.githubRepo.ifBlank { SupabaseConfig.DEFAULT_GITHUB_REPO }
         viewModelScope.launch {
             _uiState.update { it.copy(appUpdateStatus = AppUpdateStatus.Checking) }
             try {
@@ -1397,7 +1400,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun checkForAppUpdateSilent() {
-        val repo = _uiState.value.githubRepo
+        val repo = _uiState.value.githubRepo.ifBlank { SupabaseConfig.DEFAULT_GITHUB_REPO }
         viewModelScope.launch {
             runCatching {
                 val release = GitHubUpdateManager.checkLatestRelease(repo)

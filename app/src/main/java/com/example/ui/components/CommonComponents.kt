@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -66,14 +67,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -300,9 +306,10 @@ fun EmptyStateCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -352,6 +359,25 @@ fun EmptyStateCard(
     }
 }
 
+val ZulvazaFieldShape = RoundedCornerShape(14.dp)
+
+@Composable
+fun zulvazaOutlinedFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = Color.White,
+    unfocusedContainerColor = Color.White,
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    errorContainerColor = Color.White,
+    focusedBorderColor = ZulvazaOrange,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.9f),
+    disabledBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+    errorBorderColor = ErrorRed,
+    focusedLabelColor = ZulvazaOrange,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedLeadingIconColor = ZulvazaOrange,
+    unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    cursorColor = ZulvazaOrange
+)
+
 @Composable
 fun OtpCodeBoxes(
     code: String,
@@ -361,7 +387,16 @@ fun OtpCodeBoxes(
     isError: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.fillMaxWidth()) {
+    val focusRequester = remember { FocusRequester() }
+    var isFocused by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        val gap = if (maxWidth < 340.dp) 6.dp else 8.dp
+        val boxHeight = if (maxWidth < 340.dp) 48.dp else 54.dp
+
         BasicTextField(
             value = code,
             onValueChange = { raw ->
@@ -373,69 +408,52 @@ fun OtpCodeBoxes(
                 }
             },
             enabled = enabled,
+            singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             cursorBrush = SolidColor(Color.Transparent),
             modifier = Modifier
+                .widthIn(max = 368.dp)
                 .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .onFocusChanged { isFocused = it.isFocused }
+                .clickable(enabled = enabled) {
+                    runCatching { focusRequester.requestFocus() }
+                }
                 .testTag("otp_code_input"),
             decorationBox = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                    horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)
                 ) {
                     repeat(6) { index ->
                         val char = code.getOrNull(index)?.toString() ?: ""
-                        val isActive = enabled && index == code.length.coerceAtMost(5) && code.length < 6
+                        val isActiveSlot = enabled && isFocused && index == code.length.coerceAtMost(5)
                         val isFilled = char.isNotEmpty()
-                        val boxBg = when {
-                            isError -> ErrorRedSoft
-                            isFilled -> ZulvazaOrange.copy(alpha = 0.09f)
-                            isActive -> ZulvazaOrange.copy(alpha = 0.05f)
-                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                        }
                         val borderColor = when {
                             isError -> ErrorRed
-                            isActive -> ZulvazaOrange
-                            isFilled -> ZulvazaNavy.copy(alpha = 0.78f)
-                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
+                            isActiveSlot -> ZulvazaOrange
+                            else -> MaterialTheme.colorScheme.outline
                         }
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = boxBg,
-                            shadowElevation = if (isActive || isFilled) 2.dp else 0.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White,
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                            border = BorderStroke(
+                                width = if (isActiveSlot || isError) 1.75.dp else 1.dp,
+                                color = borderColor
+                            ),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(58.dp)
-                                .border(
-                                    width = if (isActive || isError) 2.dp else 1.25.dp,
-                                    color = borderColor,
-                                    shape = RoundedCornerShape(14.dp)
-                                )
+                                .height(boxHeight)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (isFilled) {
                                     Text(
                                         text = char,
                                         style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (isError) ErrorRed else ZulvazaNavy
-                                    )
-                                } else if (isActive) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 12.dp)
-                                            .width(18.dp)
-                                            .height(3.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(ZulvazaOrange)
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isError) ErrorRed else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
@@ -566,7 +584,7 @@ private fun PinKeyTile(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .height(60.dp)
             .clip(RoundedCornerShape(18.dp))

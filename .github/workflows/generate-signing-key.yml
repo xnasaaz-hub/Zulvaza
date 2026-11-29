@@ -102,8 +102,8 @@ jobs:
           3. Security ke liye: ZIP download karne aur 3 secrets save karne ke baad,
              is "Generate Signing Key" workflow run ko GitHub Actions history se DELETE kar dein.
           4. Ab Actions -> "Build ZULVAZA Seller APK" -> "Run workflow" chalayein (ya main branch par push karein).
-          5. Build complete hone par "zulvaza-seller-release-builds" ZIP mein aap ko
-             signed .apk aur signed base .aab dono files mil jayengi!
+          5. Build complete hone par "zulvaza-seller-apk" artifact aur GitHub Release mein aap ko
+             sirf aik signed universal .apk file mil jayegi!
           EOF
 
       - name: Upload Signing Key Bundle ZIP
@@ -124,5 +124,5 @@ jobs:
             echo "   - \`STORE_PASSWORD\`"
             echo "   - \`KEY_PASSWORD\`"
             echo "4. **Delete this workflow run** after downloading the ZIP for security."
-            echo "5. Run **Build ZULVAZA Seller APK** next to receive your signed \`.apk\` and base \`.aab\` ZIP."
+            echo "5. Run **Build ZULVAZA Seller APK** next to receive your single signed universal \`.apk\` release."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -72,15 +72,8 @@ android {
     includeInBundle = true
   }
 
-  if (project.findProperty("splitReleaseApk")?.toString()?.toBoolean() == true) {
-    splits {
-      abi {
-        isEnable = true
-        reset()
-        include("arm64-v8a", "armeabi-v7a")
-        isUniversalApk = false
-      }
-    }
+  if (project.findProperty("mobileOnlyApk")?.toString()?.toBoolean() == true) {
+    defaultConfig.ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
   }
 }
 

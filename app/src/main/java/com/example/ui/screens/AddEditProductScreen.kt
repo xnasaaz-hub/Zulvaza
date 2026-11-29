@@ -88,6 +88,8 @@ import com.example.data.model.ProductDraft
 import com.example.data.model.ProductItem
 import com.example.ui.components.ProductVideoPlayer
 import com.example.ui.components.SignedRemoteImage
+import com.example.ui.components.ZulvazaFieldShape
+import com.example.ui.components.zulvazaOutlinedFieldColors
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.ZulvazaNavy
@@ -782,7 +784,8 @@ fun AddEditProductScreen(
                         label = { Text("Product Name") },
                         placeholder = { Text("e.g. Multani Hand-Embroidered Khaddar Suit") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = ZulvazaFieldShape,
+                        colors = zulvazaOutlinedFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .bringIntoViewRequester(nameRequester)
@@ -803,7 +806,8 @@ fun AddEditProductScreen(
                             label = { Text("Category") },
                             leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, tint = ZulvazaOrange) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = ZulvazaFieldShape,
+                            colors = zulvazaOutlinedFieldColors(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable)
@@ -841,7 +845,8 @@ fun AddEditProductScreen(
                             prefix = { Text("Rs. ", fontWeight = FontWeight.SemiBold, color = ZulvazaNavy) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = ZulvazaFieldShape,
+                            colors = zulvazaOutlinedFieldColors(),
                             modifier = Modifier
                                 .weight(1f)
                                 .bringIntoViewRequester(priceRequester)
@@ -854,7 +859,8 @@ fun AddEditProductScreen(
                             label = { Text("Stock Qty") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = ZulvazaFieldShape,
+                            colors = zulvazaOutlinedFieldColors(),
                             modifier = Modifier
                                 .weight(1f)
                                 .bringIntoViewRequester(stockRequester)
@@ -870,7 +876,8 @@ fun AddEditProductScreen(
                         onValueChange = { description = it },
                         label = { Text("Product Description") },
                         minLines = 3,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = ZulvazaFieldShape,
+                        colors = zulvazaOutlinedFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .bringIntoViewRequester(descRequester)
@@ -908,7 +915,8 @@ fun AddEditProductScreen(
                             onValueChange = { specKey = it },
                             label = { Text("Spec") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = ZulvazaFieldShape,
+                            colors = zulvazaOutlinedFieldColors(),
                             modifier = Modifier
                                 .weight(1f)
                                 .bringIntoViewRequester(specKeyRequester)
@@ -919,7 +927,8 @@ fun AddEditProductScreen(
                             onValueChange = { specValue = it },
                             label = { Text("Value") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = ZulvazaFieldShape,
+                            colors = zulvazaOutlinedFieldColors(),
                             modifier = Modifier
                                 .weight(1f)
                                 .bringIntoViewRequester(specValueRequester)

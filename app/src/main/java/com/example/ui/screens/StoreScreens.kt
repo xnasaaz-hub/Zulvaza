@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -105,8 +107,10 @@ import com.example.ui.components.SignedRemoteImage
 import com.example.ui.components.SocialBrandBadge
 import com.example.ui.components.StoreUsernameField
 import com.example.ui.components.StoreUsernameUiState
+import com.example.ui.components.ZulvazaFieldShape
 import com.example.ui.components.copyToClipboard
 import com.example.ui.components.openExternalUrl
+import com.example.ui.components.zulvazaOutlinedFieldColors
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SuccessGreen
@@ -379,14 +383,21 @@ fun StoreProfileScreen(
     val bannerUrl = resolveStoreMedia(store?.bannerPath)
     val logoUrl = resolveStoreMedia(store?.logoPath)
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Cover Banner + Overlapping Logo
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 720.dp)
+        ) {
+            // Cover Banner + Overlapping Logo + Right-Aligned Actions Below Banner
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -480,9 +491,67 @@ fun StoreProfileScreen(
                 }
             }
 
-            // Circular Store Logo overlapping Banner
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 120.dp, top = 10.dp, end = 16.dp)
+            ) {
+                val compactButtons = maxWidth < 210.dp
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (compactButtons) 6.dp else 8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onEditStore,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        contentPadding = PaddingValues(
+                            horizontal = if (compactButtons) 10.dp else 14.dp,
+                            vertical = 8.dp
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 42.dp)
+                            .testTag("edit_store_button")
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Edit Store", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    Button(
+                        onClick = onShareStore,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ZulvazaNavy,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(
+                            horizontal = if (compactButtons) 10.dp else 14.dp,
+                            vertical = 8.dp
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 42.dp)
+                            .testTag("share_store_button")
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+            }
+
+            // Circular Store Logo overlapping Banner (safely clear of right action buttons)
             Box(
                 modifier = Modifier
+                    .align(Alignment.TopStart)
                     .padding(start = 18.dp)
                     .offset(y = 132.dp)
                     .size(92.dp)
@@ -549,56 +618,9 @@ fun StoreProfileScreen(
                     }
                 }
             }
-
-            // Separate Edit Store & Arrow Share Buttons
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(y = 48.dp)
-                    .padding(end = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onEditStore,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 42.dp)
-                        .testTag("edit_store_button")
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Edit Store", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-
-                Button(
-                    onClick = onShareStore,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ZulvazaNavy,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 42.dp)
-                        .testTag("share_store_button")
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Share", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-            }
         }
 
-        Spacer(modifier = Modifier.height(54.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             Row(
@@ -749,6 +771,7 @@ fun StoreProfileScreen(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -814,6 +837,7 @@ fun StoreProfileScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
         }
+        }
     }
 }
 
@@ -871,6 +895,7 @@ private fun StoreProductRowCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -986,15 +1011,20 @@ fun EditStoreSheetContent(
     val bioRequester = remember { BringIntoViewRequester() }
     val introRequester = remember { BringIntoViewRequester() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 760.dp)
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .heightIn(max = 760.dp)
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1017,7 +1047,8 @@ fun EditStoreSheetContent(
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 OutlinedTextField(
@@ -1030,7 +1061,8 @@ fun EditStoreSheetContent(
                     },
                     label = { Text("Store Name") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = ZulvazaFieldShape,
+                    colors = zulvazaOutlinedFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .bringIntoViewRequester(nameRequester)
@@ -1058,7 +1090,8 @@ fun EditStoreSheetContent(
                     onValueChange = { bio = it },
                     label = { Text("Short Bio") },
                     minLines = 2,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = ZulvazaFieldShape,
+                    colors = zulvazaOutlinedFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .bringIntoViewRequester(bioRequester)
@@ -1070,7 +1103,8 @@ fun EditStoreSheetContent(
                     onValueChange = { introduction = it },
                     label = { Text("About / Store Description") },
                     minLines = 3,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = ZulvazaFieldShape,
+                    colors = zulvazaOutlinedFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .bringIntoViewRequester(introRequester)
@@ -1122,5 +1156,6 @@ fun EditStoreSheetContent(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+        }
     }
 }

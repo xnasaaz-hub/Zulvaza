@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -115,6 +116,8 @@ import com.example.ui.components.LocationGpsSection
 import com.example.ui.components.SignedRemoteImage
 import com.example.ui.components.StoreUsernameField
 import com.example.ui.components.StoreUsernameUiState
+import com.example.ui.components.ZulvazaFieldShape
+import com.example.ui.components.zulvazaOutlinedFieldColors
 import com.example.ui.state.CnicOcrBackgroundState
 import com.example.ui.state.CnicOcrStatus
 import com.example.ui.theme.ErrorRed
@@ -593,7 +596,7 @@ fun VerificationScreen(
                         shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
@@ -727,7 +730,7 @@ fun VerificationScreen(
                         shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -900,7 +903,7 @@ fun VerificationScreen(
                         shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
@@ -980,7 +983,8 @@ fun VerificationScreen(
                                 label = { Text("Full Legal Name", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(nameBringer)
@@ -1012,7 +1016,8 @@ fun VerificationScreen(
                                 },
                                 isError = cnicDigits.isNotEmpty() && cnicDigits.length != 13,
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(cnicBringer)
@@ -1033,22 +1038,41 @@ fun VerificationScreen(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                DateSelectorField(
-                                    label = "Issue Date",
-                                    value = issueDate,
-                                    onClick = { datePickerTarget = "issue" },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                DateSelectorField(
-                                    label = "Expiry Date",
-                                    value = expiryDate,
-                                    onClick = { datePickerTarget = "expiry" },
-                                    modifier = Modifier.weight(1f)
-                                )
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                if (maxWidth < 310.dp) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        DateSelectorField(
+                                            label = "Issue Date",
+                                            value = issueDate,
+                                            onClick = { datePickerTarget = "issue" },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        DateSelectorField(
+                                            label = "Expiry Date",
+                                            value = expiryDate,
+                                            onClick = { datePickerTarget = "expiry" },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        DateSelectorField(
+                                            label = "Issue Date",
+                                            value = issueDate,
+                                            onClick = { datePickerTarget = "issue" },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        DateSelectorField(
+                                            label = "Expiry Date",
+                                            value = expiryDate,
+                                            onClick = { datePickerTarget = "expiry" },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
@@ -1078,7 +1102,8 @@ fun VerificationScreen(
                                         )
                                     },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = genderExpanded) },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = ZulvazaFieldShape,
+                                    colors = zulvazaOutlinedFieldColors(),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .menuAnchor(MenuAnchorType.PrimaryNotEditable)
@@ -1210,7 +1235,7 @@ fun VerificationScreen(
                         shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
@@ -1247,7 +1272,8 @@ fun VerificationScreen(
                                 isError = phoneDigits.isNotEmpty() && !Formatters.isValidLocalPakistanPhone(phoneDigits),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(phoneBringer)
@@ -1296,7 +1322,8 @@ fun VerificationScreen(
                                 isError = whatsappDigits10.isNotEmpty() && !Regex("^3\\d{9}$").matches(whatsappDigits10),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(whatsappBringer)
@@ -1335,7 +1362,8 @@ fun VerificationScreen(
                                 placeholder = { Text("Quetta", maxLines = 1, softWrap = false) },
                                 leadingIcon = { Icon(Icons.Default.LocationCity, contentDescription = null) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(cityBringer)
@@ -1351,7 +1379,8 @@ fun VerificationScreen(
                                 label = { Text("Province / State", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("Balochistan", maxLines = 1, softWrap = false) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(stateBringer)
@@ -1366,7 +1395,8 @@ fun VerificationScreen(
                                 onValueChange = { street = it },
                                 label = { Text("Street / Sector / Block", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(streetBringer)
@@ -1381,7 +1411,8 @@ fun VerificationScreen(
                                 onValueChange = { address = it },
                                 label = { Text("Full Address Line 1", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(addrBringer)
@@ -1396,7 +1427,8 @@ fun VerificationScreen(
                                 onValueChange = { address2 = it },
                                 label = { Text("Address Line 2 (Optional)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(addr2Bringer)
@@ -1413,7 +1445,8 @@ fun VerificationScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 isError = zipCode.isNotEmpty() && zipCode.length != 5,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(zipBringer)
@@ -1471,7 +1504,7 @@ fun VerificationScreen(
                         shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
@@ -1584,7 +1617,8 @@ fun VerificationScreen(
                                 },
                                 label = { Text("Store Name") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(storeNameBringer)
@@ -1616,7 +1650,8 @@ fun VerificationScreen(
                                 onValueChange = { shopBio = it },
                                 label = { Text("Short Store Bio") },
                                 minLines = 2,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(storeBioBringer)
@@ -1630,7 +1665,8 @@ fun VerificationScreen(
                                 onValueChange = { shopIntro = it },
                                 label = { Text("Store Description (Optional)") },
                                 minLines = 3,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = ZulvazaFieldShape,
+                                colors = zulvazaOutlinedFieldColors(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(storeIntroBringer)
@@ -1764,12 +1800,12 @@ private fun DateSelectorField(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        shape = ZulvazaFieldShape,
+        color = Color.White,
         modifier = modifier
-            .defaultMinSize(minHeight = 54.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
+            .defaultMinSize(minHeight = 56.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outline, ZulvazaFieldShape)
+            .clip(ZulvazaFieldShape)
             .clickable(onClick = onClick)
     ) {
         Row(
