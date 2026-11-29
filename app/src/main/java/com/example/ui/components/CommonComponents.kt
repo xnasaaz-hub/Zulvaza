@@ -370,42 +370,43 @@ fun Modifier.diagonalOrangeRibbon(): Modifier = this.drawBehind {
     drawRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                Color(0xFFFF7A1A),
+                Color(0xFFFF7E1D),
                 Color(0xFFFF5500),
-                Color(0xFFFF4500)
+                Color(0xFFFF4200)
             )
         )
     )
     val w = size.width
     val h = size.height
     if (w > 0f && h > 0f) {
+        // Upper-left bright tangerine diagonal stripe (top-right -> bottom-left angle)
         val band1 = Path().apply {
-            moveTo(w * 0.12f, 0f)
-            lineTo(w * 0.44f, 0f)
-            lineTo(w * 0.08f, h)
-            lineTo(0f, h)
-            lineTo(0f, h * 0.36f)
+            moveTo(0f, 0f)
+            lineTo(w * 0.42f, 0f)
+            lineTo(0f, h * 0.68f)
             close()
         }
-        drawPath(band1, color = Color.White.copy(alpha = 0.07f))
+        drawPath(band1, color = Color(0xFFFF9B38).copy(alpha = 0.26f))
 
+        // Mid luminous ribbon band cutting diagonally across center
         val band2 = Path().apply {
-            moveTo(w * 0.58f, 0f)
-            lineTo(w * 0.88f, 0f)
-            lineTo(w * 0.42f, h)
-            lineTo(w * 0.16f, h)
+            moveTo(w * 0.56f, 0f)
+            lineTo(w * 0.92f, 0f)
+            lineTo(w * 0.28f, h)
+            lineTo(0f, h)
+            lineTo(0f, h * 0.86f)
             close()
         }
-        drawPath(band2, color = Color.White.copy(alpha = 0.055f))
+        drawPath(band2, color = Color(0xFFFF8824).copy(alpha = 0.28f))
 
+        // Bottom-right deep burnt-orange ribbon shadow band
         val band3 = Path().apply {
-            moveTo(w * 0.78f, h * 0.15f)
-            lineTo(w, 0f)
+            moveTo(w, h * 0.14f)
             lineTo(w, h)
-            lineTo(w * 0.52f, h)
+            lineTo(w * 0.44f, h)
             close()
         }
-        drawPath(band3, color = Color(0xFFD93600).copy(alpha = 0.20f))
+        drawPath(band3, color = Color(0xFFCC2E00).copy(alpha = 0.24f))
     }
 }
 

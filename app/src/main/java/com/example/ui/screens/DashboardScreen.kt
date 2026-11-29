@@ -21,14 +21,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,7 +41,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,7 +74,6 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberSoft
 import com.example.ui.theme.ZulvazaNavy
-import com.example.ui.theme.ZulvazaOrange
 import com.example.util.Formatters
 
 private val DashboardHairlineBorder = Color(0xFFE5E7EB)
@@ -89,7 +92,9 @@ fun DashboardScreen(
     onOpenProducts: () -> Unit,
     onFixVerification: () -> Unit,
     onOpenProductDetail: (ProductItem) -> Unit,
-    onQuickRestock: (ProductItem, Int) -> Unit
+    onQuickRestock: (ProductItem, Int) -> Unit,
+    onOpenStore: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val totalProducts = products.size
     val approvedCount = products.count { it.status == ProductStatus.APPROVED }
@@ -104,73 +109,65 @@ fun DashboardScreen(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Pill Quick Actions Bar matching Design 4
+            // Daraz Seller Center style 4-tile Seller Tools Bar
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, DashboardHairlineBorder),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Button(
-                        onClick = onAddProduct,
-                        shape = ZulvazaPillFieldShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = DashboardOrangePrimary,
-                            contentColor = Color.White
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp)) {
                         Text(
-                            text = "Add Product",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "Seller Tools",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = DashboardHeadingDark,
+                            modifier = Modifier.padding(horizontal = 6.dp)
                         )
-                    }
-                    OutlinedButton(
-                        onClick = onOpenProducts,
-                        shape = ZulvazaPillFieldShape,
-                        border = BorderStroke(1.dp, DashboardHairlineBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.White,
-                            contentColor = ZulvazaNavy
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ShoppingBag,
-                            contentDescription = null,
-                            tint = DashboardOrangePrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "All Products",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            SellerQuickToolItem(
+                                label = "Add Product",
+                                icon = Icons.Default.AddCircleOutline,
+                                accent = DashboardOrangePrimary,
+                                onClick = onAddProduct,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SellerQuickToolItem(
+                                label = "Products",
+                                icon = Icons.Default.ShoppingBag,
+                                accent = ZulvazaNavy,
+                                onClick = onOpenProducts,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SellerQuickToolItem(
+                                label = "My Store",
+                                icon = Icons.Default.Storefront,
+                                accent = AccentTeal,
+                                onClick = onOpenStore,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SellerQuickToolItem(
+                                label = if (verification.status == VerificationStatus.APPROVED) "Settings" else "Verify KYC",
+                                icon = if (verification.status == VerificationStatus.APPROVED) Icons.Default.Settings else Icons.Default.VerifiedUser,
+                                accent = if (verification.status == VerificationStatus.APPROVED) DashboardMutedText else WarningAmber,
+                                onClick = if (verification.status == VerificationStatus.APPROVED) onOpenSettings else onFixVerification,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
 
-            // Verification Alerts (only actionable pending/rejected states)
+            // Verification Alerts (pending / rejected / suspended)
             if (verification.status == VerificationStatus.PENDING) {
                 item {
                     Surface(
@@ -189,13 +186,13 @@ fun DashboardScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    "Verification under review",
+                                    "Verification Under Review",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = Color(0xFF78350F),
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "Our KYC team is reviewing your CNIC & address. You can still draft and prepare listings.",
+                                    "Our KYC team is reviewing your CNIC & store details. You can continue drafting products.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF92400E)
                                 )
@@ -242,7 +239,28 @@ fun DashboardScreen(
                 }
             }
 
-            // 2x2 Bento KPI Grid
+            // Store Overview Header + 2x2 Bento KPI Grid
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Store Overview",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = DashboardHeadingDark
+                    )
+                    TextButton(
+                        onClick = onOpenProducts,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("Manage Catalog", color = DashboardOrangeLink, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
             if (isDataLoading && products.isEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -327,7 +345,7 @@ fun DashboardScreen(
                                 onClick = onOpenProducts,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("Manage", color = DashboardOrangeLink, fontWeight = FontWeight.SemiBold)
+                                Text("Restock All", color = DashboardOrangeLink, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Row(
@@ -342,7 +360,7 @@ fun DashboardScreen(
                                     color = Color.White,
                                     border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
                                     modifier = Modifier
-                                        .width(226.dp)
+                                        .width(228.dp)
                                         .clickable { onOpenProductDetail(item) }
                                 ) {
                                     Row(
@@ -401,7 +419,7 @@ fun DashboardScreen(
                 ) {
                     Text(
                         text = "Recent Listings",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = DashboardHeadingDark
                     )
@@ -435,10 +453,10 @@ fun DashboardScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(152.dp)
+                                    .height(148.dp)
                                     .clip(RoundedCornerShape(18.dp))
                             )
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = "Ready to launch your first listing?",
                                 style = MaterialTheme.typography.titleLarge,
@@ -496,7 +514,7 @@ fun DashboardScreen(
                                 url = product.imagePaths.firstOrNull()?.let(resolveProductImage),
                                 contentDescription = product.name,
                                 modifier = Modifier
-                                    .size(60.dp)
+                                    .size(62.dp)
                                     .clip(RoundedCornerShape(14.dp))
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -509,10 +527,16 @@ fun DashboardScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = "${Formatters.formatPkr(product.price)} • Stock ${product.stock}",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = Formatters.formatPkr(product.price),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DashboardOrangeLink
+                                )
+                                Text(
+                                    text = "Stock: ${product.stock}",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = DashboardMutedText
                                 )
                             }
@@ -527,6 +551,49 @@ fun DashboardScreen(
 }
 
 @Composable
+private fun SellerQuickToolItem(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = accent.copy(alpha = 0.12f),
+            modifier = Modifier.size(46.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = DashboardHeadingDark,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 private fun StatKpiCard(
     label: String,
     value: String,
@@ -536,20 +603,22 @@ private fun StatKpiCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, DashboardHairlineBorder),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = accent.copy(alpha = 0.12f),
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -560,8 +629,8 @@ private fun StatKpiCard(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = value,
                     fontFamily = JetBrainsMonoFontFamily,
@@ -577,6 +646,12 @@ private fun StatKpiCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color(0xFF9CA3AF),
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

@@ -713,7 +713,12 @@ private fun MainSellerShell(
                             onOpenProducts = { viewModel.selectTab(MainTab.PRODUCTS) },
                             onFixVerification = viewModel::openVerificationEditor,
                             onOpenProductDetail = { p -> dashboardDetailProduct = p },
-                            onQuickRestock = viewModel::quickAdjustStock
+                            onQuickRestock = viewModel::quickAdjustStock,
+                            onOpenStore = { viewModel.selectTab(MainTab.MY_STORE) },
+                            onOpenSettings = {
+                                settingsInitialSubScreen = AccountSubScreen.MENU
+                                showSettings = true
+                            }
                         )
                         MainTab.PRODUCTS -> ProductsScreen(
                             products = state.products,
@@ -809,7 +814,9 @@ private fun SellerTopAppBar(
             .padding(top = 12.dp, bottom = 18.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -825,8 +832,8 @@ private fun SellerTopAppBar(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = Color.White,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.size(44.dp)
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.size(46.dp)
                 ) {
                     if (!storeLogoUrl.isNullOrBlank()) {
                         SignedRemoteImage(
@@ -853,11 +860,11 @@ private fun SellerTopAppBar(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "MY STORE",
+                        text = "MY STORE • ${verificationStatus.label.uppercase()}",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.88f),
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.7.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -887,8 +894,8 @@ private fun SellerTopAppBar(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.20f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
+                        color = Color.White.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -926,8 +933,8 @@ private fun SellerTopAppBar(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.20f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
+                        color = Color.White.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -940,43 +947,6 @@ private fun SellerTopAppBar(
                         }
                     }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                color = Color.White,
-                shape = RoundedCornerShape(50)
-            ) {
-                Text(
-                    text = "ZULVAZA Seller Center",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFD9480F),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    maxLines = 1
-                )
-            }
-            Surface(
-                color = Color.White.copy(alpha = 0.20f),
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
-            ) {
-                Text(
-                    text = "${verificationStatus.label} • $productCount items",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }

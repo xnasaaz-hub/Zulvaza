@@ -483,13 +483,27 @@ private fun SettingsMenuNavigationCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (!badgeText.isNullOrBlank()) {
+                        StatusPill(
+                            text = badgeText,
+                            bg = if (badgePositive) SuccessGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
+                            fg = if (badgePositive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
@@ -497,14 +511,6 @@ private fun SettingsMenuNavigationCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (!badgeText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.width(8.dp))
-                StatusPill(
-                    text = badgeText,
-                    bg = if (badgePositive) SuccessGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
-                    fg = if (badgePositive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))

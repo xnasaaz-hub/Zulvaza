@@ -31,6 +31,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,7 +52,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,8 +66,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -80,26 +82,27 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.PasswordStrength
 import com.example.ui.components.OtpCodeBoxes
 import com.example.ui.components.ZulvazaPillFieldShape
 import com.example.ui.components.diagonalOrangeRibbon
-import com.example.ui.components.zulvazaOutlinedFieldColors
 import com.example.ui.state.RecoveryStep
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.ErrorRedSoft
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
-import com.example.ui.theme.ZulvazaOrange
 import com.example.util.Formatters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val RibbonOrangePrimary = Color(0xFFFF5500)
+private val RibbonOrangeFocus = Color(0xFFFF6D1F)
 private val RibbonOrangeLink = Color(0xFFD9480F)
 private val SheetSlateHeading = Color(0xFF374151)
 private val SheetPlaceholderGray = Color(0xFF6B7280)
+private val PillBorderUnfocused = Color(0xFFD1D5DB)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -124,6 +127,7 @@ fun SignUpScreen(
     var acceptedTerms by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     var otpCode by remember { mutableStateOf("") }
     var resendSeconds by remember { mutableIntStateOf(60) }
@@ -145,7 +149,19 @@ fun SignUpScreen(
     val hasLetterAndNumber = password.any { it.isDigit() } && password.any { it.isLetter() }
     val hasSymbol = password.any { !it.isLetterOrDigit() }
     val passwordsMatch = confirmPassword.isNotEmpty() && password == confirmPassword
-    val canSubmit = emailValid && passwordValid && passwordsMatch && acceptedTerms && !isBusy
+
+    fun submitSignUp() {
+        when {
+            !emailValid -> validationError = "Please enter a valid seller email address."
+            !passwordValid -> validationError = "Password must be at least 8 characters."
+            !passwordsMatch -> validationError = "Passwords do not match."
+            !acceptedTerms -> validationError = "Please agree to the ZULVAZA Terms & Conditions."
+            else -> {
+                validationError = null
+                onSignUp(email.trim(), password)
+            }
+        }
+    }
 
     AuthScaffoldShell(
         headerTitle = if (otpPendingEmail == null) "ZULVAZA Seller Center" else "Verify Your Inbox",
@@ -160,41 +176,55 @@ fun SignUpScreen(
 
             Text(
                 text = "Start Selling Today",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = SheetSlateHeading,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            OutlinedTextField(
+            if (validationError != null) {
+                AuthErrorCallout(validationError!!)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            ZulvazaPillTextField(
                 value = email,
-                onValueChange = { email = it },
-                placeholder = { Text("Seller Email", color = SheetPlaceholderGray) },
+                onValueChange = {
+                    email = it
+                    validationError = null
+                },
+                placeholder = "Seller Email",
+                isError = email.isNotBlank() && !emailValid,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next
                 ),
-                singleLine = true,
-                isError = email.isNotBlank() && !emailValid,
-                shape = ZulvazaPillFieldShape,
-                colors = zulvazaOutlinedFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bringIntoViewRequester(emailBringer)
-                    .onFocusEvent { if (it.isFocused) scope.launch { emailBringer.bringIntoView() } }
-                    .semantics { contentDescription = "Seller Email" }
-                    .testTag("signup_email_input")
+                    .bringIntoViewRequester(emailBringer),
+                onFocused = { scope.launch { emailBringer.bringIntoView() } },
+                fieldTestTag = "signup_email_input"
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedTextField(
+            ZulvazaPillTextField(
                 value = password,
-                onValueChange = { password = it },
-                placeholder = { Text("Password", color = SheetPlaceholderGray) },
+                onValueChange = {
+                    password = it
+                    validationError = null
+                },
+                placeholder = "Password",
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Next
+                ),
                 trailingIcon = {
                     IconButton(onClick = { showPassword = !showPassword }) {
                         AnimatedContent(targetState = showPassword, label = "eye1") { visible ->
@@ -206,39 +236,40 @@ fun SignUpScreen(
                         }
                     }
                 },
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Next
-                ),
-                singleLine = true,
-                shape = ZulvazaPillFieldShape,
-                colors = zulvazaOutlinedFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bringIntoViewRequester(passBringer)
-                    .onFocusEvent { if (it.isFocused) scope.launch { passBringer.bringIntoView() } }
-                    .semantics { contentDescription = "Password" }
-                    .testTag("signup_password_input")
+                    .bringIntoViewRequester(passBringer),
+                onFocused = { scope.launch { passBringer.bringIntoView() } },
+                fieldTestTag = "signup_password_input"
             )
 
             if (password.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Column(modifier = Modifier.padding(horizontal = 6.dp)) {
                     PasswordStrengthMeter(strength = strength, lengthOk = passwordValid)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     PasswordChecklistRow(label = "Minimum 8 characters", met = passwordValid)
                     PasswordChecklistRow(label = "Letters & numbers recommended", met = hasLetterAndNumber)
                     PasswordChecklistRow(label = "Special symbol (!@#$%^&*)", met = hasSymbol)
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedTextField(
+            ZulvazaPillTextField(
                 value = confirmPassword,
-                onValueChange = { confirmPassword = it },
-                placeholder = { Text("Confirm Password", color = SheetPlaceholderGray) },
+                onValueChange = {
+                    confirmPassword = it
+                    validationError = null
+                },
+                placeholder = "Confirm Password",
+                isError = confirmPassword.isNotEmpty() && !passwordsMatch,
+                visualTransformation = if (showConfirm) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { submitSignUp() }),
                 trailingIcon = {
                     IconButton(onClick = { showConfirm = !showConfirm }) {
                         AnimatedContent(targetState = showConfirm, label = "eye2") { visible ->
@@ -250,25 +281,15 @@ fun SignUpScreen(
                         }
                     }
                 },
-                visualTransformation = if (showConfirm) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done
-                ),
-                singleLine = true,
-                isError = confirmPassword.isNotEmpty() && !passwordsMatch,
-                shape = ZulvazaPillFieldShape,
-                colors = zulvazaOutlinedFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bringIntoViewRequester(confirmBringer)
-                    .onFocusEvent { if (it.isFocused) scope.launch { confirmBringer.bringIntoView() } }
-                    .semantics { contentDescription = "Confirm Password" }
-                    .testTag("signup_confirm_password_input")
+                    .bringIntoViewRequester(confirmBringer),
+                onFocused = { scope.launch { confirmBringer.bringIntoView() } },
+                fieldTestTag = "signup_confirm_password_input"
             )
 
             if (confirmPassword.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 6.dp)
@@ -288,15 +309,18 @@ fun SignUpScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { acceptedTerms = !acceptedTerms }
-                    .padding(horizontal = 2.dp, vertical = 4.dp)
+                    .clickable {
+                        acceptedTerms = !acceptedTerms
+                        validationError = null
+                    }
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
                     .testTag("signup_terms_checkbox"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -317,42 +341,16 @@ fun SignUpScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Button(
-                onClick = { onSignUp(email.trim(), password) },
-                enabled = canSubmit,
-                shape = ZulvazaPillFieldShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RibbonOrangePrimary,
-                    contentColor = Color.White,
-                    disabledContainerColor = RibbonOrangePrimary.copy(alpha = 0.45f),
-                    disabledContentColor = Color.White.copy(alpha = 0.85f)
-                ),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 54.dp)
-                    .testTag("signup_submit_button")
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.White
-                    )
-                } else {
-                    Text(
-                        text = "Create Account",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            RibbonPrimaryPillButton(
+                text = "Create Account",
+                isBusy = isBusy,
+                onClick = ::submitSignUp,
+                testTag = "signup_submit_button"
+            )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -432,6 +430,7 @@ fun LoginScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    var loginValidationError by remember { mutableStateOf<String?>(null) }
     var totpCode by remember { mutableStateOf("") }
 
     var emailInput by remember(recoveryStep, recoveryEmail) { mutableStateOf(recoveryEmail) }
@@ -454,6 +453,22 @@ fun LoginScreen(
             while (recoveryResendSeconds > 0) {
                 delay(1000)
                 recoveryResendSeconds--
+            }
+        }
+    }
+
+    fun submitLogin() {
+        val trimmedEmail = email.trim()
+        when {
+            trimmedEmail.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches() -> {
+                loginValidationError = "Please enter a valid seller email address."
+            }
+            password.isBlank() -> {
+                loginValidationError = "Please enter your password."
+            }
+            else -> {
+                loginValidationError = null
+                onLogin(trimmedEmail, password)
             }
         }
     }
@@ -515,35 +530,13 @@ fun LoginScreen(
                         enabled = !isBusy
                     )
                     Spacer(modifier = Modifier.height(22.dp))
-                    Button(
-                        onClick = { onVerifyMfa(totpCode) },
+                    RibbonPrimaryPillButton(
+                        text = "Verify Authenticator",
+                        isBusy = isBusy,
                         enabled = totpCode.length == 6 && !isBusy,
-                        shape = ZulvazaPillFieldShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = RibbonOrangePrimary,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 54.dp)
-                            .testTag("mfa_verify_button")
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.White
-                            )
-                        } else {
-                            Text(
-                                text = "Verify Authenticator",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                        onClick = { onVerifyMfa(totpCode) },
+                        testTag = "mfa_verify_button"
+                    )
                 }
             }
 
@@ -557,53 +550,29 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                 }
 
-                OutlinedTextField(
+                ZulvazaPillTextField(
                     value = emailInput,
                     onValueChange = { emailInput = it },
-                    placeholder = { Text("Seller Email", color = SheetPlaceholderGray) },
+                    placeholder = "Seller Email",
+                    isError = emailInput.isNotBlank() && !emailValid,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Email,
                         imeAction = ImeAction.Done
                     ),
-                    singleLine = true,
-                    isError = emailInput.isNotBlank() && !emailValid,
-                    shape = ZulvazaPillFieldShape,
-                    colors = zulvazaOutlinedFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = "Seller Email" }
-                        .testTag("recovery_email_input")
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (emailValid && !isBusy) onSendPasswordReset(emailInput.trim()) }
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    fieldTestTag = "recovery_email_input"
                 )
                 Spacer(modifier = Modifier.height(18.dp))
-                Button(
-                    onClick = { onSendPasswordReset(emailInput.trim()) },
+                RibbonPrimaryPillButton(
+                    text = "Send Reset Code",
+                    isBusy = isBusy,
                     enabled = emailValid && !isBusy,
-                    shape = ZulvazaPillFieldShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RibbonOrangePrimary,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 54.dp)
-                        .testTag("recovery_send_code_button")
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White
-                        )
-                    } else {
-                        Text(
-                            text = "Send Reset Code",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                    onClick = { onSendPasswordReset(emailInput.trim()) },
+                    testTag = "recovery_send_code_button"
+                )
                 Spacer(modifier = Modifier.height(10.dp))
                 TextButton(
                     onClick = onCancelRecovery,
@@ -701,10 +670,15 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                 }
 
-                OutlinedTextField(
+                ZulvazaPillTextField(
                     value = newPassword,
                     onValueChange = { newPassword = it },
-                    placeholder = { Text("New Password", color = SheetPlaceholderGray) },
+                    placeholder = "New Password",
+                    visualTransformation = if (showNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next
+                    ),
                     trailingIcon = {
                         IconButton(onClick = { showNewPassword = !showNewPassword }) {
                             Icon(
@@ -714,14 +688,8 @@ fun LoginScreen(
                             )
                         }
                     },
-                    visualTransformation = if (showNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = ZulvazaPillFieldShape,
-                    colors = zulvazaOutlinedFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = "New Password" }
-                        .testTag("recovery_new_password_input")
+                    modifier = Modifier.fillMaxWidth(),
+                    fieldTestTag = "recovery_new_password_input"
                 )
                 if (newPassword.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -740,10 +708,16 @@ fun LoginScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                OutlinedTextField(
+                ZulvazaPillTextField(
                     value = confirmNewPassword,
                     onValueChange = { confirmNewPassword = it },
-                    placeholder = { Text("Confirm New Password", color = SheetPlaceholderGray) },
+                    placeholder = "Confirm New Password",
+                    isError = confirmNewPassword.isNotEmpty() && !matchOk,
+                    visualTransformation = if (showConfirmNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
                     trailingIcon = {
                         IconButton(onClick = { showConfirmNewPassword = !showConfirmNewPassword }) {
                             Icon(
@@ -753,15 +727,8 @@ fun LoginScreen(
                             )
                         }
                     },
-                    visualTransformation = if (showConfirmNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    isError = confirmNewPassword.isNotEmpty() && !matchOk,
-                    singleLine = true,
-                    shape = ZulvazaPillFieldShape,
-                    colors = zulvazaOutlinedFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = "Confirm New Password" }
-                        .testTag("recovery_confirm_password_input")
+                    modifier = Modifier.fillMaxWidth(),
+                    fieldTestTag = "recovery_confirm_password_input"
                 )
                 if (confirmNewPassword.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -784,35 +751,13 @@ fun LoginScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
-                Button(
-                    onClick = { onSaveRecoveredPassword(newPassword) },
+                RibbonPrimaryPillButton(
+                    text = "Save New Password",
+                    isBusy = isBusy,
                     enabled = lengthOk && matchOk && !isBusy,
-                    shape = ZulvazaPillFieldShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RibbonOrangePrimary,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 54.dp)
-                        .testTag("recovery_save_password_button")
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White
-                        )
-                    } else {
-                        Text(
-                            text = "Save New Password",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                    onClick = { onSaveRecoveredPassword(newPassword) },
+                    testTag = "recovery_save_password_button"
+                )
             }
 
             recoveryStep == RecoveryStep.SUCCESS -> {
@@ -850,24 +795,12 @@ fun LoginScreen(
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(22.dp))
-                    Button(
+                    RibbonPrimaryPillButton(
+                        text = "Sign In",
+                        isBusy = false,
                         onClick = onCancelRecovery,
-                        shape = ZulvazaPillFieldShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = RibbonOrangePrimary,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 54.dp)
-                            .testTag("recovery_login_button")
-                    ) {
-                        Text(
-                            text = "Sign In",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                        testTag = "recovery_login_button"
+                    )
                 }
             }
 
@@ -875,31 +808,46 @@ fun LoginScreen(
                 val emailBringer = remember { BringIntoViewRequester() }
                 val passBringer = remember { BringIntoViewRequester() }
 
-                OutlinedTextField(
+                if (loginValidationError != null) {
+                    AuthErrorCallout(loginValidationError!!)
+                    Spacer(modifier = Modifier.height(12.dp))
+                } else {
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
+                ZulvazaPillTextField(
                     value = email,
-                    onValueChange = { email = it },
-                    placeholder = { Text("Seller Email", color = SheetPlaceholderGray) },
+                    onValueChange = {
+                        email = it
+                        loginValidationError = null
+                    },
+                    placeholder = "Seller Email",
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Email,
                         imeAction = ImeAction.Next
                     ),
-                    singleLine = true,
-                    shape = ZulvazaPillFieldShape,
-                    colors = zulvazaOutlinedFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .bringIntoViewRequester(emailBringer)
-                        .onFocusEvent { if (it.isFocused) scope.launch { emailBringer.bringIntoView() } }
-                        .semantics { contentDescription = "Seller Email" }
-                        .testTag("login_email_input")
+                        .bringIntoViewRequester(emailBringer),
+                    onFocused = { scope.launch { emailBringer.bringIntoView() } },
+                    fieldTestTag = "login_email_input"
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                OutlinedTextField(
+                ZulvazaPillTextField(
                     value = password,
-                    onValueChange = { password = it },
-                    placeholder = { Text("Password", color = SheetPlaceholderGray) },
+                    onValueChange = {
+                        password = it
+                        loginValidationError = null
+                    },
+                    placeholder = "Password",
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitLogin() }),
                     trailingIcon = {
                         IconButton(onClick = { showPassword = !showPassword }) {
                             AnimatedContent(targetState = showPassword, label = "loginEye") { visible ->
@@ -911,20 +859,11 @@ fun LoginScreen(
                             }
                         }
                     },
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done
-                    ),
-                    singleLine = true,
-                    shape = ZulvazaPillFieldShape,
-                    colors = zulvazaOutlinedFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .bringIntoViewRequester(passBringer)
-                        .onFocusEvent { if (it.isFocused) scope.launch { passBringer.bringIntoView() } }
-                        .semantics { contentDescription = "Password" }
-                        .testTag("login_password_input")
+                        .bringIntoViewRequester(passBringer),
+                    onFocused = { scope.launch { passBringer.bringIntoView() } },
+                    fieldTestTag = "login_password_input"
                 )
 
                 Row(
@@ -946,42 +885,16 @@ fun LoginScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                Button(
-                    onClick = { onLogin(email.trim(), password) },
-                    enabled = email.isNotBlank() && password.isNotBlank() && !isBusy,
-                    shape = ZulvazaPillFieldShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RibbonOrangePrimary,
-                        contentColor = Color.White,
-                        disabledContainerColor = RibbonOrangePrimary.copy(alpha = 0.45f),
-                        disabledContentColor = Color.White.copy(alpha = 0.85f)
-                    ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 54.dp)
-                        .testTag("login_submit_button")
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White
-                        )
-                    } else {
-                        Text(
-                            text = "Sign In",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                RibbonPrimaryPillButton(
+                    text = "Sign In",
+                    isBusy = isBusy,
+                    onClick = ::submitLogin,
+                    testTag = "login_submit_button"
+                )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1014,6 +927,135 @@ fun LoginScreen(
 }
 
 @Composable
+private fun ZulvazaPillTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    onFocused: (() -> Unit)? = null,
+    fieldTestTag: String
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val borderColor = when {
+        isError -> ErrorRed
+        isFocused -> RibbonOrangeFocus
+        else -> PillBorderUnfocused
+    }
+    val borderWidth = if (isFocused || isError) 1.6.dp else 1.1.dp
+
+    Surface(
+        shape = ZulvazaPillFieldShape,
+        color = Color.White,
+        border = BorderStroke(borderWidth, borderColor),
+        shadowElevation = if (isFocused) 4.dp else 0.dp,
+        modifier = modifier.height(52.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 20.dp, end = if (trailingIcon != null) 6.dp else 20.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                        color = SheetPlaceholderGray,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 15.sp,
+                        color = Color(0xFF1F2937)
+                    ),
+                    cursorBrush = SolidColor(RibbonOrangePrimary),
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { state ->
+                            isFocused = state.isFocused
+                            if (state.isFocused) {
+                                onFocused?.invoke()
+                            }
+                        }
+                        .semantics { contentDescription = placeholder }
+                        .testTag(fieldTestTag)
+                )
+            }
+            if (trailingIcon != null) {
+                trailingIcon()
+            }
+        }
+    }
+}
+
+@Composable
+private fun RibbonPrimaryPillButton(
+    text: String,
+    isBusy: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    enabled: Boolean = !isBusy
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = ZulvazaPillFieldShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = RibbonOrangePrimary,
+            contentColor = Color.White,
+            disabledContainerColor = RibbonOrangePrimary.copy(alpha = 0.55f),
+            disabledContentColor = Color.White
+        ),
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 3.dp,
+            pressedElevation = 1.dp,
+            disabledElevation = 0.dp
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .testTag(testTag)
+    ) {
+        if (isBusy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = Color.White
+            )
+        } else {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun AuthScaffoldShell(
     headerTitle: String,
     subtitle: String?,
@@ -1027,12 +1069,14 @@ private fun AuthScaffoldShell(
             .diagonalOrangeRibbon()
     ) {
         val isCompactHeight = maxHeight < 680.dp
-        val badgeSize = if (isCompactHeight) 68.dp else 82.dp
+        val badgeSize = if (isCompactHeight) 68.dp else 86.dp
+        val headerHeight = if (isCompactHeight) 168.dp else (maxHeight * 0.30f).coerceIn(196.dp, 250.dp)
 
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .defaultMinSize(minHeight = headerHeight)
                     .statusBarsPadding()
             ) {
                 if (showBack) {
@@ -1053,18 +1097,15 @@ private fun AuthScaffoldShell(
 
                 Column(
                     modifier = Modifier
+                        .align(Alignment.Center)
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                        .padding(
-                            top = if (isCompactHeight) 16.dp else 28.dp,
-                            bottom = if (isCompactHeight) 18.dp else 26.dp
-                        ),
+                        .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 12.dp else 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(22.dp),
                         color = Color.White,
-                        shadowElevation = 4.dp,
+                        shadowElevation = 6.dp,
                         modifier = Modifier.size(badgeSize)
                     ) {
                         Image(
@@ -1073,7 +1114,7 @@ private fun AuthScaffoldShell(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(6.dp)
+                                .padding(7.dp)
                         )
                     }
 
@@ -1081,8 +1122,10 @@ private fun AuthScaffoldShell(
 
                     Text(
                         text = headerTitle,
-                        style = if (isCompactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = if (isCompactHeight) 19.sp else 22.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = Color.White,
                         textAlign = TextAlign.Center
                     )
@@ -1107,25 +1150,29 @@ private fun AuthScaffoldShell(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .navigationBarsPadding()
                         .imePadding()
-                        .verticalScroll(rememberScrollState()),
-                    contentAlignment = Alignment.TopCenter
                 ) {
+                    val sheetMinHeight = maxHeight
                     Column(
                         modifier = Modifier
-                            .widthIn(max = 460.dp)
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp)
-                            .padding(
-                                top = if (isCompactHeight) 22.dp else 30.dp,
-                                bottom = 24.dp
-                            ),
-                        content = content
-                    )
+                            .verticalScroll(rememberScrollState())
+                            .defaultMinSize(minHeight = sheetMinHeight),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 440.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 16.dp else 22.dp),
+                            content = content
+                        )
+                    }
                 }
             }
         }
@@ -1240,27 +1287,13 @@ private fun OtpVerifySection(
                 Text("Verifying code...", style = MaterialTheme.typography.bodyMedium)
             }
         } else {
-            Button(
-                onClick = { onVerify(code) },
+            RibbonPrimaryPillButton(
+                text = "Verify & Continue",
+                isBusy = false,
                 enabled = code.length == 6,
-                shape = ZulvazaPillFieldShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RibbonOrangePrimary,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 54.dp)
-                    .testTag(verifyButtonTag)
-            ) {
-                Text(
-                    text = "Verify & Continue",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                onClick = { onVerify(code) },
+                testTag = verifyButtonTag
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
