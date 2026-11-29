@@ -68,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +85,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -98,6 +100,7 @@ import com.example.ui.components.ShareProductBottomSheet
 import com.example.ui.components.ShareStoreBottomSheet
 import com.example.ui.components.SignedRemoteImage
 import com.example.ui.components.copyToClipboard
+import com.example.ui.components.diagonalOrangeRibbon
 import com.example.ui.screens.AccountScreen
 import com.example.ui.screens.AccountSubScreen
 import com.example.ui.screens.AddEditProductScreen
@@ -178,14 +181,33 @@ class MainActivity : ComponentActivity() {
                 viewModel.onAppBackgrounded()
             }
 
-            ZulvazaSellerTheme(themeMode = state.themeMode) {
+            var homeLightOverlayOpen by remember { mutableStateOf(false) }
+            val darkStatusBarIcons = when {
+                state.rootDestination in listOf(
+                    RootDestination.WELCOME,
+                    RootDestination.LOGIN,
+                    RootDestination.SIGNUP
+                ) -> false
+                state.rootDestination == RootDestination.MAIN &&
+                    state.activeTab == MainTab.HOME &&
+                    !state.isAppLocked &&
+                    !state.showPinSetupPrompt &&
+                    !homeLightOverlayOpen -> false
+                else -> true
+            }
+
+            ZulvazaSellerTheme(
+                themeMode = state.themeMode,
+                darkStatusBarIcons = darkStatusBarIcons
+            ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         OfflineBanner(isOnline = state.isOnline)
                         Box(modifier = Modifier.weight(1f)) {
                             ZulvazaRootContent(
                                 state = state,
-                                viewModel = viewModel
+                                viewModel = viewModel,
+                                onOverlayOpenChange = { homeLightOverlayOpen = it }
                             )
                         }
                     }
@@ -242,7 +264,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ZulvazaRootContent(
     state: SellerUiState,
-    viewModel: SellerViewModel
+    viewModel: SellerViewModel,
+    onOverlayOpenChange: (Boolean) -> Unit
 ) {
     when (state.rootDestination) {
         RootDestination.SPLASH -> {
@@ -309,7 +332,11 @@ private fun ZulvazaRootContent(
             )
         }
         RootDestination.MAIN -> {
-            MainSellerShell(state = state, viewModel = viewModel)
+            MainSellerShell(
+                state = state,
+                viewModel = viewModel,
+                onOverlayOpenChange = onOverlayOpenChange
+            )
         }
     }
 }
@@ -318,7 +345,8 @@ private fun ZulvazaRootContent(
 @Composable
 private fun MainSellerShell(
     state: SellerUiState,
-    viewModel: SellerViewModel
+    viewModel: SellerViewModel,
+    onOverlayOpenChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -332,6 +360,20 @@ private fun MainSellerShell(
     var showSettings by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
     var settingsInitialSubScreen by remember { mutableStateOf(AccountSubScreen.MENU) }
+
+    val hasWhiteOverlay = showNotifications ||
+        showSettings ||
+        editingProduct != null ||
+        resumingDraft != null ||
+        dashboardDetailProduct != null
+
+    LaunchedEffect(hasWhiteOverlay) {
+        onOverlayOpenChange(hasWhiteOverlay)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onOverlayOpenChange(false) }
+    }
 
     LaunchedEffect(state.openStoreProfileRequest) {
         if (state.openStoreProfileRequest) {
@@ -578,20 +620,29 @@ private fun MainSellerShell(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .then(
+                if (state.activeTab == MainTab.HOME) {
+                    Modifier.diagonalOrangeRibbon()
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.background)
+                }
+            )
     ) {
         val useRail = maxWidth >= 720.dp
+        val isHome = state.activeTab == MainTab.HOME
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .then(if (isHome) Modifier else Modifier.statusBarsPadding())
         ) {
-            // Show Top App Bar ONLY on Home tab (hidden on All Products, Add Product, My Store)
-            if (state.activeTab == MainTab.HOME) {
+            // Show Top App Bar ONLY on Home tab (Design 4 Orange Diagonal Ribbon header)
+            if (isHome) {
                 SellerTopAppBar(
                     storeName = storeDisplayName,
                     storeLogoUrl = storeLogoUrl,
+                    verificationStatus = state.verification.status,
+                    productCount = state.products.size,
                     unreadNotificationCount = state.unreadNotificationCount,
                     onMyStoreClick = { viewModel.selectTab(MainTab.MY_STORE) },
                     onNotificationsClick = { showNotifications = true },
@@ -602,11 +653,19 @@ private fun MainSellerShell(
                 )
             }
 
-            Row(
+            Surface(
+                shape = if (isHome) {
+                    RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                } else {
+                    RoundedCornerShape(0.dp)
+                },
+                color = if (isHome) Color(0xFFF9FAFB) else MaterialTheme.colorScheme.background,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
+                Row(modifier = Modifier.fillMaxSize()) {
                 if (useRail) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
@@ -718,6 +777,7 @@ private fun MainSellerShell(
                     }
                 }
             }
+            }
 
             // Clean 3-Tab Bottom Navigation Bar (Home, All Products, Add Product)
             if (!useRail) {
@@ -734,138 +794,190 @@ private fun MainSellerShell(
 private fun SellerTopAppBar(
     storeName: String,
     storeLogoUrl: String?,
+    verificationStatus: VerificationStatus,
+    productCount: Int,
     unreadNotificationCount: Int,
     onMyStoreClick: () -> Unit,
     onNotificationsClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
-    Surface(
-        color = Color.White,
-        shadowElevation = 0.dp,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(top = 12.dp, bottom = 18.dp)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onMyStoreClick)
+                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                    .testTag("topbar_logo")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    if (!storeLogoUrl.isNullOrBlank()) {
+                        SignedRemoteImage(
+                            url = storeLogoUrl,
+                            contentDescription = "My Store",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Storefront,
+                                contentDescription = "My Store",
+                                tint = Color(0xFFFF5500),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "MY STORE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = storeName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("topbar_title")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconButton(
+                    onClick = onNotificationsClick,
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onMyStoreClick)
-                        .padding(vertical = 6.dp, horizontal = 4.dp)
-                        .testTag("topbar_logo")
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("topbar_notifications_button")
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = ZulvazaOrange.copy(alpha = 0.10f),
-                        border = BorderStroke(1.5.dp, ZulvazaOrange.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
+                        color = Color.White.copy(alpha = 0.20f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        if (!storeLogoUrl.isNullOrBlank()) {
-                            SignedRemoteImage(
-                                url = storeLogoUrl,
-                                contentDescription = "My Store",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(contentAlignment = Alignment.Center) {
+                        Box(contentAlignment = Alignment.Center) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadNotificationCount > 0) {
+                                        Badge(
+                                            containerColor = Color.White,
+                                            contentColor = Color(0xFFD9480F)
+                                        ) {
+                                            Text(
+                                                text = if (unreadNotificationCount > 99) "99+" else unreadNotificationCount.toString(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Default.Storefront,
-                                    contentDescription = "My Store",
-                                    tint = ZulvazaOrange,
+                                    imageVector = Icons.Outlined.Notifications,
+                                    contentDescription = "Notifications",
+                                    tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "MY STORE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ZulvazaOrange,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = storeName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("topbar_title")
-                        )
-                    }
                 }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                IconButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("topbar_settings_button")
                 ) {
-                    IconButton(
-                        onClick = onNotificationsClick,
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("topbar_notifications_button")
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.20f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        BadgedBox(
-                            badge = {
-                                if (unreadNotificationCount > 0) {
-                                    Badge(
-                                        containerColor = ZulvazaOrange,
-                                        contentColor = Color.White
-                                    ) {
-                                        Text(
-                                            text = if (unreadNotificationCount > 99) "99+" else unreadNotificationCount.toString(),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                }
-                            }
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Notifications",
-                                tint = MaterialTheme.colorScheme.onBackground
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Settings",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                    IconButton(
-                        onClick = onSettingsClick,
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("topbar_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Settings",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
                 }
             }
+        }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f),
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(50)
+            ) {
+                Text(
+                    text = "ZULVAZA Seller Center",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFD9480F),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    maxLines = 1
+                )
+            }
+            Surface(
+                color = Color.White.copy(alpha = 0.20f),
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+            ) {
+                Text(
+                    text = "${verificationStatus.label} • $productCount items",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

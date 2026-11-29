@@ -83,6 +83,7 @@ enum class ThemeMode {
 @Composable
 fun ZulvazaSellerTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
+    darkStatusBarIcons: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colorScheme = ZulvazaLightColorScheme
@@ -92,7 +93,7 @@ fun ZulvazaSellerTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = true
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = darkStatusBarIcons
             }
         }
     }

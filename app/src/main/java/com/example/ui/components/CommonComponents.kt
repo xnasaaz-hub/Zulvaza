@@ -83,7 +83,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -193,6 +196,7 @@ fun OfflineBanner(isOnline: Boolean) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
@@ -360,6 +364,50 @@ fun EmptyStateCard(
 }
 
 val ZulvazaFieldShape = RoundedCornerShape(14.dp)
+val ZulvazaPillFieldShape = RoundedCornerShape(28.dp)
+
+fun Modifier.diagonalOrangeRibbon(): Modifier = this.drawBehind {
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFFF7A1A),
+                Color(0xFFFF5500),
+                Color(0xFFFF4500)
+            )
+        )
+    )
+    val w = size.width
+    val h = size.height
+    if (w > 0f && h > 0f) {
+        val band1 = Path().apply {
+            moveTo(w * 0.12f, 0f)
+            lineTo(w * 0.44f, 0f)
+            lineTo(w * 0.08f, h)
+            lineTo(0f, h)
+            lineTo(0f, h * 0.36f)
+            close()
+        }
+        drawPath(band1, color = Color.White.copy(alpha = 0.07f))
+
+        val band2 = Path().apply {
+            moveTo(w * 0.58f, 0f)
+            lineTo(w * 0.88f, 0f)
+            lineTo(w * 0.42f, h)
+            lineTo(w * 0.16f, h)
+            close()
+        }
+        drawPath(band2, color = Color.White.copy(alpha = 0.055f))
+
+        val band3 = Path().apply {
+            moveTo(w * 0.78f, h * 0.15f)
+            lineTo(w, 0f)
+            lineTo(w, h)
+            lineTo(w * 0.52f, h)
+            close()
+        }
+        drawPath(band3, color = Color(0xFFD93600).copy(alpha = 0.20f))
+    }
+}
 
 @Composable
 fun zulvazaOutlinedFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(

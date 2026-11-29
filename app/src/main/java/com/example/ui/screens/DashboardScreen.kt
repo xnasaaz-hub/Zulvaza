@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,11 +17,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.HourglassTop
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -48,17 +50,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.ProductItem
 import com.example.data.model.ProductStatus
-import com.example.data.model.SellerStore
 import com.example.data.model.SellerVerification
 import com.example.data.model.VerificationStatus
 import com.example.ui.components.ProductStatusBadge
 import com.example.ui.components.ShimmerBox
 import com.example.ui.components.SignedRemoteImage
+import com.example.ui.components.ZulvazaPillFieldShape
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.ErrorRedSoft
@@ -69,6 +72,12 @@ import com.example.ui.theme.WarningAmberSoft
 import com.example.ui.theme.ZulvazaNavy
 import com.example.ui.theme.ZulvazaOrange
 import com.example.util.Formatters
+
+private val DashboardHairlineBorder = Color(0xFFE5E7EB)
+private val DashboardOrangePrimary = Color(0xFFFF5500)
+private val DashboardOrangeLink = Color(0xFFD9480F)
+private val DashboardHeadingDark = Color(0xFF1F2937)
+private val DashboardMutedText = Color(0xFF6B7280)
 
 @Composable
 fun DashboardScreen(
@@ -87,204 +96,294 @@ fun DashboardScreen(
     val pendingCount = products.count { it.status == ProductStatus.PENDING }
     val lowStockProducts = products.filter { it.stock <= 5 }
 
-    LazyColumn(
+    Box(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentAlignment = Alignment.TopCenter
     ) {
-
-        // Verification Alerts (only actionable pending/rejected states)
-        if (verification.status == VerificationStatus.PENDING) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Pill Quick Actions Bar matching Design 4
             item {
-                Surface(
-                    color = WarningAmberSoft,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("verification_pending_banner")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Button(
+                        onClick = onAddProduct,
+                        shape = ZulvazaPillFieldShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DashboardOrangePrimary,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Icon(Icons.Default.HourglassTop, contentDescription = null, tint = WarningAmber)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Verification under review",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color(0xFF78350F),
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "Our KYC team is reviewing your CNIC & address. You can still draft and prepare listings.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF92400E)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Add Product",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenProducts,
+                        shape = ZulvazaPillFieldShape,
+                        border = BorderStroke(1.dp, DashboardHairlineBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = ZulvazaNavy
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ShoppingBag,
+                            contentDescription = null,
+                            tint = DashboardOrangePrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "All Products",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
-        } else if (verification.status == VerificationStatus.REJECTED || verification.status == VerificationStatus.SUSPENDED) {
-            item {
-                Surface(
-                    color = ErrorRedSoft,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Error, contentDescription = null, tint = ErrorRed)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = if (verification.status == VerificationStatus.REJECTED) "Verification Rejected" else "Verification Suspended",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = ErrorRed,
-                                fontWeight = FontWeight.Bold
-                            )
+
+            // Verification Alerts (only actionable pending/rejected states)
+            if (verification.status == VerificationStatus.PENDING) {
+                item {
+                    Surface(
+                        color = WarningAmberSoft,
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("verification_pending_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.HourglassTop, contentDescription = null, tint = WarningAmber)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Verification under review",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color(0xFF78350F),
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "Our KYC team is reviewing your CNIC & address. You can still draft and prepare listings.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF92400E)
+                                )
+                            }
                         }
-                        if (!verification.reason.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(verification.reason, style = MaterialTheme.typography.bodySmall, color = ErrorRed)
-                        }
-                        if (verification.status == VerificationStatus.REJECTED) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Button(
-                                onClick = onFixVerification,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("Update & Resubmit KYC", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else if (verification.status == VerificationStatus.REJECTED || verification.status == VerificationStatus.SUSPENDED) {
+                item {
+                    Surface(
+                        color = ErrorRedSoft,
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Error, contentDescription = null, tint = ErrorRed)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = if (verification.status == VerificationStatus.REJECTED) "Verification Rejected" else "Verification Suspended",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ErrorRed,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (!verification.reason.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(verification.reason, style = MaterialTheme.typography.bodySmall, color = ErrorRed)
+                            }
+                            if (verification.status == VerificationStatus.REJECTED) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(
+                                    onClick = onFixVerification,
+                                    shape = ZulvazaPillFieldShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = DashboardOrangePrimary),
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("Update & Resubmit KYC", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // 2x2 Bento KPI Grid
-        if (isDataLoading && products.isEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ShimmerBox(modifier = Modifier.weight(1f).height(94.dp))
-                        ShimmerBox(modifier = Modifier.weight(1f).height(94.dp))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ShimmerBox(modifier = Modifier.weight(1f).height(94.dp))
-                        ShimmerBox(modifier = Modifier.weight(1f).height(94.dp))
-                    }
-                }
-            }
-        } else {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatKpiCard(
-                            label = "All Products",
-                            value = totalProducts.toString(),
-                            icon = Icons.Default.ShoppingBag,
-                            accent = ZulvazaNavy,
-                            onClick = onOpenProducts,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatKpiCard(
-                            label = "Live Listings",
-                            value = approvedCount.toString(),
-                            icon = Icons.Default.CheckCircle,
-                            accent = SuccessGreen,
-                            onClick = onOpenProducts,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatKpiCard(
-                            label = "Pending Review",
-                            value = pendingCount.toString(),
-                            icon = Icons.Default.HourglassTop,
-                            accent = WarningAmber,
-                            onClick = onOpenProducts,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatKpiCard(
-                            label = "Low Stock (≤5)",
-                            value = lowStockProducts.size.toString(),
-                            icon = Icons.Default.Inventory2,
-                            accent = if (lowStockProducts.isNotEmpty()) ErrorRed else AccentTeal,
-                            onClick = onOpenProducts,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Low-Stock Quick Restock Strip
-        if (lowStockProducts.isNotEmpty()) {
-            item {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Low Stock Alerts", style = MaterialTheme.typography.titleMedium)
+            // 2x2 Bento KPI Grid
+            if (isDataLoading && products.isEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ShimmerBox(modifier = Modifier.weight(1f).height(94.dp), shape = RoundedCornerShape(22.dp))
+                            ShimmerBox(modifier = Modifier.weight(1f).height(94.dp), shape = RoundedCornerShape(22.dp))
                         }
-                        TextButton(onClick = onOpenProducts) { Text("Manage") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ShimmerBox(modifier = Modifier.weight(1f).height(94.dp), shape = RoundedCornerShape(22.dp))
+                            ShimmerBox(modifier = Modifier.weight(1f).height(94.dp), shape = RoundedCornerShape(22.dp))
+                        }
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        lowStockProducts.take(6).forEach { item ->
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .width(220.dp)
-                                    .clickable { onOpenProductDetail(item) }
+                }
+            } else {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatKpiCard(
+                                label = "All Products",
+                                value = totalProducts.toString(),
+                                icon = Icons.Default.ShoppingBag,
+                                accent = ZulvazaNavy,
+                                onClick = onOpenProducts,
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatKpiCard(
+                                label = "Live Listings",
+                                value = approvedCount.toString(),
+                                icon = Icons.Default.CheckCircle,
+                                accent = SuccessGreen,
+                                onClick = onOpenProducts,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatKpiCard(
+                                label = "Pending Review",
+                                value = pendingCount.toString(),
+                                icon = Icons.Default.HourglassTop,
+                                accent = WarningAmber,
+                                onClick = onOpenProducts,
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatKpiCard(
+                                label = "Low Stock (≤5)",
+                                value = lowStockProducts.size.toString(),
+                                icon = Icons.Default.Inventory2,
+                                accent = if (lowStockProducts.isNotEmpty()) ErrorRed else AccentTeal,
+                                onClick = onOpenProducts,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Low-Stock Quick Restock Strip
+            if (lowStockProducts.isNotEmpty()) {
+                item {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = WarningAmber,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Low Stock Alerts",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DashboardHeadingDark
+                                )
+                            }
+                            TextButton(
+                                onClick = onOpenProducts,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Text("Manage", color = DashboardOrangeLink, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            lowStockProducts.take(6).forEach { item ->
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .width(226.dp)
+                                        .clickable { onOpenProductDetail(item) }
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.name,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${item.stock} left in stock",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ErrorRed,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        color = ZulvazaOrange.copy(alpha = 0.14f),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { onQuickRestock(item, 5) }
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "+5",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = ZulvazaOrange,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = DashboardHeadingDark,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${item.stock} left in stock",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = ErrorRed,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            color = DashboardOrangePrimary.copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { onQuickRestock(item, 5) }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "+5",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = DashboardOrangeLink,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -292,103 +391,134 @@ fun DashboardScreen(
                     }
                 }
             }
-        }
 
-        // Recent Listings
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Recent Listings", style = MaterialTheme.typography.titleLarge)
-                if (products.isNotEmpty()) {
-                    TextButton(onClick = onOpenProducts) {
-                        Text("All Products")
-                    }
-                }
-            }
-        }
-
-        if (products.isEmpty()) {
+            // Recent Listings Header
             item {
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_empty_catalog_1795381797836),
-                            contentDescription = "Empty product studio",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(150.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text("Ready to launch your first listing?", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "Upload 2+ crisp photos, a showcase video, and set your PKR price.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = onAddProduct,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
+                    Text(
+                        text = "Recent Listings",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = DashboardHeadingDark
+                    )
+                    if (products.isNotEmpty()) {
+                        TextButton(
+                            onClick = onOpenProducts,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text("Create First Product", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("See All", color = DashboardOrangeLink, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-        } else {
-            items(products.take(4), key = { it.id }) { product ->
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenProductDetail(product) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+
+            if (products.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, DashboardHairlineBorder),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        SignedRemoteImage(
-                            url = product.imagePaths.firstOrNull()?.let(resolveProductImage),
-                            contentDescription = product.name,
-                            modifier = Modifier
-                                .size(60.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = product.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_empty_catalog_1795381797836),
+                                contentDescription = "Empty product studio",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(152.dp)
+                                    .clip(RoundedCornerShape(18.dp))
                             )
+                            Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "${Formatters.formatPkr(product.price)} • Stock ${product.stock}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Ready to launch your first listing?",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = DashboardHeadingDark,
+                                textAlign = TextAlign.Center
                             )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Upload 2+ crisp photos, a showcase video, and set your PKR price.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = DashboardMutedText,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(
+                                onClick = onAddProduct,
+                                shape = ZulvazaPillFieldShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = DashboardOrangePrimary,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 52.dp)
+                            ) {
+                                Text(
+                                    text = "Create First Product",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                        ProductStatusBadge(status = product.status)
+                    }
+                }
+            } else {
+                items(products.take(4), key = { it.id }) { product ->
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, DashboardHairlineBorder),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenProductDetail(product) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SignedRemoteImage(
+                                url = product.imagePaths.firstOrNull()?.let(resolveProductImage),
+                                contentDescription = product.name,
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = product.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DashboardHeadingDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${Formatters.formatPkr(product.price)} • Stock ${product.stock}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = DashboardMutedText
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ProductStatusBadge(status = product.status)
+                        }
                     }
                 }
             }
@@ -406,10 +536,10 @@ private fun StatKpiCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, DashboardHairlineBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Row(
@@ -436,12 +566,15 @@ private fun StatKpiCard(
                     text = value,
                     fontFamily = JetBrainsMonoFontFamily,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = DashboardHeadingDark
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = DashboardMutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
