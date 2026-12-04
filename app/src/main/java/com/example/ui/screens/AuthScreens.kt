@@ -57,6 +57,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -109,7 +110,6 @@ private val SellerCanvasBg = Color(0xFFF5F6FA)
 private val SellerHeadingInk = Color(0xFF111827)
 private val SellerMutedInk = Color(0xFF6B7280)
 private val SellerCardBorder = Color(0xFFE5E7EB)
-private val SellerTabTrack = Color(0xFFF1F5F9)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -176,17 +176,26 @@ fun SignUpScreen(
     val displayError = validationError ?: authErrorMessage
 
     SellerAuthWorkspaceShell(
-        showModeTabs = otpPendingEmail == null,
-        isRegisterTab = true,
-        onSelectSignIn = onGoToLogin,
-        onSelectRegister = {},
-        showBack = otpPendingEmail != null,
+        showBack = true,
         onBackClick = { if (otpPendingEmail != null) onCancelOtp() else onGoToLogin() },
         headerSubtitle = if (otpPendingEmail == null) {
-            "Manage products, orders & store growth"
+            "Open your ZULVAZA Seller Store"
         } else {
             "Enter the 6-digit code sent to $otpPendingEmail"
-        }
+        },
+        bottomSwitchContent = if (otpPendingEmail == null) {
+            {
+                AuthPageSwitchFooter(
+                    prompt = "Already have a seller account?",
+                    buttonText = "Sign In",
+                    onClick = {
+                        validationError = null
+                        onClearAuthError()
+                        onGoToLogin()
+                    }
+                )
+            }
+        } else null
     ) {
         if (otpPendingEmail == null) {
             val emailBringer = remember { BringIntoViewRequester() }
@@ -409,32 +418,6 @@ fun SignUpScreen(
                 onClick = ::submitSignUp,
                 testTag = "signup_submit_button"
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Already registered?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SellerMutedInk
-                )
-                TextButton(
-                    onClick = onGoToLogin,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(
-                        text = "Sign In",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ZulvazaOrangeDark
-                    )
-                }
-            }
         } else {
             if (!authErrorMessage.isNullOrBlank()) {
                 AuthErrorCallout(authErrorMessage)
@@ -556,14 +539,6 @@ fun LoginScreen(
     val displayLoginError = loginValidationError ?: authErrorMessage
 
     SellerAuthWorkspaceShell(
-        showModeTabs = !inSubFlow,
-        isRegisterTab = false,
-        onSelectSignIn = {},
-        onSelectRegister = {
-            loginValidationError = null
-            onClearAuthError()
-            onGoToSignUp()
-        },
         showBack = inSubFlow,
         onBackClick = {
             when {
@@ -572,7 +547,21 @@ fun LoginScreen(
                 else -> onCancelRecovery()
             }
         },
-        headerSubtitle = headerSubtitle
+        headerSubtitle = headerSubtitle,
+        bottomSwitchContent = if (!inSubFlow) {
+            {
+                AuthPageSwitchFooter(
+                    prompt = "New to ZULVAZA?",
+                    buttonText = "Create Seller Account",
+                    testTag = "login_create_seller_button",
+                    onClick = {
+                        loginValidationError = null
+                        onClearAuthError()
+                        onGoToSignUp()
+                    }
+                )
+            }
+        } else null
     ) {
         when {
             requiresMfa -> {
@@ -1083,38 +1072,6 @@ fun LoginScreen(
                     onClick = ::submitLogin,
                     testTag = "login_submit_button"
                 )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "New to ZULVAZA?",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SellerMutedInk
-                    )
-                    TextButton(
-                        onClick = {
-                            loginValidationError = null
-                            onClearAuthError()
-                            onGoToSignUp()
-                        },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("login_create_seller_button")
-                    ) {
-                        Text(
-                            text = "Register",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ZulvazaOrangeDark
-                        )
-                    }
-                }
             }
         }
     }
@@ -1122,13 +1079,10 @@ fun LoginScreen(
 
 @Composable
 private fun SellerAuthWorkspaceShell(
-    showModeTabs: Boolean,
-    isRegisterTab: Boolean,
-    onSelectSignIn: () -> Unit,
-    onSelectRegister: () -> Unit,
     showBack: Boolean,
     onBackClick: () -> Unit,
     headerSubtitle: String,
+    bottomSwitchContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     BoxWithConstraints(
@@ -1274,18 +1228,19 @@ private fun SellerAuthWorkspaceShell(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 18.dp else 22.dp)
-                ) {
-                    if (showModeTabs) {
-                        AuthModeTabs(
-                            isRegisterSelected = isRegisterTab,
-                            onSelectSignIn = onSelectSignIn,
-                            onSelectRegister = onSelectRegister
-                        )
-                        Spacer(modifier = Modifier.height(18.dp))
-                    }
+                        .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 18.dp else 22.dp),
+                    content = content
+                )
+            }
 
-                    content()
+            if (bottomSwitchContent != null) {
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 16.dp))
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 440.dp)
+                        .fillMaxWidth()
+                ) {
+                    bottomSwitchContent()
                 }
             }
 
@@ -1313,64 +1268,42 @@ private fun SellerAuthWorkspaceShell(
 }
 
 @Composable
-private fun AuthModeTabs(
-    isRegisterSelected: Boolean,
-    onSelectSignIn: () -> Unit,
-    onSelectRegister: () -> Unit
+private fun AuthPageSwitchFooter(
+    prompt: String,
+    buttonText: String,
+    onClick: () -> Unit,
+    testTag: String? = null
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = SellerTabTrack,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
+        Text(
+            text = prompt,
+            style = MaterialTheme.typography.bodySmall,
+            color = SellerMutedInk
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.2.dp, ZulvazaOrange.copy(alpha = 0.7f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Color.White,
+                contentColor = ZulvazaOrangeDark
+            ),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            AuthTabItem(
-                label = "Sign In",
-                selected = !isRegisterSelected,
-                onClick = onSelectSignIn,
-                modifier = Modifier.weight(1f)
-            )
-            AuthTabItem(
-                label = "Register",
-                selected = isRegisterSelected,
-                onClick = onSelectRegister,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun AuthTabItem(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(11.dp),
-        color = if (selected) Color.White else Color.Transparent,
-        shadowElevation = if (selected) 1.dp else 0.dp,
-        modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .clickable(enabled = !selected, onClick = onClick)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
+                .defaultMinSize(minHeight = 50.dp)
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
         ) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                text = buttonText,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
                 ),
-                color = if (selected) ZulvazaOrange else SellerMutedInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
