@@ -95,6 +95,14 @@ object CnicMatchValidator {
         return compact?.value
     }
 
+    fun isValidPakistaniCnicNumber(rawInput: String): Boolean {
+        val digits = normalizeUrduDigits(rawInput).filter { it.isDigit() }
+        if (digits.length != 13) return false
+        if (digits.first() !in '1'..'9') return false
+        if (digits.toSet().size <= 1) return false
+        return true
+    }
+
     fun extractAllCnicDigits(rawText: String): List<String> {
         val cleaned = normalizeUrduDigits(rawText)
             .replace('O', '0')

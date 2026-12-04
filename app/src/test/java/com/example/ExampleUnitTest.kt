@@ -439,4 +439,117 @@ class ExampleUnitTest {
         )
         assertEquals("Unknown location", unknownLocDesktop.locationDisplay)
     }
+
+    @Test
+    fun cnicStrictValidation_rejectsLeadingZeroAndRepeatingDigits() {
+        assertTrue(CnicMatchValidator.isValidPakistaniCnicNumber("35202-1234567-1"))
+        assertTrue(CnicMatchValidator.isValidPakistaniCnicNumber("۵۴۴۰۰-۱۲۳۴۵۶۷-۳"))
+        assertFalse(CnicMatchValidator.isValidPakistaniCnicNumber("05202-1234567-1"))
+        assertFalse(CnicMatchValidator.isValidPakistaniCnicNumber("11111-1111111-1"))
+        assertFalse(CnicMatchValidator.isValidPakistaniCnicNumber("35202-123456"))
+    }
+
+    @Test
+    fun cnicVisionProcessor_detectsRectangularCardQuadAndQualityFlags() {
+        val w = 160
+        val h = 120
+        val luma = IntArray(w * h) { 35 } // dark background around card
+        // Draw bright crisp rectangular card inside expected frame [12..148, 18..102]
+        for (y in 20..100) {
+            for (x in 14..146) {
+                // Checkerboard micro-texture inside card to simulate text lines & edges
+                luma[y * w + x] = if ((x + y * 2) % 4 == 0) 145 else 205
+            }
+        }
+        val goodReport = com.example.util.CnicVisionProcessor.analyzeLumaGrid(luma, w, h, null)
+        assertTrue(goodReport.quadDetected)
+        assertTrue(goodReport.sharpnessOk)
+        assertFalse(goodReport.isTooDark)
+        assertFalse(goodReport.hasGlare)
+
+        // Flat dark frame -> blurry, too dark, no quad
+        val darkFlat = IntArray(w * h) { 20 }
+        val darkReport = com.example.util.CnicVisionProcessor.analyzeLumaGrid(darkFlat, w, h, null)
+        assertFalse(darkReport.quadDetected)
+        assertTrue(darkReport.isTooDark)
+        assertTrue(darkReport.isBlurry)
+
+        // Invalid concave / tiny quad rejection
+        val badQuad = com.example.util.CardQuad(
+            topLeft = com.example.util.NormalizedPoint(0.4f, 0.4f),
+            topRight = com.example.util.NormalizedPoint(0.45f, 0.4f),
+            bottomRight = com.example.util.NormalizedPoint(0.45f, 0.44f),
+            bottomLeft = com.example.util.NormalizedPoint(0.4f, 0.44f)
+        )
+        assertFalse(com.example.util.CnicVisionProcessor.isValidCardQuad(badQuad))
+    }
+
+    @Test
+    fun faceVerificationEngine_scoresMatchingVsDifferentPatternsAccurately() {
+        val w = 64
+        val h = 64
+        val patternA = FloatArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            if (((x - 22) * (x - 22) + (y - 24) * (y - 24) < 36) ||
+                ((x - 42) * (x - 42) + (y - 24) * (y - 24) < 36)
+            ) 40f else 185f
+        }
+        val normA = com.example.util.FaceVerificationEngine.normalizeCentralOvalLuma(patternA, w, h)
+        val normB = normA.copyOf()
+        val gradA = com.example.util.FaceVerificationEngine.extractNormalizedGradientGrid(normA, w, h)
+        val gradB = com.example.util.FaceVerificationEngine.extractNormalizedGradientGrid(normB, w, h)
+
+        val sameEdge = com.example.util.FaceVerificationEngine.computeCosineSimilarity(gradA, gradB)
+        val sameZncc = com.example.util.FaceVerificationEngine.computeZeroMeanNormalizedCrossCorrelation(normA, normB)
+        val matchScore = com.example.util.FaceVerificationEngine.combineBiometricSignals(sameEdge, sameZncc, 0.96f)
+        assertTrue(matchScore >= 90f)
+        assertEquals(
+            com.example.data.model.FaceMatchVerdict.MATCH,
+            com.example.util.FaceVerificationEngine.classifyMatchVerdict(matchScore)
+        )
+
+        val inverted = FloatArray(normA.size) { -normA[it] }
+        val gradInv = com.example.util.FaceVerificationEngine.extractNormalizedGradientGrid(inverted, w, h)
+        val diffEdge = com.example.util.FaceVerificationEngine.computeCosineSimilarity(gradA, gradInv)
+        val diffZncc = com.example.util.FaceVerificationEngine.computeZeroMeanNormalizedCrossCorrelation(normA, inverted)
+        val mismatchScore = com.example.util.FaceVerificationEngine.combineBiometricSignals(diffEdge, diffZncc, 0.2f)
+        assertTrue(mismatchScore < 50f)
+        assertEquals(
+            com.example.data.model.FaceMatchVerdict.NO_MATCH,
+            com.example.util.FaceVerificationEngine.classifyMatchVerdict(mismatchScore)
+        )
+    }
+
+    @Test
+    fun biometricCryptoVault_aesGcmRoundTripAndTamperRejection() {
+        val keyGen = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }
+        val key1 = keyGen.generateKey()
+        val key2 = keyGen.generateKey()
+        val secretBytes = "cnic-sensitive-biometric-payload-3520212345671".toByteArray()
+
+        val encrypted = com.example.util.BiometricCryptoVault.encryptWithKey(key1, secretBytes)
+        val decrypted = com.example.util.BiometricCryptoVault.decryptWithKey(key1, encrypted)
+        assertTrue(secretBytes.contentEquals(decrypted))
+
+        // Tampering ciphertext must fail authentication tag verification
+        val tampered = encrypted.copyOf()
+        tampered[tampered.lastIndex] = (tampered.last().toInt() xor 0xFF).toByte()
+        var threwOnTamper = false
+        try {
+            com.example.util.BiometricCryptoVault.decryptWithKey(key1, tampered)
+        } catch (_: Exception) {
+            threwOnTamper = true
+        }
+        assertTrue(threwOnTamper)
+
+        // Wrong key must fail decryption
+        var threwOnWrongKey = false
+        try {
+            com.example.util.BiometricCryptoVault.decryptWithKey(key2, encrypted)
+        } catch (_: Exception) {
+            threwOnWrongKey = true
+        }
+        assertTrue(threwOnWrongKey)
+    }
 }

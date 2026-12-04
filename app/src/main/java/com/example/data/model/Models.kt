@@ -104,7 +104,10 @@ data class SellerIdentityDetails(
     val ocrBackText: String = "",
     val ocrMatchPassed: Boolean = false,
     val ocrMatchSummary: String = "",
-    val cnicFaceDetected: Boolean = false
+    val cnicFaceDetected: Boolean = false,
+    val faceMatchScore: Float? = null,
+    val faceMatchVerdict: String = "",
+    val biometricConsentAccepted: Boolean = false
 )
 
 data class SellerVerification(
@@ -239,13 +242,40 @@ data class SellerNotificationItem(
     val targetRoute: String? = null
 )
 
+enum class FaceMatchVerdict(val label: String) {
+    MATCH("Match"),
+    REVIEW("Review"),
+    NO_MATCH("No Match")
+}
+
+data class FaceMatchReport(
+    val scorePercent: Float = 0f,
+    val verdict: FaceMatchVerdict = FaceMatchVerdict.REVIEW,
+    val cnicPortraitBytes: ByteArray? = null,
+    val detail: String = "",
+    val evaluatedAtEpochMs: Long = 0L
+)
+
+data class FaceLivenessCaptureResult(
+    val portraitJpegBytes: ByteArray,
+    val originalSelfieBytes: ByteArray,
+    val livenessPassed: Boolean,
+    val livenessMethod: String = "Blink & Head Turn",
+    val blurScore: Double = 0.0
+)
+
 data class CnicCaptureResult(
     val jpegBytes: ByteArray,
+    val originalJpegBytes: ByteArray = jpegBytes,
     val extractedText: String = "",
     val detectedCnicDigits: String? = null,
     val detectedDates: List<String> = emptyList(),
     val hasDetectedFace: Boolean = false,
-    val facePosition: String? = null
+    val facePosition: String? = null,
+    val perspectiveCorrected: Boolean = false,
+    val qualitySummary: String = "",
+    val blurScore: Double = 0.0,
+    val glareRatio: Double = 0.0
 )
 
 data class CnicDualScanResult(

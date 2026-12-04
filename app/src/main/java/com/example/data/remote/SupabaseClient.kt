@@ -686,7 +686,10 @@ class SupabaseClient {
             ocrBackText = detailsObj.optString("ocr_back_text"),
             ocrMatchPassed = detailsObj.optBoolean("ocr_match_passed", false),
             ocrMatchSummary = detailsObj.optString("ocr_match_summary"),
-            cnicFaceDetected = detailsObj.optBoolean("cnic_face_detected", false)
+            cnicFaceDetected = detailsObj.optBoolean("cnic_face_detected", false),
+            faceMatchScore = if (detailsObj.isNull("face_match_score")) null else detailsObj.optDouble("face_match_score").takeIf { !it.isNaN() }?.toFloat(),
+            faceMatchVerdict = detailsObj.optString("face_match_verdict").takeIf { it != "null" }.orEmpty(),
+            biometricConsentAccepted = detailsObj.optBoolean("biometric_consent_accepted", false)
         )
         return SellerVerification(
             sellerId = obj.optString("seller_id", session.userId),
@@ -725,6 +728,13 @@ class SupabaseClient {
             put("longitude", details.longitude ?: JSONObject.NULL)
             put("cnic_face_detected", details.cnicFaceDetected)
             put("ocr_match_passed", details.ocrMatchPassed)
+            if (details.faceMatchScore != null) {
+                put("face_match_score", details.faceMatchScore.toDouble())
+            }
+            if (details.faceMatchVerdict.isNotBlank()) {
+                put("face_match_verdict", details.faceMatchVerdict)
+            }
+            put("biometric_consent_accepted", details.biometricConsentAccepted)
             if (details.ocrMatchSummary.isNotBlank()) {
                 put("ocr_match_summary", details.ocrMatchSummary)
             }

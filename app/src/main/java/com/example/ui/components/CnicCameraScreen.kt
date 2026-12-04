@@ -4,11 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
-import android.graphics.Paint
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,7 +24,6 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -61,8 +56,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CameraAlt
@@ -70,15 +68,16 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FlipCameraAndroid
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,8 +89,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +108,7 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -127,16 +129,24 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.model.CnicCaptureResult
 import com.example.data.model.CnicDualScanResult
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.ZulvazaOrange
+import com.example.util.CardQuad
 import com.example.util.CnicMatchValidator
+import com.example.util.CnicQualityReport
+import com.example.util.CnicVisionProcessor
+import com.example.util.Formatters
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -232,7 +242,7 @@ private fun CnicFlipTransitionScreen(
 
     val rotationYDeg by animateFloatAsState(
         targetValue = if (flipStarted) 180f else 0f,
-        animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 950, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "cnicCardFlipRotation"
     )
 
@@ -243,9 +253,9 @@ private fun CnicFlipTransitionScreen(
     }
 
     LaunchedEffect(Unit) {
-        delay(260)
+        delay(220)
         flipStarted = true
-        delay(1450)
+        delay(1300)
         onFinished()
     }
 
@@ -289,7 +299,7 @@ private fun CnicFlipTransitionScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Front Scanned • Flip Card to Back",
+                        text = "Front Confirmed • Flip Card to Back",
                         color = SuccessGreen,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
@@ -299,7 +309,6 @@ private fun CnicFlipTransitionScreen(
 
             Spacer(modifier = Modifier.height(26.dp))
 
-            // 3D Animated Flipping Card
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.88f)
@@ -310,7 +319,6 @@ private fun CnicFlipTransitionScreen(
                     }
             ) {
                 if (rotationYDeg <= 90f) {
-                    // Front Face
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         border = BorderStroke(2.5.dp, SuccessGreen),
@@ -321,29 +329,14 @@ private fun CnicFlipTransitionScreen(
                             if (frontBitmap != null) {
                                 Image(
                                     bitmap = frontBitmap.asImageBitmap(),
-                                    contentDescription = "Scanned CNIC front",
+                                    contentDescription = "Confirmed CNIC front",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.65f),
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 10.dp)
-                            ) {
-                                Text(
-                                    text = "CNIC Front Captured",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
                             }
                         }
                     }
                 } else {
-                    // Back Face (counter-rotated 180° so content isn't mirrored)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         border = BorderStroke(2.5.dp, ZulvazaOrange),
@@ -376,40 +369,11 @@ private fun CnicFlipTransitionScreen(
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.75f)
-                                        .height(10.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(Color.White.copy(alpha = 0.22f))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.55f)
-                                        .height(10.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(Color.White.copy(alpha = 0.16f))
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "QR / Address & Signature Side",
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    modifier = Modifier.size(34.dp)
-                                ) {}
-                            }
+                            Text(
+                                text = "Address & QR Verification Side",
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
                     }
                 }
@@ -426,7 +390,7 @@ private fun CnicFlipTransitionScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Preparing camera to auto-scan and crop the back side...",
+                text = "Align back side within the frame for perspective crop & QR/address read...",
                 color = Color.White.copy(alpha = 0.74f),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
@@ -446,7 +410,8 @@ fun CnicLiveCameraOverlayScreen(
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val topOffsetPx = with(LocalDensity.current) { 18.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    val topOffsetPx = with(LocalDensity.current) { 26.dp.toPx() }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -475,15 +440,20 @@ fun CnicLiveCameraOverlayScreen(
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var isCapturing by remember { mutableStateOf(false) }
+    var isProcessingCapture by remember { mutableStateOf(false) }
     var showSuccessTick by remember { mutableStateOf(false) }
-    var capturedReadyResult by remember { mutableStateOf<CnicCaptureResult?>(null) }
+    var retakeNonce by remember { mutableIntStateOf(0) }
+
+    var pendingReviewCapture by remember { mutableStateOf<CnicCaptureResult?>(null) }
+    var detectedQuad by remember { mutableStateOf<CardQuad?>(null) }
     var cardDetectedState by remember { mutableStateOf(false) }
     var featureReadyState by remember { mutableStateOf(false) }
+    var qualityReport by remember { mutableStateOf<CnicQualityReport?>(null) }
     var detectedFaceBoxNorm by remember { mutableStateOf<RectF?>(null) }
     var liveHint by remember {
         mutableStateOf(
-            if (isFrontSide) "Place CNIC Front inside the frame"
-            else "Place CNIC Back inside the frame"
+            if (isFrontSide) "Align Pakistani CNIC Front inside the frame"
+            else "Align Pakistani CNIC Back inside the frame"
         )
     }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -521,22 +491,15 @@ fun CnicLiveCameraOverlayScreen(
         initialValue = 0.08f,
         targetValue = 0.92f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1700, easing = LinearEasing),
+            animation = tween(durationMillis = 1650, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "scanLineFraction"
     )
 
-    LaunchedEffect(capturedReadyResult) {
-        val result = capturedReadyResult ?: return@LaunchedEffect
-        showSuccessTick = true
-        delay(550)
-        onCaptured(result)
-    }
-
-    fun triggerAutoCapture(hasFace: Boolean, facePos: String?) {
+    fun triggerCapture(hasFaceHint: Boolean, facePosHint: String?, currentQuad: CardQuad?, currentQuality: CnicQualityReport?) {
         val capture = imageCapture ?: return
-        if (isCapturing || showSuccessTick) return
+        if (isCapturing || isProcessingCapture || pendingReviewCapture != null) return
         isCapturing = true
         val vpW = previewSize.width
         val vpH = previewSize.height
@@ -544,32 +507,99 @@ fun CnicLiveCameraOverlayScreen(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
-                    val rotated = imageProxyToRotatedBitmap(image)
-                    image.close()
-                    if (rotated == null) {
+                    isProcessingCapture = true
+                    scope.launch {
+                        val processed = withContext(Dispatchers.Default) {
+                            val rotated = imageProxyToRotatedBitmap(image)
+                            image.close()
+                            if (rotated == null) return@withContext null
+
+                            // 1. Perspective rectify + crop exactly to card corners (85.6:54)
+                            val rectified = CnicVisionProcessor.rectifyAndEnhanceCard(
+                                fullCameraBitmap = rotated,
+                                previewWidthPx = vpW,
+                                previewHeightPx = vpH,
+                                topOffsetPx = topOffsetPx,
+                                detectedViewQuad = currentQuad
+                            )
+
+                            // 2. Auto-rotate 180 deg if front card portrait is upside down
+                            var finalEnhancedBmp = rectified.enhancedCardBitmap
+                            var finalOriginalBmp = rectified.originalCardBitmap
+                            var finalOriginalBytes = rectified.originalJpegBytes
+                            var finalEnhancedBytes = rectified.enhancedJpegBytes
+                            var faceDetected = hasFaceHint
+                            var faceSide = facePosHint
+
+                            if (isFrontSide) {
+                                val faceCheck = detectPrintedFaceOnCardBitmap(cardFaceDetector, finalEnhancedBmp)
+                                if (!faceCheck.faceFound && faceCheck.upsideDownFound) {
+                                    val m = Matrix().apply { postRotate(180f) }
+                                    finalOriginalBmp = Bitmap.createBitmap(finalOriginalBmp, 0, 0, finalOriginalBmp.width, finalOriginalBmp.height, m, true)
+                                    finalEnhancedBmp = Bitmap.createBitmap(finalEnhancedBmp, 0, 0, finalEnhancedBmp.width, finalEnhancedBmp.height, m, true)
+                                    finalOriginalBytes = ByteArrayOutputStream().also {
+                                        finalOriginalBmp.compress(Bitmap.CompressFormat.JPEG, 97, it)
+                                    }.toByteArray()
+                                    finalEnhancedBytes = ByteArrayOutputStream().also {
+                                        finalEnhancedBmp.compress(Bitmap.CompressFormat.JPEG, 96, it)
+                                    }.toByteArray()
+                                    faceDetected = true
+                                } else if (faceCheck.faceFound) {
+                                    faceDetected = true
+                                    faceSide = faceCheck.sidePosition
+                                }
+                            }
+
+                            // 3. Fast preview OCR on enhanced copy (English/numbers/dates; never guesses unreadable values)
+                            val previewOcr = runCatching {
+                                Tasks.await(
+                                    textRecognizer.process(InputImage.fromBitmap(finalEnhancedBmp, 0)),
+                                    2500,
+                                    TimeUnit.MILLISECONDS
+                                ).text
+                            }.getOrDefault("")
+                            val extractedCnic = CnicMatchValidator.extractCnicDigits(previewOcr)
+                            val extractedDates = CnicMatchValidator.extractIsoDates(previewOcr)
+
+                            val blurVal = currentQuality?.blurScore ?: 18.0
+                            val glareVal = currentQuality?.glareRatio ?: 0.0
+                            val qualityNotes = buildList {
+                                if (rectified.perspectiveCorrected) add("4-Corner Auto-Aligned")
+                                if (blurVal >= 13.5) add("Sharp Focus") else add("Soft Focus")
+                                if (glareVal <= 0.065) add("Low Glare") else add("Slight Glare")
+                            }.joinToString(" • ")
+
+                            CnicCaptureResult(
+                                jpegBytes = finalEnhancedBytes,
+                                originalJpegBytes = finalOriginalBytes,
+                                extractedText = previewOcr,
+                                detectedCnicDigits = extractedCnic,
+                                detectedDates = extractedDates,
+                                hasDetectedFace = isFrontSide && faceDetected,
+                                facePosition = faceSide,
+                                perspectiveCorrected = rectified.perspectiveCorrected,
+                                qualitySummary = qualityNotes,
+                                blurScore = blurVal,
+                                glareRatio = glareVal
+                            )
+                        }
+
                         isCapturing = false
-                        return
+                        isProcessingCapture = false
+                        if (processed == null) {
+                            cameraError = "Could not process captured CNIC image. Please retry."
+                        } else {
+                            showSuccessTick = true
+                            delay(350)
+                            showSuccessTick = false
+                            pendingReviewCapture = processed
+                        }
                     }
-                    // Crop strictly to the exact pixels inside the CNIC guide frame
-                    val croppedBitmap = cropBitmapToCnicFrame(
-                        rotated = rotated,
-                        previewWidthPx = vpW,
-                        previewHeightPx = vpH,
-                        topOffsetPx = topOffsetPx
-                    )
-                    val cleanCardBitmap = enhanceCapturedCnicClarity(croppedBitmap)
-                    val baos = ByteArrayOutputStream()
-                    cleanCardBitmap.compress(Bitmap.CompressFormat.JPEG, 96, baos)
-                    capturedReadyResult = CnicCaptureResult(
-                        jpegBytes = baos.toByteArray(),
-                        extractedText = "",
-                        hasDetectedFace = isFrontSide && hasFace,
-                        facePosition = facePos
-                    )
                 }
 
                 override fun onError(exception: ImageCaptureException) {
                     isCapturing = false
+                    isProcessingCapture = false
                     cameraError = exception.message ?: "Capture failed"
                 }
             }
@@ -591,6 +621,194 @@ fun CnicLiveCameraOverlayScreen(
         }
     }
 
+    // ==================== CAPTURE PREVIEW / RETAKE / CONFIRM STAGE ====================
+    val reviewCapture = pendingReviewCapture
+    if (reviewCapture != null) {
+        val reviewBmp = remember(reviewCapture.jpegBytes) {
+            BitmapFactory.decodeByteArray(reviewCapture.jpegBytes, 0, reviewCapture.jpegBytes.size)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF060B14))
+                .systemBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        pendingReviewCapture = null
+                        retakeNonce++
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Retake CNIC", tint = Color.White)
+                }
+
+                Surface(
+                    color = SuccessGreen.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "CNIC $sideLabel Preview",
+                            color = SuccessGreen,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close scanner", tint = Color.White)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(2.dp, if (reviewCapture.blurScore >= 13.5) SuccessGreen else ZulvazaOrange),
+                color = Color(0xFF0F172A),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .aspectRatio(85.6f / 54f)
+            ) {
+                if (reviewBmp != null) {
+                    Image(
+                        bitmap = reviewBmp.asImageBitmap(),
+                        contentDescription = "Cropped CNIC $sideLabel preview",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Quality & OCR Diagnostic Card (no guessed values!)
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF111B2E)),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (reviewCapture.blurScore >= 13.5 && reviewCapture.glareRatio <= 0.065) {
+                                Icons.Default.CheckCircle
+                            } else {
+                                Icons.Default.Warning
+                            },
+                            contentDescription = null,
+                            tint = if (reviewCapture.blurScore >= 13.5 && reviewCapture.glareRatio <= 0.065) SuccessGreen else ZulvazaOrange,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = reviewCapture.qualitySummary.ifBlank { "High-Res Card Crop Ready" },
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    if (!reviewCapture.detectedCnicDigits.isNullOrBlank()) {
+                        val validCnic = CnicMatchValidator.isValidPakistaniCnicNumber(reviewCapture.detectedCnicDigits)
+                        Text(
+                            text = "CNIC Detected: ${Formatters.formatCnicDisplay(reviewCapture.detectedCnicDigits)}" +
+                                if (validCnic) " (Valid 13-digit)" else " (Check digits)",
+                            color = if (validCnic) Color(0xFF86EFAC) else ZulvazaOrange,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    } else {
+                        Text(
+                            text = "Check that all Urdu & English text is crisp and readable before confirming.",
+                            color = Color.White.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    Text(
+                        text = "Original unmodified card image preserved securely alongside enhanced OCR copy.",
+                        color = Color.White.copy(alpha = 0.56f),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        pendingReviewCapture = null
+                        retakeNonce++
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .defaultMinSize(minHeight = 52.dp)
+                        .testTag("cnic_retake_button")
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Retake", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+
+                Button(
+                    onClick = {
+                        pendingReviewCapture = null
+                        onCaptured(reviewCapture)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(0.58f)
+                        .defaultMinSize(minHeight = 52.dp)
+                        .testTag("cnic_confirm_button")
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Confirm $sideLabel", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        return
+    }
+
+    // ==================== LIVE CAMERA PREVIEW + CV QUAD OVERLAY ====================
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -639,7 +857,7 @@ fun CnicLiveCameraOverlayScreen(
                     text = if (permissionDenied) {
                         "Camera permission was denied. Live CNIC card scanning is required for identity verification."
                     } else {
-                        "Grant camera permission so the scanner can detect and verify your CNIC $sideLabel automatically."
+                        "Grant camera permission so the scanner can detect corners, crop, and verify your CNIC $sideLabel."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.78f),
@@ -672,7 +890,7 @@ fun CnicLiveCameraOverlayScreen(
             }
             val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
 
-            DisposableEffect(lifecycleOwner, sideLabel) {
+            DisposableEffect(lifecycleOwner, sideLabel, retakeNonce) {
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                 val mainExecutor = ContextCompat.getMainExecutor(context)
                 var prevSignature: IntArray? = null
@@ -694,9 +912,7 @@ fun CnicLiveCameraOverlayScreen(
                         val preview = Preview.Builder()
                             .setResolutionSelector(ratioSelector)
                             .build()
-                            .also {
-                                it.setSurfaceProvider(previewView.surfaceProvider)
-                            }
+                            .also { it.setSurfaceProvider(previewView.surfaceProvider) }
                         val capture = ImageCapture.Builder()
                             .setResolutionSelector(highResCaptureSelector)
                             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
@@ -709,14 +925,15 @@ fun CnicLiveCameraOverlayScreen(
                             .apply {
                                 setAnalyzer(analyzerExecutor) { proxy ->
                                     val now = System.currentTimeMillis()
-                                    if (now - lastAnalyzedMs < 240L || isCapturing || showSuccessTick) {
+                                    if (now - lastAnalyzedMs < 220L || isCapturing || isProcessingCapture || showSuccessTick || pendingReviewCapture != null) {
                                         proxy.close()
                                         return@setAnalyzer
                                     }
                                     lastAnalyzedMs = now
 
-                                    val metrics = evaluateCnicFrame(proxy, prevSignature)
-                                    prevSignature = metrics.signature
+                                    val rot = proxy.imageInfo.rotationDegrees
+                                    val cvReport = CnicVisionProcessor.analyzeCameraFrame(proxy, rot, prevSignature)
+                                    prevSignature = cvReport.signature
 
                                     var featureMatched = false
                                     var upsideDownFaceDetected = false
@@ -724,25 +941,23 @@ fun CnicLiveCameraOverlayScreen(
                                     var faceNormRect: RectF? = null
                                     var faceSideStr: String? = null
 
-                                    val cardStructureSeen = metrics.meanLuma in 55.0..195.0 &&
-                                        metrics.edgeScore >= 7.2 &&
-                                        metrics.borderContrast >= 6.0 &&
-                                        metrics.quadrantsWithTexture >= 3
+                                    val cardStructureSeen = !cvReport.isTooDark &&
+                                        !cvReport.isOverExposed &&
+                                        cvReport.texturedQuadrants >= 3 &&
+                                        (cvReport.quadDetected || cvReport.borderContrast >= 6.5)
 
-                                    // Adapt exposure dynamically to keep card text crisp without blowing out highlights
                                     runCatching {
                                         val cam = boundCamera
                                         if (cam != null) {
                                             val expRange = cam.cameraInfo.exposureState.exposureCompensationRange
                                             val desiredEv = when {
-                                                metrics.meanLuma > 185.0 -> -2
-                                                metrics.meanLuma > 135.0 -> -1
-                                                metrics.meanLuma < 72.0 -> 1
+                                                cvReport.meanLuma > 186.0 -> -2
+                                                cvReport.meanLuma > 142.0 -> -1
+                                                cvReport.meanLuma < 72.0 -> 1
                                                 else -> 0
-                                            }
-                                            val clampedEv = desiredEv.coerceIn(expRange.lower, expRange.upper)
-                                            if (cam.cameraInfo.exposureState.exposureCompensationIndex != clampedEv) {
-                                                cam.cameraControl.setExposureCompensationIndex(clampedEv)
+                                            }.coerceIn(expRange.lower, expRange.upper)
+                                            if (cam.cameraInfo.exposureState.exposureCompensationIndex != desiredEv) {
+                                                cam.cameraControl.setExposureCompensationIndex(desiredEv)
                                             }
                                         }
                                     }
@@ -756,21 +971,14 @@ fun CnicLiveCameraOverlayScreen(
                                         )
                                         if (analysisBitmap != null) {
                                             if (isFrontSide) {
-                                                val detection = detectPrintedFaceOnCardBitmap(
-                                                    detector = cardFaceDetector,
-                                                    cardBitmap = analysisBitmap
-                                                )
+                                                val detection = detectPrintedFaceOnCardBitmap(cardFaceDetector, analysisBitmap)
                                                 featureMatched = detection.faceFound
                                                 upsideDownFaceDetected = detection.upsideDownFound
                                                 faceNormRect = detection.normRect
                                                 faceSideStr = detection.sidePosition
                                             } else {
-                                                // Back side: verify rich card texture + ensure it isn't actually Front side
                                                 val backTextureOk = hasCnicBackCardTexture(analysisBitmap)
-                                                val frontDetection = detectPrintedFaceOnCardBitmap(
-                                                    detector = cardFaceDetector,
-                                                    cardBitmap = analysisBitmap
-                                                )
+                                                val frontDetection = detectPrintedFaceOnCardBitmap(cardFaceDetector, analysisBitmap)
                                                 if (frontDetection.faceFound) {
                                                     wrongSideDetected = true
                                                     featureMatched = false
@@ -800,28 +1008,38 @@ fun CnicLiveCameraOverlayScreen(
                                     proxy.close()
 
                                     mainExecutor.execute {
-                                        if (isCapturing || showSuccessTick) return@execute
+                                        if (isCapturing || isProcessingCapture || showSuccessTick || pendingReviewCapture != null) return@execute
+                                        qualityReport = cvReport
+                                        detectedQuad = cvReport.detectedQuad
+
                                         when {
-                                            metrics.meanLuma < 55.0 -> {
+                                            cvReport.isTooDark -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = false
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Too dark — move to brighter light or tap flash"
+                                                liveHint = "Too dark — move to brighter light or turn on flash"
                                             }
-                                            metrics.meanLuma > 195.0 -> {
+                                            cvReport.isOverExposed || cvReport.hasGlare -> {
                                                 confirmedCardHits = 0
-                                                cardDetectedState = false
+                                                cardDetectedState = cvReport.quadDetected
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Too bright — reduce glare or tilt card slightly"
+                                                liveHint = "Glare detected — tilt card slightly away from light"
+                                            }
+                                            cvReport.hasShadowIssue -> {
+                                                confirmedCardHits = 0
+                                                cardDetectedState = cvReport.quadDetected
+                                                featureReadyState = false
+                                                detectedFaceBoxNorm = null
+                                                liveHint = "Uneven shadow on card — move to even lighting"
                                             }
                                             !cardStructureSeen -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = false
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Place CNIC $sideLabel inside the frame"
+                                                liveHint = "Place all 4 corners of CNIC $sideLabel inside the frame"
                                             }
                                             wrongSideDetected -> {
                                                 confirmedCardHits = 0
@@ -837,6 +1055,13 @@ fun CnicLiveCameraOverlayScreen(
                                                 detectedFaceBoxNorm = null
                                                 liveHint = "Card is upside down — rotate CNIC right-side up"
                                             }
+                                            cvReport.isBlurry -> {
+                                                confirmedCardHits = 0
+                                                cardDetectedState = true
+                                                featureReadyState = false
+                                                detectedFaceBoxNorm = faceNormRect
+                                                liveHint = "Image blurry — tap screen to focus & hold still"
+                                            }
                                             !featureMatched -> {
                                                 confirmedCardHits = (confirmedCardHits - 1).coerceAtLeast(0)
                                                 cardDetectedState = true
@@ -848,22 +1073,24 @@ fun CnicLiveCameraOverlayScreen(
                                                     "Keep the CNIC Back details & QR code inside the frame"
                                                 }
                                             }
-                                            !metrics.isSteady -> {
+                                            !cvReport.isSteady -> {
                                                 cardDetectedState = true
                                                 featureReadyState = true
                                                 detectedFaceBoxNorm = faceNormRect
-                                                liveHint = "Hold steady — focusing card text..."
+                                                liveHint = "4 corners locked — hold steady for auto-capture..."
                                             }
                                             else -> {
                                                 confirmedCardHits++
                                                 cardDetectedState = true
                                                 featureReadyState = true
                                                 detectedFaceBoxNorm = faceNormRect
-                                                liveHint = "Locked! Capturing CNIC $sideLabel..."
+                                                liveHint = "Sharp & aligned! Capturing CNIC $sideLabel..."
                                                 if (confirmedCardHits >= 2) {
-                                                    triggerAutoCapture(
-                                                        hasFace = featureMatched,
-                                                        facePos = faceSideStr
+                                                    triggerCapture(
+                                                        hasFaceHint = featureMatched,
+                                                        facePosHint = faceSideStr,
+                                                        currentQuad = cvReport.detectedQuad,
+                                                        currentQuality = cvReport
                                                     )
                                                 }
                                             }
@@ -882,14 +1109,13 @@ fun CnicLiveCameraOverlayScreen(
                             analysis
                         )
                         boundCamera = camera
-                        // Center-card AF/AE metering and gentle anti-glare exposure bias
                         runCatching {
                             val expRange = camera.cameraInfo.exposureState.exposureCompensationRange
                             if (expRange.contains(-1)) {
                                 camera.cameraControl.setExposureCompensationIndex(-1)
                             }
                             val factory = SurfaceOrientedMeteringPointFactory(1f, 1f)
-                            val centerPt = factory.createPoint(0.5f, 0.48f)
+                            val centerPt = factory.createPoint(0.5f, 0.46f)
                             val action = FocusMeteringAction.Builder(
                                 centerPt,
                                 FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
@@ -914,9 +1140,8 @@ fun CnicLiveCameraOverlayScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Darkened mask + 85.6:54 ID Card frame + live detected face target + scanning beam
             val frameColor = when {
-                showSuccessTick || (cardDetectedState && featureReadyState) -> SuccessGreen
+                showSuccessTick || (cardDetectedState && featureReadyState) || detectedQuad != null -> SuccessGreen
                 else -> ZulvazaOrange
             }
 
@@ -934,16 +1159,40 @@ fun CnicLiveCameraOverlayScreen(
                     drawRect(Color(0xFF060B14).copy(alpha = 0.82f))
                 }
 
-                // Border outline matching exact crop bounds
+                // Target reference guide
                 drawRoundRect(
-                    color = frameColor.copy(alpha = 0.65f),
+                    color = frameColor.copy(alpha = 0.55f),
                     topLeft = Offset(left, top),
                     size = Size(frameWidth, frameHeight),
                     cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
                     style = Stroke(width = 2.dp.toPx())
                 )
 
-                // Live detected portrait highlight on CNIC Front (left, right, or center) or alignment guides
+                // Real-time CV detected 4-corner green quadrilateral boundary overlay
+                val liveQuad = detectedQuad
+                if (liveQuad != null && !showSuccessTick) {
+                    val tl = Offset(liveQuad.topLeft.x * size.width, liveQuad.topLeft.y * size.height)
+                    val tr = Offset(liveQuad.topRight.x * size.width, liveQuad.topRight.y * size.height)
+                    val br = Offset(liveQuad.bottomRight.x * size.width, liveQuad.bottomRight.y * size.height)
+                    val bl = Offset(liveQuad.bottomLeft.x * size.width, liveQuad.bottomLeft.y * size.height)
+
+                    val polyPath = Path().apply {
+                        moveTo(tl.x, tl.y)
+                        lineTo(tr.x, tr.y)
+                        lineTo(br.x, br.y)
+                        lineTo(bl.x, bl.y)
+                        close()
+                    }
+                    drawPath(
+                        path = polyPath,
+                        color = SuccessGreen.copy(alpha = 0.92f),
+                        style = Stroke(width = 3.2.dp.toPx(), join = StrokeJoin.Round)
+                    )
+                    listOf(tl, tr, br, bl).forEach { pt ->
+                        drawCircle(color = SuccessGreen, radius = 6.dp.toPx(), center = pt)
+                    }
+                }
+
                 if (!showSuccessTick) {
                     val faceBox = detectedFaceBoxNorm
                     if (isFrontSide && faceBox != null) {
@@ -960,7 +1209,7 @@ fun CnicLiveCameraOverlayScreen(
                         )
                     } else if (!isFrontSide) {
                         val guideStroke = 1.2.dp.toPx()
-                        val guideCol = Color.White.copy(alpha = 0.20f)
+                        val guideCol = Color.White.copy(alpha = 0.22f)
                         val qrSide = frameHeight * 0.34f
                         drawRoundRect(
                             color = guideCol,
@@ -972,19 +1221,14 @@ fun CnicLiveCameraOverlayScreen(
                     }
                 }
 
-                // Bold corner brackets
                 val bracketLen = 30.dp.toPx()
                 val bracketStroke = 4.5.dp.toPx()
-                // Top-left
                 drawLine(frameColor, Offset(left, top + bracketLen), Offset(left, top + 8.dp.toPx()), bracketStroke, StrokeCap.Round)
                 drawLine(frameColor, Offset(left + 8.dp.toPx(), top), Offset(left + bracketLen, top), bracketStroke, StrokeCap.Round)
-                // Top-right
                 drawLine(frameColor, Offset(left + frameWidth - bracketLen, top), Offset(left + frameWidth - 8.dp.toPx(), top), bracketStroke, StrokeCap.Round)
                 drawLine(frameColor, Offset(left + frameWidth, top + 8.dp.toPx()), Offset(left + frameWidth, top + bracketLen), bracketStroke, StrokeCap.Round)
-                // Bottom-left
                 drawLine(frameColor, Offset(left, top + frameHeight - bracketLen), Offset(left, top + frameHeight - 8.dp.toPx()), bracketStroke, StrokeCap.Round)
                 drawLine(frameColor, Offset(left + 8.dp.toPx(), top + frameHeight), Offset(left + bracketLen, top + frameHeight), bracketStroke, StrokeCap.Round)
-                // Bottom-right
                 drawLine(frameColor, Offset(left + frameWidth - bracketLen, top + frameHeight), Offset(left + frameWidth - 8.dp.toPx(), top + frameHeight), bracketStroke, StrokeCap.Round)
                 drawLine(frameColor, Offset(left + frameWidth, top + frameHeight - bracketLen), Offset(left + frameWidth, top + frameHeight - 8.dp.toPx()), bracketStroke, StrokeCap.Round)
 
@@ -992,11 +1236,7 @@ fun CnicLiveCameraOverlayScreen(
                     val beamY = top + frameHeight * scanLineFraction
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            listOf(
-                                Color.Transparent,
-                                frameColor.copy(alpha = 0.92f),
-                                Color.Transparent
-                            )
+                            listOf(Color.Transparent, frameColor.copy(alpha = 0.90f), Color.Transparent)
                         ),
                         start = Offset(left + 12.dp.toPx(), beamY),
                         end = Offset(left + frameWidth - 12.dp.toPx(), beamY),
@@ -1005,50 +1245,48 @@ fun CnicLiveCameraOverlayScreen(
                 }
             }
 
-            // Animated Green Tick Overlay after Auto-Capture
+            if (isProcessingCapture) {
+                Surface(
+                    color = Color(0xFF0F172A).copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = ZulvazaOrange)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Aligning & Enhancing Card...", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
             AnimatedVisibility(
                 visible = showSuccessTick,
                 enter = fadeIn() + scaleIn(initialScale = 0.6f),
                 modifier = Modifier.align(Alignment.Center)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(bottom = 36.dp)
+                Surface(
+                    color = SuccessGreen,
+                    shape = CircleShape,
+                    shadowElevation = 12.dp,
+                    modifier = Modifier
+                        .size(88.dp)
+                        .scale(animatedTickScale)
                 ) {
-                    Surface(
-                        color = SuccessGreen,
-                        shape = CircleShape,
-                        shadowElevation = 12.dp,
-                        modifier = Modifier
-                            .size(92.dp)
-                            .scale(animatedTickScale)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "CNIC captured successfully",
-                                tint = Color.White,
-                                modifier = Modifier.size(50.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = "CNIC $sideLabel Scanned!",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "CNIC captured",
+                            tint = Color.White,
+                            modifier = Modifier.size(46.dp)
                         )
                     }
                 }
             }
 
-            // Top Glassmorphic Controls + Segmented Front/Back Stepper
+            // Top Controls + Quality Diagnostic Pills
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1072,7 +1310,7 @@ fun CnicLiveCameraOverlayScreen(
                     }
 
                     Surface(
-                        color = Color(0xFF0F172A).copy(alpha = 0.84f),
+                        color = Color(0xFF0F172A).copy(alpha = 0.86f),
                         shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                     ) {
@@ -1113,41 +1351,99 @@ fun CnicLiveCameraOverlayScreen(
                         )
                     }
                 }
+
+                val q = qualityReport
+                if (q != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ScannerDiagnosticBadge(
+                            label = if (q.quadDetected) "4 Corners OK" else "Align Card",
+                            ok = q.quadDetected
+                        )
+                        ScannerDiagnosticBadge(
+                            label = if (q.sharpnessOk) "Sharp" else "Blurry",
+                            ok = q.sharpnessOk
+                        )
+                        ScannerDiagnosticBadge(
+                            label = if (q.lightingScoreOk) "Light OK" else "Glare/Shadow",
+                            ok = q.lightingScoreOk
+                        )
+                    }
+                }
             }
 
-            // Minimal floating status pill at bottom (no 3-chip dark box or progress bars)
+            // Bottom Hint Pill + Manual Shutter Control
             if (!showSuccessTick) {
-                Surface(
-                    color = Color(0xFF0F172A).copy(alpha = 0.88f),
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(
-                        1.dp,
-                        if (cardDetectedState && featureReadyState) SuccessGreen.copy(alpha = 0.5f)
-                        else Color.White.copy(alpha = 0.16f)
-                    ),
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 24.dp, vertical = 28.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    Surface(
+                        color = Color(0xFF0F172A).copy(alpha = 0.90f),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(
+                            1.dp,
+                            if (cardDetectedState && featureReadyState) SuccessGreen.copy(alpha = 0.6f)
+                            else Color.White.copy(alpha = 0.16f)
+                        )
                     ) {
-                        Icon(
-                            imageVector = if (cardDetectedState && featureReadyState) Icons.Default.CheckCircle else Icons.Default.DocumentScanner,
-                            contentDescription = null,
-                            tint = if (cameraError != null) Color(0xFFFCA5A5) else if (cardDetectedState && featureReadyState) SuccessGreen else ZulvazaOrange,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = cameraError ?: liveHint,
-                            color = if (cameraError != null) Color(0xFFFCA5A5) else Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (cardDetectedState && featureReadyState) Icons.Default.CheckCircle else Icons.Default.DocumentScanner,
+                                contentDescription = null,
+                                tint = if (cameraError != null) Color(0xFFFCA5A5) else if (cardDetectedState && featureReadyState) SuccessGreen else ZulvazaOrange,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = cameraError ?: liveHint,
+                                color = if (cameraError != null) Color(0xFFFCA5A5) else Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                triggerCapture(
+                                    hasFaceHint = featureReadyState,
+                                    facePosHint = null,
+                                    currentQuad = detectedQuad,
+                                    currentQuality = qualityReport
+                                )
+                            },
+                            enabled = !isCapturing && !isProcessingCapture && imageCapture != null,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (detectedQuad != null) SuccessGreen else ZulvazaOrange,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("cnic_manual_capture_button")
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Capture Manually",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -1155,14 +1451,22 @@ fun CnicLiveCameraOverlayScreen(
     }
 }
 
-private data class FrameMetrics(
-    val meanLuma: Double,
-    val edgeScore: Double,
-    val borderContrast: Double,
-    val quadrantsWithTexture: Int,
-    val isSteady: Boolean,
-    val signature: IntArray
-)
+@Composable
+private fun ScannerDiagnosticBadge(label: String, ok: Boolean) {
+    Surface(
+        color = if (ok) SuccessGreen.copy(alpha = 0.22f) else ErrorRed.copy(alpha = 0.22f),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, if (ok) SuccessGreen.copy(alpha = 0.65f) else ErrorRed.copy(alpha = 0.65f))
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
 
 private data class CnicCardFaceResult(
     val faceFound: Boolean,
@@ -1209,7 +1513,6 @@ private fun detectPrintedFaceOnCardBitmap(
             )
         }
 
-        // Fast check for 180-degree rotated card so user gets clear rotation guidance
         val rotated180 = Matrix().let { m ->
             m.postRotate(180f)
             Bitmap.createBitmap(cardBitmap, 0, 0, cardBitmap.width, cardBitmap.height, m, false)
@@ -1263,109 +1566,6 @@ private fun hasCnicBackCardTexture(cardBitmap: Bitmap): Boolean {
     return nonUniformBuckets >= 4
 }
 
-private fun evaluateCnicFrame(proxy: ImageProxy, prevSignature: IntArray?): FrameMetrics {
-    val yPlane = proxy.planes[0]
-    val buffer = yPlane.buffer
-    val rowStride = yPlane.rowStride
-    val width = proxy.width
-    val height = proxy.height
-
-    val startX = (width * 0.14).toInt()
-    val endX = (width * 0.86).toInt().coerceAtLeast(startX + 16)
-    val startY = (height * 0.24).toInt()
-    val endY = (height * 0.76).toInt().coerceAtLeast(startY + 16)
-    val midX = (startX + endX) / 2
-    val midY = (startY + endY) / 2
-
-    val gridCols = 8
-    val gridRows = 5
-    val signature = IntArray(gridCols * gridRows)
-    var lumaSum = 0L
-    var edgeSum = 0L
-    var sampleCount = 0
-
-    val quadEdges = LongArray(4)
-    val quadCounts = IntArray(4)
-
-    val stepX = ((endX - startX) / 24).coerceAtLeast(4)
-    val stepY = ((endY - startY) / 16).coerceAtLeast(4)
-
-    for (y in startY until (endY - stepY) step stepY) {
-        val rowOffset = y * rowStride
-        val nextRowOffset = (y + stepY) * rowStride
-        for (x in startX until (endX - stepX) step stepX) {
-            val idx = rowOffset + x
-            val rightIdx = rowOffset + x + stepX
-            val downIdx = nextRowOffset + x
-            if (idx < buffer.limit() && rightIdx < buffer.limit() && downIdx < buffer.limit()) {
-                val p = buffer.get(idx).toInt() and 0xFF
-                val pr = buffer.get(rightIdx).toInt() and 0xFF
-                val pd = buffer.get(downIdx).toInt() and 0xFF
-                val e = abs(p - pr) + abs(p - pd)
-                lumaSum += p
-                edgeSum += e
-                sampleCount++
-                val qIdx = (if (y >= midY) 2 else 0) + (if (x >= midX) 1 else 0)
-                quadEdges[qIdx] += e.toLong()
-                quadCounts[qIdx]++
-            }
-        }
-    }
-
-    var texturedQuadrants = 0
-    for (q in 0..3) {
-        val c = quadCounts[q].coerceAtLeast(1)
-        if ((quadEdges[q].toDouble() / c) >= 4.0) {
-            texturedQuadrants++
-        }
-    }
-
-    var borderDiffSum = 0L
-    var borderSamples = 0
-    val margin = 12
-    for (x in startX until endX step stepX) {
-        val topOut = ((startY - margin).coerceAtLeast(0)) * rowStride + x
-        val topIn = ((startY + margin).coerceAtMost(height - 1)) * rowStride + x
-        val botIn = ((endY - margin).coerceAtLeast(0)) * rowStride + x
-        val botOut = ((endY + margin).coerceAtMost(height - 1)) * rowStride + x
-        if (topOut < buffer.limit() && topIn < buffer.limit() && botIn < buffer.limit() && botOut < buffer.limit()) {
-            borderDiffSum += abs((buffer.get(topOut).toInt() and 0xFF) - (buffer.get(topIn).toInt() and 0xFF))
-            borderDiffSum += abs((buffer.get(botIn).toInt() and 0xFF) - (buffer.get(botOut).toInt() and 0xFF))
-            borderSamples += 2
-        }
-    }
-
-    var sigIdx = 0
-    for (r in 0 until gridRows) {
-        val y = startY + ((endY - startY) * (r + 0.5) / gridRows).toInt()
-        for (c in 0 until gridCols) {
-            val x = startX + ((endX - startX) * (c + 0.5) / gridCols).toInt()
-            val pos = y * rowStride + x
-            signature[sigIdx++] = if (pos in 0 until buffer.limit()) (buffer.get(pos).toInt() and 0xFF) else 0
-        }
-    }
-
-    val isSteady = if (prevSignature == null || prevSignature.size != signature.size) {
-        false
-    } else {
-        var diffSum = 0
-        for (i in signature.indices) {
-            diffSum += abs(signature[i] - prevSignature[i])
-        }
-        (diffSum.toDouble() / signature.size) < 11.5
-    }
-
-    val count = sampleCount.coerceAtLeast(1)
-    return FrameMetrics(
-        meanLuma = lumaSum.toDouble() / count,
-        edgeScore = edgeSum.toDouble() / count,
-        borderContrast = borderDiffSum.toDouble() / borderSamples.coerceAtLeast(1),
-        quadrantsWithTexture = texturedQuadrants,
-        isSteady = isSteady,
-        signature = signature
-    )
-}
-
 private fun yuvImageProxyToCroppedCardBitmap(
     proxy: ImageProxy,
     previewWidthPx: Int,
@@ -1387,10 +1587,6 @@ private fun yuvImageProxyToCroppedCardBitmap(
     }
 }
 
-/**
- * Computes exact PreviewView FILL_CENTER inverse projection of the 85.6:54 CNIC frame
- * so ONLY the card pixels inside the green border are extracted, with zero background.
- */
 private fun cropBitmapToCnicFrame(
     rotated: Bitmap,
     previewWidthPx: Int,
@@ -1418,7 +1614,6 @@ private fun cropBitmapToCnicFrame(
     val rectRight = rectLeft + frameWidth
     val rectBottom = rectTop + frameHeight
 
-    // FILL_CENTER scale of rotated bitmap into view bounds
     val scale = max(viewW / bmpW.toFloat(), viewH / bmpH.toFloat())
     val scaledW = bmpW * scale
     val scaledH = bmpH * scale
@@ -1433,30 +1628,6 @@ private fun cropBitmapToCnicFrame(
     val cropW = (bmpRight - bmpLeft).coerceIn(1, bmpW - bmpLeft)
     val cropH = (bmpBottom - bmpTop).coerceIn(1, bmpH - bmpTop)
     return Bitmap.createBitmap(rotated, bmpLeft, bmpTop, cropW, cropH)
-}
-
-private fun enhanceCapturedCnicClarity(source: Bitmap): Bitmap {
-    return try {
-        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-        val canvas = AndroidCanvas(out)
-        val contrast = 1.09f
-        val translate = (-0.5f * contrast + 0.5f) * 255f - 4f
-        val matrix = ColorMatrix(
-            floatArrayOf(
-                contrast, 0f, 0f, 0f, translate,
-                0f, contrast, 0f, 0f, translate,
-                0f, 0f, contrast, 0f, translate,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(matrix)
-        }
-        canvas.drawBitmap(source, 0f, 0f, paint)
-        out
-    } catch (_: Exception) {
-        source
-    }
 }
 
 private fun imageProxyToRotatedBitmap(image: ImageProxy): Bitmap? {

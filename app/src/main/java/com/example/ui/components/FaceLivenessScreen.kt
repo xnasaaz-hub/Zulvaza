@@ -39,6 +39,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -71,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.model.FaceLivenessCaptureResult
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.ZulvazaOrange
@@ -115,10 +119,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+private enum class LivenessStage {
+    ALIGN_FACE,
+    ACTIVE_CHALLENGE,
+    CAPTURE_STRAIGHT
+}
+
 @OptIn(ExperimentalGetImage::class)
 @Composable
 fun FaceLivenessScreen(
-    onVerified: (ByteArray) -> Unit,
+    onVerified: (FaceLivenessCaptureResult) -> Unit,
     onClose: () -> Unit
 ) {
     BackHandler { onClose() }
@@ -132,10 +142,12 @@ fun FaceLivenessScreen(
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var permissionDenied by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        permissionDenied = !granted
     }
 
     LaunchedEffect(Unit) {
@@ -147,8 +159,12 @@ fun FaceLivenessScreen(
     var faceReady by remember { mutableStateOf(false) }
     var isTooCloseOrBad by remember { mutableStateOf(false) }
     var scanProgress by remember { mutableFloatStateOf(0f) }
-    var liveHint by remember { mutableStateOf("Center your face inside the circle") }
-    var capturedStraightBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var liveHint by remember { mutableStateOf("Center your face inside the oval guide") }
+    var livenessStage by remember { mutableStateOf(LivenessStage.ALIGN_FACE) }
+    var livenessMethodPassed by remember { mutableStateOf("") }
+    var lastSharpnessScore by remember { mutableDoubleStateOf(0.0) }
+
+    var capturedResult by remember { mutableStateOf<FaceLivenessCaptureResult?>(null) }
     var verificationCompleted by remember { mutableStateOf(false) }
     var isCapturingPhoto by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
@@ -168,7 +184,7 @@ fun FaceLivenessScreen(
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
             .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
-            .setMinFaceSize(0.20f)
+            .setMinFaceSize(0.18f)
             .build()
         FaceDetection.getClient(options)
     }
@@ -180,62 +196,75 @@ fun FaceLivenessScreen(
     }
 
     fun resetForRetry(message: String) {
-        capturedStraightBytes = null
+        capturedResult = null
         verificationCompleted = false
         isCapturingPhoto = false
         scanProgress = 0f
         faceReady = false
         isTooCloseOrBad = false
         detectedFaceNorm = null
+        livenessStage = LivenessStage.ALIGN_FACE
+        livenessMethodPassed = ""
         liveHint = message
         retakeNonce++
     }
 
-    fun captureStraightPortrait() {
+    fun captureStraightPortrait(activeLivenessPassed: Boolean, activeMethod: String, sharpness: Double) {
         val capture = imageCapture ?: return
-        if (isCapturingPhoto || capturedStraightBytes != null) return
+        if (isCapturingPhoto || capturedResult != null) return
+        if (!activeLivenessPassed) {
+            liveHint = "First blink once or turn your head slightly to verify liveness"
+            return
+        }
         isCapturingPhoto = true
-        liveHint = "Capturing clear portrait..."
+        liveHint = "Capturing clear high-resolution selfie..."
         capture.takePicture(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
-                    val bmp = faceImageProxyToRotatedBitmap(image)
+                    val originalBmp = faceImageProxyToRotatedBitmap(image)
                     image.close()
-                    if (bmp == null) {
+                    if (originalBmp == null) {
                         resetForRetry("Unable to read camera frame — hold steady")
                         return
                     }
-                    // Verify the actual captured high-res portrait has a clear, open-eyed, forward face
-                    detector.process(InputImage.fromBitmap(bmp, 0))
+                    detector.process(InputImage.fromBitmap(originalBmp, 0))
                         .addOnSuccessListener(ContextCompat.getMainExecutor(context)) { faces ->
-                            val verifiedFace = faces
-                                .maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+                            if (faces.size > 1) {
+                                resetForRetry("Multiple faces detected — only one person allowed")
+                                return@addOnSuccessListener
+                            }
+                            val verifiedFace = faces.firstOrNull()
                             val isClearPortrait = verifiedFace != null &&
-                                faces.size == 1 &&
                                 hasAllFaceLandmarks(verifiedFace) &&
                                 abs(verifiedFace.headEulerAngleY) <= 14f &&
                                 abs(verifiedFace.headEulerAngleX) <= 14f &&
                                 abs(verifiedFace.headEulerAngleZ) <= 14f &&
-                                (verifiedFace.leftEyeOpenProbability ?: 0.85f) >= 0.40f &&
-                                (verifiedFace.rightEyeOpenProbability ?: 0.85f) >= 0.40f
+                                (verifiedFace.leftEyeOpenProbability ?: 0.85f) >= 0.42f &&
+                                (verifiedFace.rightEyeOpenProbability ?: 0.85f) >= 0.42f
 
                             if (!isClearPortrait) {
-                                resetForRetry("Hold steady with eyes open for a clear shot")
+                                resetForRetry("Look straight ahead with eyes open and retake")
                                 return@addOnSuccessListener
                             }
 
-                            val cropped = cropCrispFacePortrait(bmp, verifiedFace.boundingBox)
+                            val originalFullBytes = compressPortraitJpegUnder5Mb(originalBmp)
+                            val cropped = cropCrispFacePortrait(originalBmp, verifiedFace.boundingBox)
                             val enhanced = enhancePortraitClarity(cropped)
-                            capturedStraightBytes = compressPortraitJpegUnder5Mb(enhanced)
+                            val portraitBytes = compressPortraitJpegUnder5Mb(enhanced)
+
+                            capturedResult = FaceLivenessCaptureResult(
+                                portraitJpegBytes = portraitBytes,
+                                originalSelfieBytes = originalFullBytes,
+                                livenessPassed = true,
+                                livenessMethod = activeMethod.ifBlank { "Active Blink/Head Liveness" },
+                                blurScore = sharpness
+                            )
                             isCapturingPhoto = false
                             verificationCompleted = true
                         }
                         .addOnFailureListener(ContextCompat.getMainExecutor(context)) {
-                            val fallbackCropped = cropCrispFacePortrait(bmp, null)
-                            capturedStraightBytes = compressPortraitJpegUnder5Mb(enhancePortraitClarity(fallbackCropped))
-                            isCapturingPhoto = false
-                            verificationCompleted = true
+                            resetForRetry("Face clarity check failed — try again in bright light")
                         }
                 }
 
@@ -274,7 +303,11 @@ fun FaceLivenessScreen(
                 Text("Camera Access Required", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    "Allow camera access to scan and verify your face.",
+                    text = if (permissionDenied) {
+                        "Front camera permission is required for live selfie liveness verification."
+                    } else {
+                        "Allow camera access to complete live face positioning and liveness verification."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.78f),
                     textAlign = TextAlign.Center
@@ -296,9 +329,14 @@ fun FaceLivenessScreen(
             return@Box
         }
 
-        if (verificationCompleted && capturedStraightBytes != null) {
-            val previewBmp = remember(capturedStraightBytes) {
-                BitmapFactory.decodeByteArray(capturedStraightBytes, 0, capturedStraightBytes!!.size)
+        val readyCapture = capturedResult
+        if (verificationCompleted && readyCapture != null) {
+            val previewBmp = remember(readyCapture.portraitJpegBytes) {
+                BitmapFactory.decodeByteArray(
+                    readyCapture.portraitJpegBytes,
+                    0,
+                    readyCapture.portraitJpegBytes.size
+                )
             }
             Column(
                 modifier = Modifier
@@ -316,13 +354,13 @@ fun FaceLivenessScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            "Face Verified",
+                            text = "Liveness Verified • ${readyCapture.livenessMethod}",
                             color = SuccessGreen,
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleSmall
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 }
@@ -332,16 +370,24 @@ fun FaceLivenessScreen(
                 if (previewBmp != null) {
                     Image(
                         bitmap = previewBmp.asImageBitmap(),
-                        contentDescription = "Verified face portrait",
+                        contentDescription = "Verified live selfie portrait",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(220.dp)
+                            .size(224.dp)
                             .clip(CircleShape)
                             .border(4.dp, SuccessGreen, CircleShape)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Original full-resolution selfie preserved for biometric CNIC comparison.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(26.dp))
 
                 Row(
                     modifier = Modifier
@@ -350,19 +396,20 @@ fun FaceLivenessScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { resetForRetry("Center your face inside the circle") },
+                        onClick = { resetForRetry("Center your face inside the oval guide") },
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
                         modifier = Modifier
                             .weight(0.4f)
                             .defaultMinSize(minHeight = 52.dp)
+                            .testTag("face_retake_button")
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Retake", color = Color.White, maxLines = 1)
                     }
                     Button(
-                        onClick = { onVerified(capturedStraightBytes!!) },
+                        onClick = { onVerified(readyCapture) },
                         colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -372,7 +419,7 @@ fun FaceLivenessScreen(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Use Photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Confirm Selfie", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -391,7 +438,13 @@ fun FaceLivenessScreen(
             val mainExecutor = ContextCompat.getMainExecutor(context)
             var lastProcessedMs = 0L
             var lastMeteredMs = 0L
-            var stableHoldCount = 0
+            var alignedHoldFrames = 0
+            var straightCaptureFrames = 0
+            var sawEyesOpenBeforeBlink = false
+            var sawEyesClosedDuringBlink = false
+            var sawHeadTurned = false
+            var currentStage = LivenessStage.ALIGN_FACE
+            var passedMethod = ""
 
             val ratioSelector = ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -408,9 +461,7 @@ fun FaceLivenessScreen(
                     val preview = Preview.Builder()
                         .setResolutionSelector(ratioSelector)
                         .build()
-                        .also {
-                            it.setSurfaceProvider(previewView.surfaceProvider)
-                        }
+                        .also { it.setSurfaceProvider(previewView.surfaceProvider) }
                     val capture = ImageCapture.Builder()
                         .setResolutionSelector(highResCaptureSelector)
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
@@ -423,7 +474,7 @@ fun FaceLivenessScreen(
                         .apply {
                             setAnalyzer(analyzerExecutor) { proxy ->
                                 val now = System.currentTimeMillis()
-                                if (now - lastProcessedMs < 130L || verificationCompleted || isCapturingPhoto) {
+                                if (now - lastProcessedMs < 120L || verificationCompleted || isCapturingPhoto) {
                                     proxy.close()
                                     return@setAnalyzer
                                 }
@@ -443,8 +494,8 @@ fun FaceLivenessScreen(
                                 detector.process(input)
                                     .addOnSuccessListener(mainExecutor) { faces ->
                                         if (verificationCompleted || isCapturingPhoto) return@addOnSuccessListener
+                                        lastSharpnessScore = quality.sharpness
 
-                                        // Adapt exposure gently if lighting is overly bright/washed out
                                         runCatching {
                                             val cam = boundCamera
                                             if (cam != null) {
@@ -461,7 +512,8 @@ fun FaceLivenessScreen(
                                         }
 
                                         if (quality.meanLuma < 45.0) {
-                                            stableHoldCount = 0
+                                            alignedHoldFrames = 0
+                                            straightCaptureFrames = 0
                                             faceReady = false
                                             isTooCloseOrBad = true
                                             detectedFaceNorm = null
@@ -471,7 +523,8 @@ fun FaceLivenessScreen(
                                         }
 
                                         if (quality.meanLuma > 218.0) {
-                                            stableHoldCount = 0
+                                            alignedHoldFrames = 0
+                                            straightCaptureFrames = 0
                                             faceReady = false
                                             isTooCloseOrBad = true
                                             detectedFaceNorm = null
@@ -481,22 +534,24 @@ fun FaceLivenessScreen(
                                         }
 
                                         if (faces.isEmpty()) {
-                                            stableHoldCount = 0
+                                            alignedHoldFrames = 0
+                                            straightCaptureFrames = 0
                                             faceReady = false
                                             isTooCloseOrBad = false
                                             detectedFaceNorm = null
                                             scanProgress = 0f
-                                            liveHint = "Position your face inside the circle"
+                                            liveHint = "Position your face inside the oval"
                                             return@addOnSuccessListener
                                         }
 
                                         if (faces.size > 1) {
-                                            stableHoldCount = 0
+                                            alignedHoldFrames = 0
+                                            straightCaptureFrames = 0
                                             faceReady = false
                                             isTooCloseOrBad = true
                                             detectedFaceNorm = null
                                             scanProgress = 0.12f
-                                            liveHint = "Only one face should be visible"
+                                            liveHint = "Multiple faces detected — only one person allowed"
                                             return@addOnSuccessListener
                                         }
 
@@ -512,7 +567,6 @@ fun FaceLivenessScreen(
                                         val rightEyeOpen = face.rightEyeOpenProbability ?: 0.85f
                                         val landmarksOk = hasAllFaceLandmarks(face)
 
-                                        // Mirror horizontally for front preview normalized display
                                         val normLeft = 1f - (box.right.toFloat() / imgW.coerceAtLeast(1))
                                         val normRight = 1f - (box.left.toFloat() / imgW.coerceAtLeast(1))
                                         val normTop = box.top.toFloat() / imgH.coerceAtLeast(1)
@@ -524,7 +578,6 @@ fun FaceLivenessScreen(
                                             normBottom.coerceIn(0f, 1f)
                                         )
 
-                                        // Continuously lock AE/AF metering on the centered face region
                                         if (now - lastMeteredMs > 1800L) {
                                             lastMeteredMs = now
                                             runCatching {
@@ -543,69 +596,135 @@ fun FaceLivenessScreen(
                                             }
                                         }
 
+                                        // Basic framing & obstruction guard across all stages
                                         when {
-                                            sizeFrac > 0.62f -> {
-                                                stableHoldCount = 0
+                                            sizeFrac > 0.65f -> {
                                                 faceReady = false
                                                 isTooCloseOrBad = true
-                                                scanProgress = 0.18f
                                                 liveHint = "Too close — move back slightly"
+                                                return@addOnSuccessListener
                                             }
-                                            sizeFrac < 0.22f -> {
-                                                stableHoldCount = 0
+                                            sizeFrac < 0.20f -> {
                                                 faceReady = false
                                                 isTooCloseOrBad = false
-                                                scanProgress = 0.18f
                                                 liveHint = "Move slightly closer to camera"
+                                                return@addOnSuccessListener
                                             }
-                                            cx !in 0.30f..0.70f || cy !in 0.25f..0.72f -> {
-                                                stableHoldCount = 0
+                                            cx !in 0.28f..0.72f || cy !in 0.24f..0.74f -> {
                                                 faceReady = false
                                                 isTooCloseOrBad = false
-                                                scanProgress = 0.25f
-                                                liveHint = "Center your face inside the circle"
+                                                liveHint = "Center your face inside the oval guide"
+                                                return@addOnSuccessListener
                                             }
                                             !landmarksOk -> {
-                                                stableHoldCount = 0
                                                 faceReady = false
                                                 isTooCloseOrBad = true
-                                                scanProgress = 0.30f
-                                                liveHint = "Keep eyes, nose, and mouth clearly visible"
+                                                liveHint = "Obstruction detected — uncover eyes, nose & mouth"
+                                                return@addOnSuccessListener
                                             }
-                                            yaw > 11f || pitch > 11f || roll > 11f -> {
-                                                stableHoldCount = 0
-                                                faceReady = false
-                                                isTooCloseOrBad = false
-                                                scanProgress = 0.38f
-                                                liveHint = "Look straight ahead at the camera"
+                                        }
+
+                                        when (currentStage) {
+                                            LivenessStage.ALIGN_FACE -> {
+                                                if (yaw > 12f || pitch > 12f || roll > 12f) {
+                                                    alignedHoldFrames = 0
+                                                    faceReady = false
+                                                    isTooCloseOrBad = false
+                                                    scanProgress = 0.18f
+                                                    liveHint = "Look straight ahead to begin liveness check"
+                                                } else {
+                                                    alignedHoldFrames++
+                                                    faceReady = true
+                                                    isTooCloseOrBad = false
+                                                    scanProgress = (0.18f + alignedHoldFrames * 0.05f).coerceAtMost(0.32f)
+                                                    liveHint = "Face aligned — preparing active liveness check..."
+                                                    if (alignedHoldFrames >= 3) {
+                                                        currentStage = LivenessStage.ACTIVE_CHALLENGE
+                                                        livenessStage = LivenessStage.ACTIVE_CHALLENGE
+                                                        sawEyesOpenBeforeBlink = leftEyeOpen >= 0.55f && rightEyeOpen >= 0.55f
+                                                        sawEyesClosedDuringBlink = false
+                                                        sawHeadTurned = false
+                                                    }
+                                                }
                                             }
-                                            leftEyeOpen < 0.45f || rightEyeOpen < 0.45f -> {
-                                                stableHoldCount = 0
-                                                faceReady = false
-                                                isTooCloseOrBad = false
-                                                scanProgress = 0.44f
-                                                liveHint = "Keep both eyes clearly open"
-                                            }
-                                            quality.sharpness < 5.5 -> {
-                                                stableHoldCount = (stableHoldCount - 1).coerceAtLeast(0)
-                                                faceReady = false
-                                                isTooCloseOrBad = false
-                                                scanProgress = 0.50f
-                                                liveHint = "Hold still for a sharp photo"
-                                            }
-                                            else -> {
-                                                stableHoldCount++
+
+                                            LivenessStage.ACTIVE_CHALLENGE -> {
                                                 faceReady = true
                                                 isTooCloseOrBad = false
-                                                val p = (stableHoldCount / 6f).coerceIn(0.2f, 1f)
-                                                scanProgress = p
-                                                liveHint = if (p >= 1f) {
-                                                    "Taking clear photo..."
-                                                } else {
-                                                    "Hold steady... ${(p * 100).roundToInt()}%"
+                                                scanProgress = 0.58f
+
+                                                // Genuine active Blink transition: Open -> Closed -> Open
+                                                if (leftEyeOpen >= 0.55f && rightEyeOpen >= 0.55f) {
+                                                    if (sawEyesClosedDuringBlink) {
+                                                        passedMethod = "Blink Verified"
+                                                        livenessMethodPassed = passedMethod
+                                                        currentStage = LivenessStage.CAPTURE_STRAIGHT
+                                                        livenessStage = LivenessStage.CAPTURE_STRAIGHT
+                                                        straightCaptureFrames = 0
+                                                        scanProgress = 0.74f
+                                                        liveHint = "Blink verified! Hold straight & open eyes..."
+                                                        return@addOnSuccessListener
+                                                    }
+                                                    sawEyesOpenBeforeBlink = true
+                                                } else if (sawEyesOpenBeforeBlink && leftEyeOpen < 0.28f && rightEyeOpen < 0.28f) {
+                                                    sawEyesClosedDuringBlink = true
+                                                    liveHint = "Now open both eyes..."
+                                                    return@addOnSuccessListener
                                                 }
-                                                if (stableHoldCount >= 6) {
-                                                    captureStraightPortrait()
+
+                                                // Genuine active Head Movement transition: Turn >= 14 deg -> Return straight
+                                                if (yaw >= 14f) {
+                                                    sawHeadTurned = true
+                                                    scanProgress = 0.68f
+                                                    liveHint = "Good! Now look straight back at the camera"
+                                                } else if (sawHeadTurned && yaw <= 9f) {
+                                                    passedMethod = "Head Motion Verified"
+                                                    livenessMethodPassed = passedMethod
+                                                    currentStage = LivenessStage.CAPTURE_STRAIGHT
+                                                    livenessStage = LivenessStage.CAPTURE_STRAIGHT
+                                                    straightCaptureFrames = 0
+                                                    scanProgress = 0.74f
+                                                    liveHint = "Liveness verified! Hold still for crisp selfie..."
+                                                } else {
+                                                    liveHint = "Blink once OR turn your head slightly left/right"
+                                                }
+                                            }
+
+                                            LivenessStage.CAPTURE_STRAIGHT -> {
+                                                when {
+                                                    yaw > 11f || pitch > 11f || roll > 11f -> {
+                                                        straightCaptureFrames = 0
+                                                        faceReady = false
+                                                        liveHint = "Look straight ahead at the camera"
+                                                    }
+                                                    leftEyeOpen < 0.45f || rightEyeOpen < 0.45f -> {
+                                                        straightCaptureFrames = 0
+                                                        faceReady = false
+                                                        liveHint = "Keep both eyes clearly open"
+                                                    }
+                                                    quality.sharpness < 5.2 -> {
+                                                        straightCaptureFrames = (straightCaptureFrames - 1).coerceAtLeast(0)
+                                                        faceReady = false
+                                                        liveHint = "Hold still — image looks slightly blurry"
+                                                    }
+                                                    else -> {
+                                                        straightCaptureFrames++
+                                                        faceReady = true
+                                                        val p = (0.74f + (straightCaptureFrames / 4f) * 0.26f).coerceIn(0.74f, 1f)
+                                                        scanProgress = p
+                                                        liveHint = if (p >= 1f) {
+                                                            "Capturing verified live selfie..."
+                                                        } else {
+                                                            "Hold steady... ${(p * 100).roundToInt()}%"
+                                                        }
+                                                        if (straightCaptureFrames >= 4) {
+                                                            captureStraightPortrait(
+                                                                activeLivenessPassed = true,
+                                                                activeMethod = passedMethod,
+                                                                sharpness = quality.sharpness
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -652,33 +771,32 @@ fun FaceLivenessScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Single Circular Aperture with Animated Sweep Progress Ring + Subtle Live Face Corners
         val ringColor = when {
             isTooCloseOrBad -> ErrorRed
-            faceReady -> SuccessGreen
+            livenessStage == LivenessStage.CAPTURE_STRAIGHT && faceReady -> SuccessGreen
+            faceReady -> ZulvazaOrange
             else -> ZulvazaOrange
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val circleDiameter = min(size.width * 0.70f, size.height * 0.44f)
-            val left = (size.width - circleDiameter) / 2f
-            val top = (size.height - circleDiameter) / 2f - size.height * 0.03f
-            val circleRect = Rect(left, top, left + circleDiameter, top + circleDiameter)
-            val circlePath = Path().apply { addOval(circleRect) }
+            val ovalW = min(size.width * 0.68f, size.height * 0.40f)
+            val ovalH = ovalW * 1.26f
+            val left = (size.width - ovalW) / 2f
+            val top = (size.height - ovalH) / 2f - size.height * 0.04f
+            val ovalRect = Rect(left, top, left + ovalW, top + ovalH)
+            val ovalPath = Path().apply { addOval(ovalRect) }
 
-            clipPath(circlePath, clipOp = ClipOp.Difference) {
+            clipPath(ovalPath, clipOp = ClipOp.Difference) {
                 drawRect(Color(0xFF060B14).copy(alpha = 0.84f))
             }
 
-            // Track circle outline
             drawOval(
-                color = Color.White.copy(alpha = 0.25f),
+                color = Color.White.copy(alpha = 0.24f),
                 topLeft = Offset(left, top),
-                size = Size(circleDiameter, circleDiameter),
+                size = Size(ovalW, ovalH),
                 style = Stroke(width = 4.dp.toPx())
             )
 
-            // Animated Sweep Ring
             val arcPad = 6.dp.toPx()
             drawArc(
                 color = ringColor,
@@ -686,17 +804,16 @@ fun FaceLivenessScreen(
                 sweepAngle = 360f * animatedProgress,
                 useCenter = false,
                 topLeft = Offset(left - arcPad, top - arcPad),
-                size = Size(circleDiameter + arcPad * 2f, circleDiameter + arcPad * 2f),
+                size = Size(ovalW + arcPad * 2f, ovalH + arcPad * 2f),
                 style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
             )
 
-            // Subtle corner reticle on locked face
             val fRect = detectedFaceNorm
             if (fRect != null && faceReady) {
-                val fx1 = (fRect.left * size.width).coerceIn(left, left + circleDiameter)
-                val fy1 = (fRect.top * size.height).coerceIn(top, top + circleDiameter)
-                val fx2 = (fRect.right * size.width).coerceIn(left, left + circleDiameter)
-                val fy2 = (fRect.bottom * size.height).coerceIn(top, top + circleDiameter)
+                val fx1 = (fRect.left * size.width).coerceIn(left, left + ovalW)
+                val fy1 = (fRect.top * size.height).coerceIn(top, top + ovalH)
+                val fx2 = (fRect.right * size.width).coerceIn(left, left + ovalW)
+                val fy2 = (fRect.bottom * size.height).coerceIn(top, top + ovalH)
                 val corner = 14.dp.toPx()
                 val strokeW = 2.4.dp.toPx()
                 if (fx2 - fx1 > 32f && fy2 - fy1 > 32f) {
@@ -712,7 +829,7 @@ fun FaceLivenessScreen(
             }
         }
 
-        // Minimal Top Header: Close + Clean Circular Scan Title/Percentage Pill
+        // Top Header + Active Liveness Stage Pill
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -732,7 +849,7 @@ fun FaceLivenessScreen(
             }
 
             Surface(
-                color = Color(0xFF0F172A).copy(alpha = 0.84f),
+                color = Color(0xFF0F172A).copy(alpha = 0.86f),
                 shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, ringColor.copy(alpha = 0.6f))
             ) {
@@ -743,8 +860,13 @@ fun FaceLivenessScreen(
                     Icon(Icons.Default.Face, contentDescription = null, tint = ringColor, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     val pct = (animatedProgress * 100).roundToInt().coerceIn(0, 100)
+                    val stageText = when (livenessStage) {
+                        LivenessStage.ALIGN_FACE -> "Step 1: Center Face"
+                        LivenessStage.ACTIVE_CHALLENGE -> "Step 2: Liveness ($pct%)"
+                        LivenessStage.CAPTURE_STRAIGHT -> "Step 3: Capture ($pct%)"
+                    }
                     Text(
-                        text = if (pct > 0) "Face Scan • $pct%" else "Face Verification",
+                        text = stageText,
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
@@ -756,28 +878,56 @@ fun FaceLivenessScreen(
             Spacer(modifier = Modifier.size(48.dp))
         }
 
-        // Minimal Bottom Floating Status Pill
-        Surface(
-            color = Color(0xFF0F172A).copy(alpha = 0.88f),
-            shape = RoundedCornerShape(50),
-            border = BorderStroke(1.dp, ringColor.copy(alpha = 0.55f)),
+        // Bottom Guidance + Manual Capture Button (enabled once Active Liveness passes!)
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .widthIn(max = 480.dp)
-                .padding(horizontal = 24.dp, vertical = 34.dp)
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = cameraError ?: liveHint,
-                color = when {
-                    cameraError != null || isTooCloseOrBad -> Color(0xFFFCA5A5)
-                    faceReady -> Color(0xFF86EFAC)
-                    else -> Color.White
-                },
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-            )
+            Surface(
+                color = Color(0xFF0F172A).copy(alpha = 0.90f),
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, ringColor.copy(alpha = 0.6f))
+            ) {
+                Text(
+                    text = cameraError ?: liveHint,
+                    color = when {
+                        cameraError != null || isTooCloseOrBad -> Color(0xFFFCA5A5)
+                        livenessStage == LivenessStage.CAPTURE_STRAIGHT && faceReady -> Color(0xFF86EFAC)
+                        else -> Color.White
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp)
+                )
+            }
+
+            if (livenessStage == LivenessStage.CAPTURE_STRAIGHT) {
+                Button(
+                    onClick = {
+                        captureStraightPortrait(
+                            activeLivenessPassed = true,
+                            activeMethod = livenessMethodPassed,
+                            sharpness = lastSharpnessScore
+                        )
+                    },
+                    enabled = !isCapturingPhoto && imageCapture != null,
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = Color.White),
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("face_manual_capture_button")
+                ) {
+                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Capture Selfie Now", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -790,7 +940,8 @@ private data class FaceFrameQuality(
 private fun hasAllFaceLandmarks(face: Face): Boolean {
     return face.getLandmark(FaceLandmark.LEFT_EYE) != null &&
         face.getLandmark(FaceLandmark.RIGHT_EYE) != null &&
-        face.getLandmark(FaceLandmark.NOSE_BASE) != null
+        face.getLandmark(FaceLandmark.NOSE_BASE) != null &&
+        face.getLandmark(FaceLandmark.MOUTH_BOTTOM) != null
 }
 
 private fun evaluateFaceFrameQuality(proxy: ImageProxy): FaceFrameQuality {
