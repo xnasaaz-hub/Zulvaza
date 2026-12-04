@@ -12,7 +12,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 data class ReleaseApkAssetCandidate(
     val name: String,
@@ -52,12 +51,13 @@ sealed class AppUpdateStatus {
 
 object GitHubUpdateManager {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val client: OkHttpClient = ZulvazaHttpClientFactory.create(
+        connectTimeoutSec = 20L,
+        readTimeoutSec = 60L,
+        writeTimeoutSec = 30L,
+        pingIntervalSec = 20L,
+        followRedirects = true
+    )
 
     suspend fun checkLatestRelease(repoSlug: String): GitHubReleaseInfo = withContext(Dispatchers.IO) {
         val cleanSlug = repoSlug.trim()

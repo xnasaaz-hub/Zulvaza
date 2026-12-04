@@ -183,11 +183,6 @@ class MainActivity : ComponentActivity() {
 
             var homeLightOverlayOpen by remember { mutableStateOf(false) }
             val darkStatusBarIcons = when {
-                state.rootDestination in listOf(
-                    RootDestination.WELCOME,
-                    RootDestination.LOGIN,
-                    RootDestination.SIGNUP
-                ) -> false
                 state.rootDestination == RootDestination.MAIN &&
                     state.activeTab == MainTab.HOME &&
                     !state.isAppLocked &&
@@ -277,7 +272,9 @@ private fun ZulvazaRootContent(
         RootDestination.SIGNUP -> {
             SignUpScreen(
                 otpPendingEmail = state.otpPendingEmail,
+                authErrorMessage = state.authErrorMessage,
                 isBusy = state.isBusy,
+                onClearAuthError = viewModel::clearAuthError,
                 onSignUp = viewModel::signUp,
                 onVerifyOtp = viewModel::verifySignupOtp,
                 onResendOtp = viewModel::resendSignupOtp,
@@ -292,7 +289,9 @@ private fun ZulvazaRootContent(
                 recoveryStep = state.recoveryStep,
                 recoveryEmail = state.recoveryEmail,
                 recoveryErrorMessage = state.recoveryErrorMessage,
+                authErrorMessage = state.authErrorMessage,
                 isBusy = state.isBusy,
+                onClearAuthError = viewModel::clearAuthError,
                 onLogin = viewModel::signIn,
                 onOpenForgotPassword = viewModel::openForgotPassword,
                 onSendPasswordReset = viewModel::sendPasswordResetOtp,

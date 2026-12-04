@@ -220,7 +220,7 @@ fun FaceLivenessScreen(
                                 (verifiedFace.leftEyeOpenProbability ?: 0.85f) >= 0.40f &&
                                 (verifiedFace.rightEyeOpenProbability ?: 0.85f) >= 0.40f
 
-                            if (!isClearPortrait || verifiedFace == null) {
+                            if (!isClearPortrait) {
                                 resetForRetry("Hold steady with eyes open for a clear shot")
                                 return@addOnSuccessListener
                             }

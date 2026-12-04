@@ -2,13 +2,12 @@
 
 -keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod
 
-# Keep app data models and UI state classes
+# Keep app data models, remote payloads, and UI state classes
 -keep class com.example.data.model.** { *; }
--keep class com.example.data.remote.GitHubReleaseInfo { *; }
--keep class com.example.data.remote.ReleaseApkAssetCandidate { *; }
--keep class com.example.data.remote.SelectedReleaseApk { *; }
+-keep class com.example.data.remote.** { *; }
+-keep class org.json.** { *; }
 
-# Keep OkHttp / Conscrypt optional annotations quiet
+# Keep OkHttp / Conscrypt / Coroutines optional annotations quiet
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn javax.annotation.**
@@ -16,6 +15,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+-dontwarn kotlinx.coroutines.**
 
 # ML Kit (Text Recognition + Face Detection)
 -keep class com.google.mlkit.** { *; }

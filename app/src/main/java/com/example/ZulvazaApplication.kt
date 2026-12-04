@@ -7,16 +7,17 @@ import coil.disk.DiskCache
 import coil.key.Keyer
 import coil.memory.MemoryCache
 import coil.request.Options
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
+import com.example.data.remote.ZulvazaHttpClientFactory
 
 class ZulvazaApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
-        val okHttp = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build()
+        val okHttp = ZulvazaHttpClientFactory.create(
+            connectTimeoutSec = 15L,
+            readTimeoutSec = 30L,
+            writeTimeoutSec = 30L,
+            pingIntervalSec = 20L
+        )
 
         return ImageLoader.Builder(this)
             .okHttpClient(okHttp)

@@ -20,17 +20,21 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import com.example.data.model.DeepLinkDestination
 import com.example.data.model.PasswordStrength
+import com.example.data.remote.NetworkReachability
 import com.example.data.remote.SupabaseConfig
+import com.example.data.remote.ZulvazaHttpClientFactory
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.OutputStream
@@ -390,7 +394,14 @@ data class ReverseGeocodeResult(
 )
 
 object LocationHelper {
-    private val httpClient = OkHttpClient()
+    private val httpClient by lazy {
+        ZulvazaHttpClientFactory.create(
+            connectTimeoutSec = 15L,
+            readTimeoutSec = 20L,
+            writeTimeoutSec = 20L,
+            pingIntervalSec = 0L
+        )
+    }
 
     fun isLocationServiceEnabled(context: Context): Boolean {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
@@ -556,39 +567,103 @@ object LocationHelper {
 }
 
 object NetworkMonitor {
-    fun observeIsOnline(context: Context): Flow<Boolean> = callbackFlow {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    @Suppress("DEPRECATION")
+    fun isCurrentlyOnline(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        if (activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            return true
+        }
+        return runCatching {
+            cm.allNetworks.any { net ->
+                val caps = cm.getNetworkCapabilities(net) ?: return@any false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }.getOrDefault(false) || NetworkReachability.wasRecentlyReachable()
+    }
 
-        fun checkCurrent(): Boolean {
-            val net = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(net) ?: return false
-            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    fun observeIsOnline(context: Context): Flow<Boolean> = callbackFlow {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm == null) {
+            trySend(true)
+            awaitClose { }
+            return@callbackFlow
         }
 
-        trySend(checkCurrent())
+        fun hasAnyInternet(): Boolean {
+            val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            if (activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return true
+            }
+            @Suppress("DEPRECATION")
+            return runCatching {
+                cm.allNetworks.any { net ->
+                    val caps = cm.getNetworkCapabilities(net) ?: return@any false
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                }
+            }.getOrDefault(false)
+        }
+
+        var offlineDebounceJob: Job? = null
+
+        fun emitOnlineNow() {
+            offlineDebounceJob?.cancel()
+            offlineDebounceJob = null
+            trySend(true)
+        }
+
+        fun scheduleOfflineCheck() {
+            if (hasAnyInternet()) {
+                emitOnlineNow()
+                return
+            }
+            offlineDebounceJob?.cancel()
+            offlineDebounceJob = launch {
+                delay(1800L)
+                val nowOnline = hasAnyInternet() || NetworkReachability.wasRecentlyReachable(withinMs = 5_000L)
+                trySend(nowOnline)
+            }
+        }
+
+        val initialOnline = hasAnyInternet() || NetworkReachability.wasRecentlyReachable()
+        trySend(initialOnline)
+
+        val reachabilityJob = launch {
+            NetworkReachability.reachabilityEvents.collect {
+                emitOnlineNow()
+            }
+        }
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                trySend(true)
+                emitOnlineNow()
             }
 
             override fun onLost(network: Network) {
-                trySend(checkCurrent())
+                scheduleOfflineCheck()
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                trySend(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    emitOnlineNow()
+                } else {
+                    scheduleOfflineCheck()
+                }
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            cm.registerDefaultNetworkCallback(callback)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                cm.registerDefaultNetworkCallback(callback)
+            }
         }
 
         awaitClose {
-            try {
+            offlineDebounceJob?.cancel()
+            reachabilityJob.cancel()
+            runCatching {
                 cm.unregisterNetworkCallback(callback)
-            } catch (_: Exception) {
             }
         }
     }.distinctUntilChanged()

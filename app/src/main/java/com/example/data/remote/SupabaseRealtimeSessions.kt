@@ -27,8 +27,10 @@ class SupabaseRealtimeSessions(
     private val onCurrentDeviceRevoked: () -> Unit
 ) {
     private val client = OkHttpClient.Builder()
+        .dns(Ipv4FirstDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

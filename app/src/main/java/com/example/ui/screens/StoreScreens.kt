@@ -685,9 +685,10 @@ fun StoreProfileScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Instagram / Facebook-style Bio & About directly below location & handle
-            if (!store?.bio.isNullOrBlank()) {
+            val storeBio = store?.bio
+            if (!storeBio.isNullOrBlank()) {
                 Text(
-                    text = store!!.bio,
+                    text = storeBio,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface

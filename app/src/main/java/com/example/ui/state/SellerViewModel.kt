@@ -144,6 +144,7 @@ data class SellerUiState(
     val recoveryEmail: String = "",
     val recoveryAccessToken: String? = null,
     val recoveryErrorMessage: String? = null,
+    val authErrorMessage: String? = null,
     val isBusy: Boolean = false,
     val isDataLoading: Boolean = false,
     val isOnline: Boolean = true,
@@ -284,8 +285,12 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun clearAuthError() {
+        _uiState.update { it.copy(authErrorMessage = null) }
+    }
+
     fun navigateRoot(dest: RootDestination) {
-        _uiState.update { it.copy(rootDestination = dest) }
+        _uiState.update { it.copy(rootDestination = dest, authErrorMessage = null) }
     }
 
     fun selectTab(tab: MainTab) {
@@ -403,10 +408,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             val cached = sessionStore.loadWorkspaceCache()
-            if (!_uiState.value.isOnline) {
-                openOfflineCachedWorkspace(saved, cached)
-                return@launch
-            }
 
             val validSession = try {
                 if (saved.isExpired()) {
@@ -608,7 +609,9 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     hasAppPin = pinExists,
                     isAppPinEnabled = pinEnabled,
                     showPinSetupPrompt = shouldOfferPin,
+                    isOnline = true,
                     isOfflineMode = false,
+                    authErrorMessage = null,
                     rootDestination = dest,
                     isDataLoading = false,
                     isBusy = false
@@ -772,7 +775,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     fun signUp(email: String, password: String) {
         val cleanEmail = email.trim()
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, authErrorMessage = null) }
             try {
                 val immediateSession = supabase.signUp(cleanEmail, password)
                 if (immediateSession != null) {
@@ -783,6 +786,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             otpPendingEmail = cleanEmail,
                             signupNeedsEmailLoginOtp = true,
+                            authErrorMessage = null,
+                            isOnline = true,
                             isBusy = false
                         )
                     }
@@ -791,14 +796,17 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             otpPendingEmail = cleanEmail,
                             signupNeedsEmailLoginOtp = false,
+                            authErrorMessage = null,
+                            isOnline = true,
                             isBusy = false
                         )
                     }
                 }
                 showToast("6-digit verification code sent to $cleanEmail. Check inbox or spam.")
             } catch (e: Exception) {
-                _uiState.update { it.copy(isBusy = false) }
-                showToast(e.message ?: "Sign up failed", isError = true)
+                val msg = e.message ?: "Sign up failed"
+                _uiState.update { it.copy(isBusy = false, authErrorMessage = msg) }
+                showToast(msg, isError = true)
             }
         }
     }
@@ -806,7 +814,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     fun verifySignupOtp(email: String, code: String) {
         val needsEmailOtp = _uiState.value.signupNeedsEmailLoginOtp
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, authErrorMessage = null) }
             try {
                 val session = if (needsEmailOtp) {
                     supabase.verifyEmailLoginOtp(email, code).session
@@ -821,6 +829,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                             session = session,
                             otpPendingEmail = null,
                             signupNeedsEmailLoginOtp = false,
+                            authErrorMessage = null,
+                            isOnline = true,
                             isBusy = false
                         )
                     }
@@ -828,8 +838,9 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     showToast("Email verified! Complete your seller identity.")
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isBusy = false) }
-                showToast(e.message ?: "Invalid or expired code", isError = true)
+                val msg = e.message ?: "Invalid or expired code"
+                _uiState.update { it.copy(isBusy = false, authErrorMessage = msg) }
+                showToast(msg, isError = true)
             }
         }
     }
@@ -843,20 +854,29 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     supabase.resendSignupOtp(email)
                 }
+                _uiState.update { it.copy(authErrorMessage = null) }
                 showToast("New 6-digit code sent to $email. Check inbox or spam.")
             } catch (e: Exception) {
-                showToast(e.message ?: "Failed to resend code", isError = true)
+                val msg = e.message ?: "Failed to resend code"
+                _uiState.update { it.copy(authErrorMessage = msg) }
+                showToast(msg, isError = true)
             }
         }
     }
 
     fun clearOtpPending() {
-        _uiState.update { it.copy(otpPendingEmail = null, signupNeedsEmailLoginOtp = false) }
+        _uiState.update {
+            it.copy(
+                otpPendingEmail = null,
+                signupNeedsEmailLoginOtp = false,
+                authErrorMessage = null
+            )
+        }
     }
 
     fun signIn(email: String, password: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, authErrorMessage = null) }
             try {
                 val result = supabase.signInWithPassword(email, password)
                 if (result.requiresMfa && result.verifiedTotpFactorId != null) {
@@ -864,6 +884,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             pendingMfaSession = result.session,
                             pendingMfaFactorId = result.verifiedTotpFactorId,
+                            authErrorMessage = null,
+                            isOnline = true,
                             isBusy = false
                         )
                     }
@@ -871,8 +893,9 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     completeSignIn(result.session)
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isBusy = false) }
-                showToast(e.message ?: "Login failed", isError = true)
+                val msg = e.message ?: "Login failed"
+                _uiState.update { it.copy(isBusy = false, authErrorMessage = msg) }
+                showToast(msg, isError = true)
             }
         }
     }
@@ -881,20 +904,33 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         val tempSession = _uiState.value.pendingMfaSession ?: return
         val factorId = _uiState.value.pendingMfaFactorId ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true) }
+            _uiState.update { it.copy(isBusy = true, authErrorMessage = null) }
             try {
                 val elevated = supabase.mfaChallengeAndVerify(tempSession, factorId, code)
-                _uiState.update { it.copy(pendingMfaSession = null, pendingMfaFactorId = null) }
+                _uiState.update {
+                    it.copy(
+                        pendingMfaSession = null,
+                        pendingMfaFactorId = null,
+                        authErrorMessage = null
+                    )
+                }
                 completeSignIn(elevated)
             } catch (e: Exception) {
-                _uiState.update { it.copy(isBusy = false) }
-                showToast(e.message ?: "Invalid authenticator code", isError = true)
+                val msg = e.message ?: "Invalid authenticator code"
+                _uiState.update { it.copy(isBusy = false, authErrorMessage = msg) }
+                showToast(msg, isError = true)
             }
         }
     }
 
     fun cancelLoginMfa() {
-        _uiState.update { it.copy(pendingMfaSession = null, pendingMfaFactorId = null) }
+        _uiState.update {
+            it.copy(
+                pendingMfaSession = null,
+                pendingMfaFactorId = null,
+                authErrorMessage = null
+            )
+        }
     }
 
     fun sendEmailLoginOtp(email: String) {
@@ -1179,7 +1215,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             while (isAppInForeground && _uiState.value.session != null) {
                 kotlinx.coroutines.delay(20_000L)
                 if (!isAppInForeground || _uiState.value.session == null) break
-                if (!_uiState.value.isOnline) continue
                 runCatching {
                     withValidSession { valid ->
                         val dId = sessionStore.getOrCreateDeviceId()
@@ -1198,7 +1233,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                             return@withValidSession
                         }
                         val devices = supabase.fetchSellerSessions(valid, dId)
-                        _uiState.update { it.copy(activeDevices = devices) }
+                        _uiState.update { it.copy(activeDevices = devices, isOnline = true) }
                         evaluateDeviceLoginNotifications(devices, dId, valid.userId)
                     }
                 }
@@ -1212,27 +1247,25 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val deviceId = sessionStore.getOrCreateDeviceId()
             startForegroundSessionSync(activeSession, deviceId)
-            if (_uiState.value.isOnline) {
-                runCatching {
-                    withValidSession { valid ->
-                        val desc = currentDeviceDescriptor()
-                        val res = supabase.recordDeviceSession(
-                            session = valid,
-                            deviceId = deviceId,
-                            online = true,
-                            deviceType = desc.deviceType,
-                            os = desc.os,
-                            browser = desc.browser,
-                            userAgent = desc.userAgent
-                        )
-                        if (res.revoked) {
-                            handleRemoteDeviceRevokedLocked(valid)
-                            return@withValidSession
-                        }
-                        val devices = supabase.fetchSellerSessions(valid, deviceId)
-                        _uiState.update { it.copy(activeDevices = devices) }
-                        evaluateDeviceLoginNotifications(devices, deviceId, valid.userId)
+            runCatching {
+                withValidSession { valid ->
+                    val desc = currentDeviceDescriptor()
+                    val res = supabase.recordDeviceSession(
+                        session = valid,
+                        deviceId = deviceId,
+                        online = true,
+                        deviceType = desc.deviceType,
+                        os = desc.os,
+                        browser = desc.browser,
+                        userAgent = desc.userAgent
+                    )
+                    if (res.revoked) {
+                        handleRemoteDeviceRevokedLocked(valid)
+                        return@withValidSession
                     }
+                    val devices = supabase.fetchSellerSessions(valid, deviceId)
+                    _uiState.update { it.copy(activeDevices = devices, isOnline = true) }
+                    evaluateDeviceLoginNotifications(devices, deviceId, valid.userId)
                 }
             }
         }
@@ -1456,7 +1489,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshNotificationsAndStatusOnResume() {
         if (_uiState.value.session == null) return
-        if (!_uiState.value.isOnline) return
         viewModelScope.launch {
             if (!refreshResumeMutex.tryLock()) return@launch
             try {

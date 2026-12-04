@@ -17,6 +17,7 @@ import com.example.data.model.UserSession
 import com.example.data.model.VerificationEvent
 import com.example.data.model.VerificationStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -27,9 +28,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.ProtocolException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 class SupabaseException(
     message: String,
@@ -44,11 +52,12 @@ enum class PasswordChangeOtpMode {
 
 class SupabaseClient {
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(90, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient = ZulvazaHttpClientFactory.create(
+        connectTimeoutSec = 25L,
+        readTimeoutSec = 45L,
+        writeTimeoutSec = 90L,
+        pingIntervalSec = 20L
+    )
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -76,15 +85,53 @@ class SupabaseClient {
     private fun parseErrorMessage(body: String, fallback: String): String =
         parseErrorDetails(body, fallback).first
 
-    private suspend fun executeRaw(request: Request): Pair<Int, String> = withContext(Dispatchers.IO) {
-        try {
-            client.newCall(request).execute().use { response ->
-                val text = response.body?.string().orEmpty()
-                response.code to text
-            }
-        } catch (e: IOException) {
-            throw SupabaseException("Network error: check your internet connection.")
+    private fun isTransientRetryable(request: Request, error: IOException): Boolean {
+        if (error is SSLException) return false
+        if (request.method.equals("GET", ignoreCase = true) || request.method.equals("HEAD", ignoreCase = true)) {
+            return true
         }
+        val name = error.javaClass.simpleName
+        return error is EOFException ||
+            error is SocketException ||
+            error is ProtocolException ||
+            name.contains("StreamReset", ignoreCase = true) ||
+            name.contains("ConnectionShutdown", ignoreCase = true)
+    }
+
+    private fun mapIoErrorMessage(error: IOException): String {
+        return when (error) {
+            is UnknownHostException,
+            is ConnectException,
+            is NoRouteToHostException -> "Unable to reach ZULVAZA server. Please check your internet connection."
+            is SocketTimeoutException -> "Connection timed out. Please check your signal and try again."
+            is SSLException -> "Secure connection failed. Please check your device date & time."
+            else -> "Connection interrupted. Please try again."
+        }
+    }
+
+    private suspend fun executeRaw(request: Request): Pair<Int, String> = withContext(Dispatchers.IO) {
+        var lastError: IOException? = null
+        for (attempt in 0..1) {
+            try {
+                return@withContext client.newCall(request).execute().use { response ->
+                    NetworkReachability.markServerReachable()
+                    val text = response.body?.string().orEmpty()
+                    response.code to text
+                }
+            } catch (e: IOException) {
+                lastError = e
+                Log.w(
+                    "SupabaseClient",
+                    "HTTP ${request.method} ${request.url.encodedPath} attempt ${attempt + 1} failed: ${e.javaClass.simpleName}: ${e.message}"
+                )
+                if (attempt == 0 && isTransientRetryable(request, e)) {
+                    delay(280L)
+                    continue
+                }
+                break
+            }
+        }
+        throw SupabaseException(mapIoErrorMessage(lastError ?: IOException("Unknown network error")))
     }
 
     private suspend fun executeJson(
@@ -1222,11 +1269,16 @@ class SupabaseClient {
         val signedUrl = createSignedUrl(session, bucket, objectPath, expiresInSec = 600)
             ?: throw SupabaseException("Unable to access stored document")
         val req = Request.Builder().url(signedUrl).get().build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw SupabaseException("Failed to read stored document (${resp.code})", statusCode = resp.code)
+        try {
+            client.newCall(req).execute().use { resp ->
+                NetworkReachability.markServerReachable()
+                if (!resp.isSuccessful) {
+                    throw SupabaseException("Failed to read stored document (${resp.code})", statusCode = resp.code)
+                }
+                resp.body?.bytes() ?: throw SupabaseException("Stored document is empty")
             }
-            resp.body?.bytes() ?: throw SupabaseException("Stored document is empty")
+        } catch (e: IOException) {
+            throw SupabaseException(mapIoErrorMessage(e))
         }
     }
 }
