@@ -620,19 +620,33 @@ class SupabaseClient {
         return decodeJwtClaim(jwt, "aal") ?: "aal1"
     }
 
+    private fun resolveAuthUserId(session: UserSession): String {
+        val jwtSub = decodeJwtClaim(session.accessToken, "sub")
+            ?.takeIf { it.isNotBlank() && it != "null" }
+        return jwtSub ?: session.userId.trim()
+    }
+
     suspend fun getAuthenticatedUserId(session: UserSession): String {
         if (session.accessToken.isBlank()) {
             throw SupabaseException("Seller is not authenticated", statusCode = 401)
         }
-        val resp = executeJson(
-            method = "GET",
-            url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/user",
-            accessToken = session.accessToken
-        )
-        val id = JSONObject(resp).optString("id").takeIf { it.isNotBlank() && it != "null" }
-            ?: session.userId.takeIf { it.isNotBlank() }
-            ?: throw SupabaseException("Seller is not authenticated", statusCode = 401)
-        return id
+        val jwtSub = decodeJwtClaim(session.accessToken, "sub")
+            ?.takeIf { it.isNotBlank() && it != "null" }
+        return try {
+            val resp = executeJson(
+                method = "GET",
+                url = "${SupabaseConfig.SUPABASE_URL}/auth/v1/user",
+                accessToken = session.accessToken
+            )
+            JSONObject(resp).optString("id").takeIf { it.isNotBlank() && it != "null" }
+                ?: jwtSub
+                ?: session.userId.takeIf { it.isNotBlank() }
+                ?: throw SupabaseException("Seller is not authenticated", statusCode = 401)
+        } catch (e: SupabaseException) {
+            if (e.statusCode == 401 || e.statusCode == 403) throw e
+            jwtSub ?: session.userId.takeIf { it.isNotBlank() }
+                ?: throw e
+        }
     }
 
     // ==================== ROLES & VERIFICATION ====================
@@ -874,22 +888,24 @@ class SupabaseClient {
     // ==================== PRODUCTS & DRAFTS ====================
 
     suspend fun fetchProducts(session: UserSession): List<ProductItem> {
+        val authId = resolveAuthUserId(session)
         val resp = executeJson(
             method = "GET",
-            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products?seller_id=eq.${session.userId}&select=*&order=created_at.desc",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products?seller_id=eq.$authId&select=*&order=created_at.desc",
             accessToken = session.accessToken
         )
         val arr = JSONArray(resp)
         return buildList {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                add(parseProduct(obj, session.userId))
+                add(parseProduct(obj, authId))
             }
         }
     }
 
     suspend fun insertProduct(session: UserSession, product: ProductItem): ProductItem {
-        val body = productToJson(session.userId, product)
+        val authId = resolveAuthUserId(session)
+        val body = productToJson(authId, product, includeSellerId = true)
         val resp = executeJson(
             method = "POST",
             url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products",
@@ -898,57 +914,68 @@ class SupabaseClient {
             extraHeaders = mapOf("Prefer" to "return=representation")
         )
         val arr = JSONArray(resp)
-        return if (arr.length() > 0) parseProduct(arr.getJSONObject(0), session.userId) else product
+        return if (arr.length() > 0) parseProduct(arr.getJSONObject(0), authId) else product.copy(sellerId = authId)
     }
 
     suspend fun updateProduct(session: UserSession, product: ProductItem): ProductItem {
-        val body = productToJson(session.userId, product)
+        val authId = resolveAuthUserId(session)
+        val body = productToJson(authId, product, includeSellerId = false)
         val resp = executeJson(
             method = "PATCH",
-            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products?id=eq.${product.id}&seller_id=eq.${session.userId}",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products?id=eq.${product.id}&seller_id=eq.$authId",
             bodyJson = body.toString(),
             accessToken = session.accessToken,
             extraHeaders = mapOf("Prefer" to "return=representation")
         )
         val arr = JSONArray(resp)
-        return if (arr.length() > 0) parseProduct(arr.getJSONObject(0), session.userId) else product
+        return if (arr.length() > 0) parseProduct(arr.getJSONObject(0), authId) else product.copy(sellerId = authId)
     }
 
     suspend fun deleteProduct(session: UserSession, productId: String) {
+        val authId = resolveAuthUserId(session)
         executeJson(
             method = "DELETE",
-            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products?id=eq.$productId&seller_id=eq.${session.userId}",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products?id=eq.$productId&seller_id=eq.$authId",
             accessToken = session.accessToken
         )
     }
 
     suspend fun updateProductStock(session: UserSession, productId: String, newStock: Int): ProductItem? {
+        val authId = resolveAuthUserId(session)
         val body = JSONObject().apply {
             put("stock", newStock.coerceAtLeast(0))
         }
         val resp = executeJson(
             method = "PATCH",
-            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products?id=eq.$productId&seller_id=eq.${session.userId}",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/products?id=eq.$productId&seller_id=eq.$authId",
             bodyJson = body.toString(),
             accessToken = session.accessToken,
             extraHeaders = mapOf("Prefer" to "return=representation")
         )
         val arr = JSONArray(resp)
-        return if (arr.length() > 0) parseProduct(arr.getJSONObject(0), session.userId) else null
+        return if (arr.length() > 0) parseProduct(arr.getJSONObject(0), authId) else null
     }
 
-    private fun productToJson(sellerId: String, product: ProductItem): JSONObject {
-        val images = JSONArray().apply { product.imagePaths.forEach { put(it) } }
+    private fun productToJson(
+        sellerId: String,
+        product: ProductItem,
+        includeSellerId: Boolean = true
+    ): JSONObject {
+        val cleanedImages = product.imagePaths.map { it.trim() }.filter { it.isNotBlank() }
+        val images = JSONArray().apply { cleanedImages.forEach { put(it) } }
         val attrs = JSONObject().apply { product.attributes.forEach { (k, v) -> put(k, v) } }
         return JSONObject().apply {
-            put("seller_id", sellerId)
+            if (includeSellerId) {
+                put("seller_id", sellerId)
+            }
             put("name", product.name.trim())
             put("description", product.description.trim())
             put("price", product.price)
-            put("stock", product.stock)
+            put("stock", product.stock.coerceAtLeast(0))
+            put("status", ProductStatus.PENDING.raw)
             put("image_paths", images)
-            put("video_path", product.videoPath ?: JSONObject.NULL)
-            put("product_code", product.productCode)
+            put("video_path", product.videoPath?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+            put("product_code", product.productCode.trim())
             put("category", product.category.ifBlank { "Electronics" })
             put("attributes", attrs)
         }
@@ -992,16 +1019,17 @@ class SupabaseClient {
     }
 
     suspend fun fetchDrafts(session: UserSession): List<ProductDraft> {
+        val authId = resolveAuthUserId(session)
         val resp = try {
             executeJson(
                 method = "GET",
-                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts?seller_id=eq.${session.userId}&select=*&order=updated_at.desc",
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts?seller_id=eq.$authId&select=*&order=updated_at.desc",
                 accessToken = session.accessToken
             )
         } catch (_: Exception) {
             executeJson(
                 method = "GET",
-                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts?seller_id=eq.${session.userId}&select=*&order=created_at.desc",
+                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts?seller_id=eq.$authId&select=*&order=created_at.desc",
                 accessToken = session.accessToken
             )
         }
@@ -1009,50 +1037,59 @@ class SupabaseClient {
         return buildList {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                add(parseDraft(obj, session.userId))
+                add(parseDraft(obj, authId))
             }
         }
     }
 
     suspend fun saveDraft(session: UserSession, draft: ProductDraft): ProductDraft {
-        val images = JSONArray().apply { draft.imagePaths.forEach { put(it) } }
+        val authId = resolveAuthUserId(session)
+        val images = JSONArray().apply { draft.imagePaths.filter { it.isNotBlank() }.forEach { put(it) } }
         val attrs = JSONObject().apply { draft.attributes.forEach { (k, v) -> put(k, v) } }
-        val payload = JSONObject().apply {
-            put("seller_id", session.userId)
+        val basePayload = JSONObject().apply {
             put("name", draft.name)
             put("description", draft.description)
             put("price", draft.price ?: JSONObject.NULL)
             put("stock", draft.stock ?: JSONObject.NULL)
             put("image_paths", images)
-            put("video_path", draft.videoPath ?: JSONObject.NULL)
+            put("video_path", draft.videoPath?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
             put("category", draft.category.ifBlank { "Electronics" })
             put("attributes", attrs)
         }
-        val resp = if (draft.id.isNotBlank()) {
-            executeJson(
-                method = "PATCH",
-                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts?id=eq.${draft.id}&seller_id=eq.${session.userId}",
-                bodyJson = payload.toString(),
-                accessToken = session.accessToken,
-                extraHeaders = mapOf("Prefer" to "return=representation")
-            )
-        } else {
-            executeJson(
-                method = "POST",
-                url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts",
-                bodyJson = payload.toString(),
-                accessToken = session.accessToken,
-                extraHeaders = mapOf("Prefer" to "return=representation")
-            )
+        if (draft.id.isNotBlank()) {
+            val patched = runCatching {
+                val resp = executeJson(
+                    method = "PATCH",
+                    url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts?id=eq.${draft.id}&seller_id=eq.$authId",
+                    bodyJson = basePayload.toString(),
+                    accessToken = session.accessToken,
+                    extraHeaders = mapOf("Prefer" to "return=representation")
+                )
+                JSONArray(resp)
+            }.getOrNull()
+            if (patched != null && patched.length() > 0) {
+                return parseDraft(patched.getJSONObject(0), authId)
+            }
         }
+        val insertPayload = JSONObject(basePayload.toString()).apply {
+            put("seller_id", authId)
+        }
+        val resp = executeJson(
+            method = "POST",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts",
+            bodyJson = insertPayload.toString(),
+            accessToken = session.accessToken,
+            extraHeaders = mapOf("Prefer" to "return=representation")
+        )
         val arr = JSONArray(resp)
-        return if (arr.length() > 0) parseDraft(arr.getJSONObject(0), session.userId) else draft
+        return if (arr.length() > 0) parseDraft(arr.getJSONObject(0), authId) else draft.copy(sellerId = authId)
     }
 
     suspend fun deleteDraft(session: UserSession, draftId: String) {
+        val authId = resolveAuthUserId(session)
         executeJson(
             method = "DELETE",
-            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts?id=eq.$draftId&seller_id=eq.${session.userId}",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/product_drafts?id=eq.$draftId&seller_id=eq.$authId",
             accessToken = session.accessToken
         )
     }
@@ -1103,11 +1140,12 @@ class SupabaseClient {
         upsert: Boolean = false,
         onProgress: (Float) -> Unit = {}
     ): String = withContext(Dispatchers.IO) {
-        if (session.accessToken.isBlank() || session.userId.isBlank()) {
+        val authId = resolveAuthUserId(session)
+        if (session.accessToken.isBlank() || authId.isBlank()) {
             throw SupabaseException("Seller is not authenticated", statusCode = 401)
         }
         val cleanPath = objectPath.trimStart('/')
-        require(cleanPath.startsWith("${session.userId}/")) {
+        require(cleanPath.startsWith("$authId/")) {
             "Storage path must begin with authenticated seller userId"
         }
         val encodedPath = cleanPath.split("/").joinToString("/") {

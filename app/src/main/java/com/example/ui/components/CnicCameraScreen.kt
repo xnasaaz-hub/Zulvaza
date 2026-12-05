@@ -242,7 +242,7 @@ private fun CnicFlipTransitionScreen(
 
     val rotationYDeg by animateFloatAsState(
         targetValue = if (flipStarted) 180f else 0f,
-        animationSpec = tween(durationMillis = 950, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 580, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "cnicCardFlipRotation"
     )
 
@@ -253,9 +253,9 @@ private fun CnicFlipTransitionScreen(
     }
 
     LaunchedEffect(Unit) {
-        delay(220)
+        delay(100)
         flipStarted = true
-        delay(1300)
+        delay(680)
         onFinished()
     }
 
@@ -382,17 +382,10 @@ private fun CnicFlipTransitionScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Turn your CNIC to the Back side",
+                text = "Flip to Back Side",
                 color = Color.White,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Align back side within the frame for perspective crop & QR/address read...",
-                color = Color.White.copy(alpha = 0.74f),
-                style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
         }
@@ -444,17 +437,13 @@ fun CnicLiveCameraOverlayScreen(
     var showSuccessTick by remember { mutableStateOf(false) }
     var retakeNonce by remember { mutableIntStateOf(0) }
 
-    var pendingReviewCapture by remember { mutableStateOf<CnicCaptureResult?>(null) }
     var detectedQuad by remember { mutableStateOf<CardQuad?>(null) }
     var cardDetectedState by remember { mutableStateOf(false) }
     var featureReadyState by remember { mutableStateOf(false) }
     var qualityReport by remember { mutableStateOf<CnicQualityReport?>(null) }
     var detectedFaceBoxNorm by remember { mutableStateOf<RectF?>(null) }
     var liveHint by remember {
-        mutableStateOf(
-            if (isFrontSide) "Align Pakistani CNIC Front inside the frame"
-            else "Align Pakistani CNIC Back inside the frame"
-        )
+        mutableStateOf("Align CNIC $sideLabel")
     }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -499,7 +488,7 @@ fun CnicLiveCameraOverlayScreen(
 
     fun triggerCapture(hasFaceHint: Boolean, facePosHint: String?, currentQuad: CardQuad?, currentQuality: CnicQualityReport?) {
         val capture = imageCapture ?: return
-        if (isCapturing || isProcessingCapture || pendingReviewCapture != null) return
+        if (isCapturing || isProcessingCapture || showSuccessTick) return
         isCapturing = true
         val vpW = previewSize.width
         val vpH = previewSize.height
@@ -587,12 +576,12 @@ fun CnicLiveCameraOverlayScreen(
                         isCapturing = false
                         isProcessingCapture = false
                         if (processed == null) {
-                            cameraError = "Could not process captured CNIC image. Please retry."
+                            cameraError = "Capture failed. Retry."
                         } else {
                             showSuccessTick = true
-                            delay(350)
+                            delay(240)
                             showSuccessTick = false
-                            pendingReviewCapture = processed
+                            onCaptured(processed)
                         }
                     }
                 }
@@ -619,193 +608,6 @@ fun CnicLiveCameraOverlayScreen(
                 .build()
             cam.cameraControl.startFocusAndMetering(action)
         }
-    }
-
-    // ==================== CAPTURE PREVIEW / RETAKE / CONFIRM STAGE ====================
-    val reviewCapture = pendingReviewCapture
-    if (reviewCapture != null) {
-        val reviewBmp = remember(reviewCapture.jpegBytes) {
-            BitmapFactory.decodeByteArray(reviewCapture.jpegBytes, 0, reviewCapture.jpegBytes.size)
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF060B14))
-                .systemBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = {
-                        pendingReviewCapture = null
-                        retakeNonce++
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Retake CNIC", tint = Color.White)
-                }
-
-                Surface(
-                    color = SuccessGreen.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "CNIC $sideLabel Preview",
-                            color = SuccessGreen,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close scanner", tint = Color.White)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(2.dp, if (reviewCapture.blurScore >= 13.5) SuccessGreen else ZulvazaOrange),
-                color = Color(0xFF0F172A),
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .aspectRatio(85.6f / 54f)
-            ) {
-                if (reviewBmp != null) {
-                    Image(
-                        bitmap = reviewBmp.asImageBitmap(),
-                        contentDescription = "Cropped CNIC $sideLabel preview",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Quality & OCR Diagnostic Card (no guessed values!)
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF111B2E)),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (reviewCapture.blurScore >= 13.5 && reviewCapture.glareRatio <= 0.065) {
-                                Icons.Default.CheckCircle
-                            } else {
-                                Icons.Default.Warning
-                            },
-                            contentDescription = null,
-                            tint = if (reviewCapture.blurScore >= 13.5 && reviewCapture.glareRatio <= 0.065) SuccessGreen else ZulvazaOrange,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = reviewCapture.qualitySummary.ifBlank { "High-Res Card Crop Ready" },
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    if (!reviewCapture.detectedCnicDigits.isNullOrBlank()) {
-                        val validCnic = CnicMatchValidator.isValidPakistaniCnicNumber(reviewCapture.detectedCnicDigits)
-                        Text(
-                            text = "CNIC Detected: ${Formatters.formatCnicDisplay(reviewCapture.detectedCnicDigits)}" +
-                                if (validCnic) " (Valid 13-digit)" else " (Check digits)",
-                            color = if (validCnic) Color(0xFF86EFAC) else ZulvazaOrange,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium
-                        )
-                    } else {
-                        Text(
-                            text = "Check that all Urdu & English text is crisp and readable before confirming.",
-                            color = Color.White.copy(alpha = 0.72f),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-
-                    Text(
-                        text = "Original unmodified card image preserved securely alongside enhanced OCR copy.",
-                        color = Color.White.copy(alpha = 0.56f),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        pendingReviewCapture = null
-                        retakeNonce++
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .weight(0.42f)
-                        .defaultMinSize(minHeight = 52.dp)
-                        .testTag("cnic_retake_button")
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Retake", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-
-                Button(
-                    onClick = {
-                        pendingReviewCapture = null
-                        onCaptured(reviewCapture)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = Color.White),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .weight(0.58f)
-                        .defaultMinSize(minHeight = 52.dp)
-                        .testTag("cnic_confirm_button")
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Confirm $sideLabel", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        return
     }
 
     // ==================== LIVE CAMERA PREVIEW + CV QUAD OVERLAY ====================
@@ -925,7 +727,7 @@ fun CnicLiveCameraOverlayScreen(
                             .apply {
                                 setAnalyzer(analyzerExecutor) { proxy ->
                                     val now = System.currentTimeMillis()
-                                    if (now - lastAnalyzedMs < 220L || isCapturing || isProcessingCapture || showSuccessTick || pendingReviewCapture != null) {
+                                    if (now - lastAnalyzedMs < 220L || isCapturing || isProcessingCapture || showSuccessTick) {
                                         proxy.close()
                                         return@setAnalyzer
                                     }
@@ -1008,7 +810,7 @@ fun CnicLiveCameraOverlayScreen(
                                     proxy.close()
 
                                     mainExecutor.execute {
-                                        if (isCapturing || isProcessingCapture || showSuccessTick || pendingReviewCapture != null) return@execute
+                                        if (isCapturing || isProcessingCapture || showSuccessTick) return@execute
                                         qualityReport = cvReport
                                         detectedQuad = cvReport.detectedQuad
 
@@ -1018,73 +820,69 @@ fun CnicLiveCameraOverlayScreen(
                                                 cardDetectedState = false
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Too dark — move to brighter light or turn on flash"
+                                                liveHint = "Too dark — turn on flash"
                                             }
                                             cvReport.isOverExposed || cvReport.hasGlare -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = cvReport.quadDetected
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Glare detected — tilt card slightly away from light"
+                                                liveHint = "Tilt card to reduce glare"
                                             }
                                             cvReport.hasShadowIssue -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = cvReport.quadDetected
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Uneven shadow on card — move to even lighting"
+                                                liveHint = "Avoid shadows on card"
                                             }
                                             !cardStructureSeen -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = false
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Place all 4 corners of CNIC $sideLabel inside the frame"
+                                                liveHint = "Align CNIC $sideLabel"
                                             }
                                             wrongSideDetected -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = true
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Wrong side detected — flip card to CNIC $sideLabel"
+                                                liveHint = "Show CNIC $sideLabel"
                                             }
                                             isFrontSide && upsideDownFaceDetected && !featureMatched -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = true
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = "Card is upside down — rotate CNIC right-side up"
+                                                liveHint = "Rotate card right-side up"
                                             }
                                             cvReport.isBlurry -> {
                                                 confirmedCardHits = 0
                                                 cardDetectedState = true
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = faceNormRect
-                                                liveHint = "Image blurry — tap screen to focus & hold still"
+                                                liveHint = "Hold still"
                                             }
                                             !featureMatched -> {
                                                 confirmedCardHits = (confirmedCardHits - 1).coerceAtLeast(0)
                                                 cardDetectedState = true
                                                 featureReadyState = false
                                                 detectedFaceBoxNorm = null
-                                                liveHint = if (isFrontSide) {
-                                                    "Keep the CNIC portrait face clear inside the frame"
-                                                } else {
-                                                    "Keep the CNIC Back details & QR code inside the frame"
-                                                }
+                                                liveHint = "Align CNIC $sideLabel"
                                             }
                                             !cvReport.isSteady -> {
                                                 cardDetectedState = true
                                                 featureReadyState = true
                                                 detectedFaceBoxNorm = faceNormRect
-                                                liveHint = "4 corners locked — hold steady for auto-capture..."
+                                                liveHint = "Hold steady..."
                                             }
                                             else -> {
                                                 confirmedCardHits++
                                                 cardDetectedState = true
                                                 featureReadyState = true
                                                 detectedFaceBoxNorm = faceNormRect
-                                                liveHint = "Sharp & aligned! Capturing CNIC $sideLabel..."
+                                                liveHint = "Capturing..."
                                                 if (confirmedCardHits >= 2) {
                                                     triggerCapture(
                                                         hasFaceHint = featureMatched,
@@ -1257,7 +1055,7 @@ fun CnicLiveCameraOverlayScreen(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = ZulvazaOrange)
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text("Aligning & Enhancing Card...", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        Text("Processing...", color = Color.White, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -1439,7 +1237,7 @@ fun CnicLiveCameraOverlayScreen(
                             Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Capture Manually",
+                                text = "Capture",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
                             )

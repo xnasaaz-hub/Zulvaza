@@ -552,4 +552,73 @@ class ExampleUnitTest {
         }
         assertTrue(threwOnWrongKey)
     }
+
+    @Test
+    fun geminiCnicJsonParser_extractsValidEnglishUrduAndRejectsInvalidValues() {
+        val validJson = """
+            {
+              "fullName": "Muhammad Ali Raza",
+              "cnicDigits": "35202-1234567-1",
+              "dateOfBirth": "14.08.1997",
+              "issueDate": "10/04/2021",
+              "expiryDate": "2031-04-10",
+              "gender": "male",
+              "rawText": "ISLAMIC REPUBLIC OF PAKISTAN\nنام محمد علی رضا"
+            }
+        """.trimIndent()
+
+        val parsed = com.example.data.remote.GeminiAiService.parseCnicAiJson(validJson)
+        assertTrue(parsed.usedGemini)
+        assertEquals("Muhammad Ali Raza", parsed.fullName)
+        assertEquals("3520212345671", parsed.cnicDigits)
+        assertEquals("1997-08-14", parsed.dateOfBirth)
+        assertEquals("2021-04-10", parsed.issueDate)
+        assertEquals("2031-04-10", parsed.expiryDate)
+        assertEquals("male", parsed.gender)
+
+        val invalidJson = """
+            {
+              "fullName": "null",
+              "cnicDigits": "1111111111111",
+              "dateOfBirth": "",
+              "issueDate": "unreadable",
+              "expiryDate": "",
+              "gender": "unknown",
+              "rawText": ""
+            }
+        """.trimIndent()
+
+        val parsedInvalid = com.example.data.remote.GeminiAiService.parseCnicAiJson(invalidJson)
+        assertTrue(parsedInvalid.usedGemini)
+        assertEquals("", parsedInvalid.fullName)
+        assertEquals("", parsedInvalid.cnicDigits)
+        assertEquals("", parsedInvalid.dateOfBirth)
+        assertEquals("", parsedInvalid.issueDate)
+        assertEquals("", parsedInvalid.expiryDate)
+        assertEquals("", parsedInvalid.gender)
+
+        val shortCnic = """{"cnicDigits": "352021234567"}"""
+        assertEquals("", com.example.data.remote.GeminiAiService.parseCnicAiJson(shortCnic).cnicDigits)
+    }
+
+    @Test
+    fun geminiProductCopyJsonParser_extractsSuggestionsAndRejectsEmptyOutput() {
+        val validJson = """
+            {
+              "suggestedTitle": "Handcrafted Leather Wallet for Men",
+              "suggestedDescription": "Made from full-grain leather with neat stitching and 6 card slots for everyday carry."
+            }
+        """.trimIndent()
+        val result = com.example.data.remote.GeminiAiService.parseProductCopyAiJson(validJson)
+        assertEquals("Handcrafted Leather Wallet for Men", result.suggestedTitle)
+        assertTrue(result.suggestedDescription.contains("full-grain leather"))
+
+        var threwOnEmpty = false
+        try {
+            com.example.data.remote.GeminiAiService.parseProductCopyAiJson("""{"suggestedTitle": "", "suggestedDescription": ""}""")
+        } catch (_: IllegalArgumentException) {
+            threwOnEmpty = true
+        }
+        assertTrue(threwOnEmpty)
+    }
 }

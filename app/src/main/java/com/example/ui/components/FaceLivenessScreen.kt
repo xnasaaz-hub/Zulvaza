@@ -253,15 +253,17 @@ fun FaceLivenessScreen(
                             val enhanced = enhancePortraitClarity(cropped)
                             val portraitBytes = compressPortraitJpegUnder5Mb(enhanced)
 
-                            capturedResult = FaceLivenessCaptureResult(
+                            val result = FaceLivenessCaptureResult(
                                 portraitJpegBytes = portraitBytes,
                                 originalSelfieBytes = originalFullBytes,
                                 livenessPassed = true,
-                                livenessMethod = activeMethod.ifBlank { "Active Blink/Head Liveness" },
+                                livenessMethod = activeMethod.ifBlank { "Blink/Head Motion" },
                                 blurScore = sharpness
                             )
+                            capturedResult = result
                             isCapturingPhoto = false
                             verificationCompleted = true
+                            onVerified(result)
                         }
                         .addOnFailureListener(ContextCompat.getMainExecutor(context)) {
                             resetForRetry("Face clarity check failed — try again in bright light")
@@ -329,97 +331,23 @@ fun FaceLivenessScreen(
             return@Box
         }
 
-        val readyCapture = capturedResult
-        if (verificationCompleted && readyCapture != null) {
-            val previewBmp = remember(readyCapture.portraitJpegBytes) {
-                BitmapFactory.decodeByteArray(
-                    readyCapture.portraitJpegBytes,
-                    0,
-                    readyCapture.portraitJpegBytes.size
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
+        if (verificationCompleted && capturedResult != null) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    color = SuccessGreen.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, SuccessGreen)
+                    color = SuccessGreen,
+                    shape = CircleShape,
+                    modifier = Modifier.size(88.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Liveness Verified • ${readyCapture.livenessMethod}",
-                            color = SuccessGreen,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.labelLarge
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Face verified",
+                            tint = Color.White,
+                            modifier = Modifier.size(44.dp)
                         )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                if (previewBmp != null) {
-                    Image(
-                        bitmap = previewBmp.asImageBitmap(),
-                        contentDescription = "Verified live selfie portrait",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(224.dp)
-                            .clip(CircleShape)
-                            .border(4.dp, SuccessGreen, CircleShape)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "Original full-resolution selfie preserved for biometric CNIC comparison.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(26.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 480.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { resetForRetry("Center your face inside the oval guide") },
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                        modifier = Modifier
-                            .weight(0.4f)
-                            .defaultMinSize(minHeight = 52.dp)
-                            .testTag("face_retake_button")
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Retake", color = Color.White, maxLines = 1)
-                    }
-                    Button(
-                        onClick = { onVerified(readyCapture) },
-                        colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(0.6f)
-                            .defaultMinSize(minHeight = 52.dp)
-                            .testTag("use_verified_face_button")
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Confirm Selfie", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -859,11 +787,10 @@ fun FaceLivenessScreen(
                 ) {
                     Icon(Icons.Default.Face, contentDescription = null, tint = ringColor, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    val pct = (animatedProgress * 100).roundToInt().coerceIn(0, 100)
                     val stageText = when (livenessStage) {
-                        LivenessStage.ALIGN_FACE -> "Step 1: Center Face"
-                        LivenessStage.ACTIVE_CHALLENGE -> "Step 2: Liveness ($pct%)"
-                        LivenessStage.CAPTURE_STRAIGHT -> "Step 3: Capture ($pct%)"
+                        LivenessStage.ALIGN_FACE -> "Center Face"
+                        LivenessStage.ACTIVE_CHALLENGE -> "Liveness"
+                        LivenessStage.CAPTURE_STRAIGHT -> "Capturing"
                     }
                     Text(
                         text = stageText,
@@ -925,7 +852,7 @@ fun FaceLivenessScreen(
                 ) {
                     Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Capture Selfie Now", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text("Capture", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
             }
         }

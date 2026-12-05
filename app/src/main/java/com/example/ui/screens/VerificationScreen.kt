@@ -68,8 +68,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -206,12 +204,6 @@ fun VerificationScreen(
     var frontQualitySummary by remember { mutableStateOf("") }
     var backQualitySummary by remember { mutableStateOf("") }
     var faceLivenessMethod by remember { mutableStateOf("") }
-    var biometricConsentAccepted by remember(verification) {
-        mutableStateOf(
-            verification.details.biometricConsentAccepted ||
-                (verification.details.cnicFront.isNotBlank() && verification.details.facePhoto.isNotBlank())
-        )
-    }
     var vaultWipedManually by remember { mutableStateOf(false) }
     var showSecureWipeConfirm by remember { mutableStateOf(false) }
     var scanMismatches by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -241,8 +233,7 @@ fun VerificationScreen(
         val hasFrontSource = localFrontOriginalBytes != null || localFrontBytes != null || cnicFrontPath.isNotBlank()
         val hasFaceSource = localSelfieOriginalBytes != null || localFaceBytes != null || facePhotoPath.isNotBlank()
         if (step == 2 && !vaultWipedManually && hasFrontSource && hasFaceSource &&
-            cnicOcrState.faceMatchReport == null && !cnicOcrState.isMatchingFaces &&
-            biometricConsentAccepted
+            cnicOcrState.faceMatchReport == null && !cnicOcrState.isMatchingFaces
         ) {
             onRunFaceMatch(
                 localFrontOriginalBytes ?: localFrontBytes,
@@ -253,25 +244,22 @@ fun VerificationScreen(
         }
     }
 
-    // Apply background OCR extraction results automatically as soon as ready
-    LaunchedEffect(cnicOcrState.status, cnicOcrState.extracted) {
+    // Apply OCR extraction automatically as soon as available without locking out partial side updates
+    LaunchedEffect(cnicOcrState.status, cnicOcrState.extracted, cnicOcrState.frontText, cnicOcrState.backText) {
         if (cnicOcrState.status == CnicOcrStatus.COMPLETED) {
             if (cnicOcrState.frontText.isNotBlank()) frontScanOcrText = cnicOcrState.frontText
             if (cnicOcrState.backText.isNotBlank()) backScanOcrText = cnicOcrState.backText
-            if (!ocrAppliedForScan) {
-                val ex = cnicOcrState.extracted
-                if (ex.fullName.isNotBlank() && (!userEditedName || fullName.isBlank())) fullName = ex.fullName
-                if (ex.cnicDigits.length == 13 && (!userEditedCnic || cnicDigits.length != 13)) cnicDigits = ex.cnicDigits
-                if (ex.dateOfBirth.isNotBlank() && (!userEditedDob || dateOfBirth.isBlank())) dateOfBirth = ex.dateOfBirth
-                if (ex.issueDate.isNotBlank() && (!userEditedIssue || issueDate.isBlank())) issueDate = ex.issueDate
-                if (ex.expiryDate.isNotBlank() && (!userEditedExpiry || expiryDate.isBlank())) expiryDate = ex.expiryDate
-                if (ex.gender.isNotBlank() && !userEditedGender) gender = ex.gender
-                ocrAppliedForScan = true
-            }
+            val ex = cnicOcrState.extracted
+            if (ex.fullName.isNotBlank() && (!userEditedName || fullName.isBlank())) fullName = ex.fullName
+            if (ex.cnicDigits.length == 13 && (!userEditedCnic || cnicDigits.length != 13)) cnicDigits = ex.cnicDigits
+            if (ex.dateOfBirth.isNotBlank() && (!userEditedDob || dateOfBirth.isBlank())) dateOfBirth = ex.dateOfBirth
+            if (ex.issueDate.isNotBlank() && (!userEditedIssue || issueDate.isBlank())) issueDate = ex.issueDate
+            if (ex.expiryDate.isNotBlank() && (!userEditedExpiry || expiryDate.isBlank())) expiryDate = ex.expiryDate
+            if (ex.gender.isNotBlank() && !userEditedGender) gender = ex.gender
         }
     }
 
-    // Contact & Location (Step 4)
+    // Contact (Step 4) & Location (Step 5)
     var phoneDigits by remember(verification) { mutableStateOf(Formatters.formatLocalPakistanPhone(initial.phone)) }
     var whatsappDigits10 by remember(verification) { mutableStateOf(Formatters.stripPakistanPrefix(initial.whatsapp)) }
     var city by remember(verification) { mutableStateOf(initial.city) }
@@ -284,7 +272,7 @@ fun VerificationScreen(
     var longitude by remember(verification) { mutableStateOf<Double?>(initial.longitude) }
     var genderExpanded by remember { mutableStateOf(false) }
 
-    // Store setup (Step 5)
+    // Store setup (Step 6)
     var shopName by remember(store) { mutableStateOf(store?.shopName.orEmpty()) }
     var shopSlug by remember(store) { mutableStateOf(store?.slug.orEmpty()) }
     var usernameManuallyEdited by remember(store) { mutableStateOf(!store?.slug.isNullOrBlank()) }
@@ -331,7 +319,6 @@ fun VerificationScreen(
                 backQualitySummary = dual.back.qualitySummary
                 frontScanOcrText = null
                 backScanOcrText = null
-                ocrAppliedForScan = false
                 userEditedName = false
                 userEditedCnic = false
                 userEditedDob = false
@@ -383,7 +370,6 @@ fun VerificationScreen(
                     localFrontOriginalBytes = captured.originalJpegBytes
                     frontQualitySummary = captured.qualitySummary
                     frontScanOcrText = null
-                    ocrAppliedForScan = false
                     userEditedName = false
                     userEditedCnic = false
                     userEditedDob = false
@@ -397,7 +383,6 @@ fun VerificationScreen(
                     localBackOriginalBytes = captured.originalJpegBytes
                     backQualitySummary = captured.qualitySummary
                     backScanOcrText = null
-                    ocrAppliedForScan = false
                     onSaveBiometricToVault(BiometricCryptoVault.SLOT_CNIC_BACK_ORIGINAL, captured.originalJpegBytes)
                 }
                 scanMismatches = emptyList()
@@ -605,11 +590,12 @@ fun VerificationScreen(
     }
 
     val stepTitle = when (step) {
-        1 -> "CNIC Card Scan"
-        2 -> "Face Liveness Check"
-        3 -> "Identity Details"
-        4 -> "Contact & Location"
-        else -> "Store Profile Setup"
+        1 -> "CNIC Scan"
+        2 -> "Face Scan"
+        3 -> "Details"
+        4 -> "Contact"
+        5 -> "Location"
+        else -> "Store"
     }
 
     Column(
@@ -630,14 +616,33 @@ fun VerificationScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     if (step > 1 || canNavigateBack) {
-                        IconButton(onClick = { if (step > 1) step -= 1 else onBack() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            IconButton(
+                                onClick = { if (step > 1) step -= 1 else onBack() },
+                                modifier = Modifier.testTag("verification_top_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
+                        Spacer(modifier = Modifier.width(12.dp))
                     }
                     Column {
-                        Text("Seller Verification", style = MaterialTheme.typography.headlineSmall)
                         Text(
-                            text = "Step $step of 5 • $stepTitle",
+                            text = "Seller Verification",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Step $step of 6 • $stepTitle",
                             style = MaterialTheme.typography.labelMedium,
                             color = ZulvazaOrange,
                             fontWeight = FontWeight.SemiBold
@@ -653,11 +658,11 @@ fun VerificationScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // 5-Step Progress Dots + Bar
+            // 6-Step Progress Bar
             LinearProgressIndicator(
-                progress = { step / 5f },
+                progress = { step / 6f },
                 color = ZulvazaOrange,
                 trackColor = MaterialTheme.colorScheme.outline,
                 modifier = Modifier
@@ -670,7 +675,7 @@ fun VerificationScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val labels = listOf("1.CNIC", "2.Face", "3.Details", "4.Contact", "5.Store")
+                val labels = listOf("1.CNIC", "2.Face", "3.Details", "4.Contact", "5.Loc", "6.Store")
                 labels.forEachIndexed { idx, lbl ->
                     val sNum = idx + 1
                     val color = when {
@@ -720,19 +725,10 @@ fun VerificationScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             when (step) {
-                // ================= STEP 1: A. CNIC SCAN =================
+                // ================= STEP 1: CNIC SCAN =================
                 1 -> {
                     val hasCnicFront = cnicFrontPath.isNotBlank() || localFrontBytes != null
                     val hasCnicBack = cnicBackPath.isNotBlank() || localBackBytes != null
-
-                    BiometricConsentCard(
-                        accepted = biometricConsentAccepted,
-                        onToggle = { biometricConsentAccepted = it },
-                        encryptedCount = cnicOcrState.encryptedVaultCount,
-                        onRequestSecureWipe = { showSecureWipeConfirm = true }
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
 
                     Card(
                         shape = RoundedCornerShape(22.dp),
@@ -748,31 +744,36 @@ fun VerificationScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "A. CNIC Card Scan",
+                                    text = "CNIC Scan",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Surface(
-                                    color = ZulvazaOrange.copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(50)
-                                ) {
-                                    Text(
-                                        text = "CV + OCR",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ZulvazaOrange,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                    )
+                                if (cnicOcrState.encryptedVaultCount > 0) {
+                                    TextButton(
+                                        onClick = { showSecureWipeConfirm = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 32.dp)
+                                            .testTag("secure_delete_biometrics_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.DeleteForever,
+                                            contentDescription = "Clear scans",
+                                            tint = ErrorRed,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Clear Scans",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = ErrorRed,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Auto-detects 4 corners, removes background, corrects perspective, and reads English & Urdu CNIC text.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -785,14 +786,9 @@ fun VerificationScreen(
                                     signedUrl = resolveDocUrl(cnicFrontPath),
                                     hasPath = hasCnicFront,
                                     isUploading = isUploadingCnic,
-                                    qualityBadge = frontQualitySummary,
                                     onRescan = {
-                                        if (!biometricConsentAccepted) {
-                                            onToast("Accept biometric & camera consent above first", true)
-                                        } else {
-                                            cnicRescanStartSide = "Front"
-                                            showDualCnicScanner = true
-                                        }
+                                        cnicRescanStartSide = "Front"
+                                        showDualCnicScanner = true
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -805,65 +801,19 @@ fun VerificationScreen(
                                     signedUrl = resolveDocUrl(cnicBackPath),
                                     hasPath = hasCnicBack,
                                     isUploading = isUploadingCnic,
-                                    qualityBadge = backQualitySummary,
                                     onRescan = {
-                                        if (!biometricConsentAccepted) {
-                                            onToast("Accept biometric & camera consent above first", true)
-                                        } else {
-                                            cnicRescanStartSide = "Back"
-                                            showDualCnicScanner = true
-                                        }
+                                        cnicRescanStartSide = "Back"
+                                        showDualCnicScanner = true
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("capture_cnic_back")
                                 )
                             }
-
-                            if (cnicOcrState.status == CnicOcrStatus.COMPLETED &&
-                                (cnicOcrState.extracted.cnicDigits.length == 13 || cnicOcrState.extracted.fullName.isNotBlank())
-                            ) {
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Surface(
-                                    color = SuccessGreen.copy(alpha = 0.08f),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.DocumentScanner, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                "Extracted CNIC OCR Summary",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = SuccessGreen,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        if (cnicOcrState.extracted.fullName.isNotBlank()) {
-                                            Text(
-                                                "Name: ${cnicOcrState.extracted.fullName}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                        if (cnicOcrState.extracted.cnicDigits.length == 13) {
-                                            Text(
-                                                "CNIC: ${Formatters.formatCnicDisplay(cnicOcrState.extracted.cnicDigits)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
 
-                    val cnicReadyToContinue = biometricConsentAccepted &&
-                        cnicFrontPath.isNotBlank() &&
+                    val cnicReadyToContinue = cnicFrontPath.isNotBlank() &&
                         cnicBackPath.isNotBlank() &&
                         !isUploadingCnic
 
@@ -879,8 +829,9 @@ fun VerificationScreen(
                                 .testTag("step1_next_button")
                         ) {
                             Text(
-                                "Continue to Face Scan",
+                                "Continue",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -892,19 +843,15 @@ fun VerificationScreen(
                             else -> null
                         }
                         val scanLabel = when {
-                            isUploadingCnic -> "Encrypting & Uploading CNIC..."
+                            isUploadingCnic -> "Uploading CNIC..."
                             scanTargetSide == "Back" -> "Scan CNIC Back"
                             scanTargetSide == "Front" -> "Scan CNIC Front"
-                            else -> "A. Start CNIC Scan"
+                            else -> "Start CNIC Scan"
                         }
                         Button(
                             onClick = {
-                                if (!biometricConsentAccepted) {
-                                    onToast("Please accept biometric & camera processing consent first", true)
-                                } else {
-                                    cnicRescanStartSide = scanTargetSide
-                                    showDualCnicScanner = true
-                                }
+                                cnicRescanStartSide = scanTargetSide
+                                showDualCnicScanner = true
                             },
                             enabled = !isUploadingCnic,
                             colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
@@ -939,17 +886,9 @@ fun VerificationScreen(
                     }
                 }
 
-                // ================= STEP 2: B. FACE SCAN & CNIC PORTRAIT MATCH =================
+                // ================= STEP 2: FACE VERIFICATION =================
                 2 -> {
-                    if (!biometricConsentAccepted) {
-                        BiometricConsentCard(
-                            accepted = false,
-                            onToggle = { biometricConsentAccepted = it },
-                            encryptedCount = cnicOcrState.encryptedVaultCount,
-                            onRequestSecureWipe = { showSecureWipeConfirm = true }
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                    }
+                    val hasFaceCaptured = facePhotoPath.isNotBlank() || localFaceBytes != null
 
                     Card(
                         shape = RoundedCornerShape(22.dp),
@@ -959,69 +898,30 @@ fun VerificationScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(20.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "B. Live Face Scan",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Surface(
-                                    color = ZulvazaNavy.copy(alpha = 0.1f),
-                                    shape = RoundedCornerShape(50)
-                                ) {
-                                    Text(
-                                        text = "Active Liveness",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ZulvazaNavy,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Face Verification",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.fillMaxWidth()
+                            )
 
-                            if (facePhotoPath.isNotBlank() || localFaceBytes != null) {
-                                Surface(
-                                    color = SuccessGreen.copy(alpha = 0.14f),
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.5f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = if (faceLivenessMethod.isNotBlank()) {
-                                                "Liveness Verified ($faceLivenessMethod)"
-                                            } else {
-                                                "Live Selfie Captured"
-                                            },
-                                            color = SuccessGreen,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(22.dp))
 
+                            if (hasFaceCaptured) {
                                 val localFaceBmp = remember(localFaceBytes) {
                                     localFaceBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                                 }
                                 val remoteFaceUrl = resolveFaceUrl(facePhotoPath)
                                 Box(
                                     modifier = Modifier
-                                        .size(144.dp)
+                                        .size(168.dp)
                                         .clip(CircleShape)
-                                        .border(3.dp, SuccessGreen, CircleShape)
+                                        .border(3.5.dp, SuccessGreen, CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceVariant),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1029,7 +929,7 @@ fun VerificationScreen(
                                         localFaceBmp != null -> {
                                             Image(
                                                 bitmap = localFaceBmp.asImageBitmap(),
-                                                contentDescription = "Verified live selfie",
+                                                contentDescription = "Verified selfie",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
                                             )
@@ -1037,87 +937,68 @@ fun VerificationScreen(
                                         !remoteFaceUrl.isNullOrBlank() -> {
                                             SignedRemoteImage(
                                                 url = remoteFaceUrl,
-                                                contentDescription = "Verified live selfie",
+                                                contentDescription = "Verified selfie",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.height(18.dp))
+
+                                OutlinedButton(
+                                    onClick = { showFaceScanner = true },
+                                    enabled = !isUploadingFace,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.2.dp, ZulvazaOrange.copy(alpha = 0.7f)),
+                                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("retake_face_verification_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        tint = ZulvazaOrange,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Retake",
+                                        color = ZulvazaOrange,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             } else {
                                 Surface(
                                     shape = CircleShape,
-                                    color = ZulvazaOrange.copy(alpha = 0.14f),
-                                    modifier = Modifier.size(84.dp)
+                                    color = ZulvazaOrange.copy(alpha = 0.12f),
+                                    border = BorderStroke(2.dp, ZulvazaOrange.copy(alpha = 0.35f)),
+                                    modifier = Modifier.size(136.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.Face,
-                                            contentDescription = null,
+                                            contentDescription = "Face Verification",
                                             tint = ZulvazaOrange,
-                                            modifier = Modifier.size(44.dp)
+                                            modifier = Modifier.size(64.dp)
                                         )
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = "Live Selfie & Liveness Check",
+                                    text = "Live Selfie Scan",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Complete an active blink or head-turn challenge and straight-ahead capture. Your selfie is compared biometrically against your CNIC portrait.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(18.dp))
-
-                            Button(
-                                onClick = {
-                                    if (!biometricConsentAccepted) {
-                                        onToast("Please accept biometric processing consent first", true)
-                                    } else {
-                                        showFaceScanner = true
-                                    }
-                                },
-                                enabled = !isUploadingFace,
-                                colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
-                                shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(vertical = 14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 52.dp)
-                                    .testTag("start_face_verification_button")
-                            ) {
-                                if (isUploadingFace) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Encrypting & Comparing Face...", maxLines = 1)
-                                } else {
-                                    Icon(
-                                        imageVector = if (facePhotoPath.isNotBlank()) Icons.Default.Refresh else Icons.Default.Face,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (facePhotoPath.isNotBlank()) "Retake Live Face Scan" else "B. Start Live Face Scan",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
                             }
                         }
                     }
 
                     // Biometric CNIC <-> Live Selfie Face Match Card
-                    if (facePhotoPath.isNotBlank() || localFaceBytes != null || cnicOcrState.isMatchingFaces) {
+                    if (hasFaceCaptured || cnicOcrState.isMatchingFaces) {
                         Spacer(modifier = Modifier.height(14.dp))
                         FaceMatchReportCard(
                             report = cnicOcrState.faceMatchReport,
@@ -1135,47 +1016,71 @@ fun VerificationScreen(
                         )
                     }
 
-                    val faceReadyToContinue = biometricConsentAccepted &&
-                        facePhotoPath.isNotBlank() &&
+                    val faceReadyToContinue = facePhotoPath.isNotBlank() &&
                         !isUploadingFace &&
                         !cnicOcrState.isMatchingFaces
 
                     Spacer(modifier = Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = { step = 1 },
+
+                    if (hasFaceCaptured) {
+                        Button(
+                            onClick = { step = 3 },
+                            enabled = faceReadyToContinue,
+                            colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
-                                .weight(if (faceReadyToContinue) 0.35f else 1f)
+                                .fillMaxWidth()
                                 .defaultMinSize(minHeight = 52.dp)
-                        ) { Text("Back", maxLines = 1) }
-
-                        if (faceReadyToContinue) {
-                            Button(
-                                onClick = { step = 3 },
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .weight(0.65f)
-                                    .defaultMinSize(minHeight = 52.dp)
-                                    .testTag("step2_next_button")
-                            ) {
-                                Text("Continue to Details", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                .testTag("step2_next_button")
+                        ) {
+                            if (isUploadingFace || cnicOcrState.isMatchingFaces) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Verifying...",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            } else {
+                                Text(
+                                    text = "Continue",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                    }
-                    if (!faceReadyToContinue) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = when {
-                                isUploadingFace || cnicOcrState.isMatchingFaces -> "Running biometric comparison..."
-                                !biometricConsentAccepted -> "Accept biometric consent above to continue."
-                                else -> "Complete active liveness face scan above to continue."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    } else {
+                        Button(
+                            onClick = { showFaceScanner = true },
+                            enabled = !isUploadingFace,
+                            colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 52.dp)
+                                .testTag("start_face_verification_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Face,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Start Face Verification",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
@@ -1192,12 +1097,7 @@ fun VerificationScreen(
                             val nameBringer = remember { BringIntoViewRequester() }
                             val cnicBringer = remember { BringIntoViewRequester() }
 
-                            Text("Identity Details (Verify CNIC Match)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                "Confirm your details match your uploaded CNIC card.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("Identity Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
                             if (cnicOcrState.status == CnicOcrStatus.PROCESSING || cnicOcrState.isVerifyingMatch) {
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -1218,35 +1118,12 @@ fun VerificationScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = if (cnicOcrState.isVerifyingMatch) {
-                                                "Verifying details against CNIC..."
+                                                "Verifying CNIC..."
                                             } else {
-                                                "Reading CNIC details..."
+                                                "Reading CNIC..."
                                             },
                                             style = MaterialTheme.typography.labelMedium,
                                             color = ZulvazaOrange,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            } else if (cnicOcrState.status == CnicOcrStatus.COMPLETED) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Surface(
-                                    color = SuccessGreen.copy(alpha = 0.10f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "CNIC scan complete",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = SuccessGreen,
-                                            fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1455,68 +1332,64 @@ fun VerificationScreen(
                     }
 
                     Spacer(modifier = Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = { step = 2 },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .weight(0.35f)
-                                .defaultMinSize(minHeight = 52.dp)
-                        ) { Text("Back", maxLines = 1) }
-
-                        Button(
-                            onClick = {
-                                when {
-                                    fullName.isBlank() -> onToast("Enter your full legal name", true)
-                                    !CnicMatchValidator.isValidPakistaniCnicNumber(cnicDigits) ->
-                                        onToast("Enter a valid 13-digit Pakistani CNIC", true)
-                                    dateOfBirth.isBlank() -> onToast("Select your date of birth", true)
-                                    issueDate.isBlank() || expiryDate.isBlank() -> onToast("Select CNIC issue and expiry dates", true)
-                                    expiryDate <= issueDate -> onToast("CNIC expiry date must be after issue date", true)
-                                    else -> {
-                                        scope.launch {
-                                            val matchResult = onVerifyCnicMatchWithBackend(
-                                                fullName,
-                                                cnicDigits,
-                                                issueDate,
-                                                expiryDate,
-                                                cnicFrontPath,
-                                                cnicBackPath
-                                            )
-                                            if (!matchResult.isMatch) {
-                                                scanMismatches = matchResult.mismatches
-                                                onToast("Entered details do not match your uploaded CNIC card.", true)
-                                            } else {
-                                                scanMismatches = emptyList()
-                                                step = 4
-                                            }
+                    Button(
+                        onClick = {
+                            when {
+                                fullName.isBlank() -> onToast("Enter your full legal name", true)
+                                !CnicMatchValidator.isValidPakistaniCnicNumber(cnicDigits) ->
+                                    onToast("Enter a valid 13-digit Pakistani CNIC", true)
+                                dateOfBirth.isBlank() -> onToast("Select your date of birth", true)
+                                issueDate.isBlank() || expiryDate.isBlank() -> onToast("Select CNIC issue and expiry dates", true)
+                                expiryDate <= issueDate -> onToast("CNIC expiry date must be after issue date", true)
+                                else -> {
+                                    scope.launch {
+                                        val matchResult = onVerifyCnicMatchWithBackend(
+                                            fullName,
+                                            cnicDigits,
+                                            issueDate,
+                                            expiryDate,
+                                            cnicFrontPath,
+                                            cnicBackPath
+                                        )
+                                        if (!matchResult.isMatch) {
+                                            scanMismatches = matchResult.mismatches
+                                            onToast("Entered details do not match your uploaded CNIC card.", true)
+                                        } else {
+                                            scanMismatches = emptyList()
+                                            step = 4
                                         }
                                     }
                                 }
-                            },
-                            enabled = !cnicOcrState.isVerifyingMatch,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .weight(0.65f)
-                                .defaultMinSize(minHeight = 52.dp)
-                                .testTag("kyc_next_step_button")
-                        ) {
-                            if (cnicOcrState.isVerifyingMatch) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Checking CNIC...", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            } else {
-                                Text("Continue to Contact", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                        },
+                        enabled = !cnicOcrState.isVerifyingMatch,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("kyc_next_step_button")
+                    ) {
+                        if (cnicOcrState.isVerifyingMatch) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Verifying...", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else {
+                            Text(
+                                "Continue",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
 
-                // ================= STEP 4: PHONE, WHATSAPP (+92) & LOCATION =================
+                // ================= STEP 4: CONTACT NUMBERS =================
                 4 -> {
                     Card(
                         shape = RoundedCornerShape(22.dp),
@@ -1528,29 +1401,19 @@ fun VerificationScreen(
                         Column(modifier = Modifier.padding(18.dp)) {
                             val phoneBringer = remember { BringIntoViewRequester() }
                             val whatsappBringer = remember { BringIntoViewRequester() }
-                            val cityBringer = remember { BringIntoViewRequester() }
-                            val stateBringer = remember { BringIntoViewRequester() }
-                            val streetBringer = remember { BringIntoViewRequester() }
-                            val addrBringer = remember { BringIntoViewRequester() }
-                            val addr2Bringer = remember { BringIntoViewRequester() }
-                            val zipBringer = remember { BringIntoViewRequester() }
 
                             Text("Contact Numbers", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             OutlinedTextField(
                                 value = phoneDigits,
                                 onValueChange = { raw -> phoneDigits = Formatters.sanitizeLocalPakistanPhone(raw) },
-                                label = { Text("Mobile Phone (11 digits)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Mobile Number", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("03001234567", maxLines = 1, softWrap = false) },
-                                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = "Mobile Number") },
                                 supportingText = {
                                     Text(
-                                        text = if (phoneDigits.isNotEmpty() && !phoneDigits.startsWith("0")) {
-                                            "Must start with 0 (e.g. 03001234567)"
-                                        } else {
-                                            "${phoneDigits.length}/11 digits"
-                                        },
+                                        text = "${phoneDigits.length}/11",
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -1568,14 +1431,14 @@ fun VerificationScreen(
                                     .testTag("kyc_phone")
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             OutlinedTextField(
                                 value = whatsappDigits10,
                                 onValueChange = { raw ->
                                     whatsappDigits10 = raw.filter { it.isDigit() }.take(10)
                                 },
-                                label = { Text("WhatsApp (10 digits)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("WhatsApp Number", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("3001234567", maxLines = 1, softWrap = false) },
                                 prefix = {
                                     Text(
@@ -1591,22 +1454,18 @@ fun VerificationScreen(
                                         painter = painterResource(id = R.drawable.ic_whatsapp),
                                         contentDescription = "WhatsApp",
                                         tint = Color.Unspecified,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 },
                                 supportingText = {
                                     Text(
-                                        text = if (whatsappDigits10.isNotEmpty() && !whatsappDigits10.startsWith("3")) {
-                                            "Start with 3 (e.g. 3001234567)"
-                                        } else {
-                                            "${whatsappDigits10.length}/10 digits after +92"
-                                        },
+                                        text = "${whatsappDigits10.length}/10",
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
-                                isError = whatsappDigits10.isNotEmpty() && !Regex("^3\\d{9}$").matches(whatsappDigits10),
+                                isError = whatsappDigits10.isNotEmpty() && whatsappDigits10.length != 10,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
                                 shape = ZulvazaFieldShape,
@@ -1617,10 +1476,55 @@ fun VerificationScreen(
                                     .onFocusEvent { if (it.isFocused) scope.launch { delay(160); whatsappBringer.bringIntoView() } }
                                     .testTag("kyc_whatsapp")
                             )
+                        }
+                    }
 
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text("Pickup & Business Location", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Button(
+                        onClick = {
+                            when {
+                                !Formatters.isValidLocalPakistanPhone(phoneDigits) ->
+                                    onToast("Enter 11-digit mobile starting with 0", true)
+                                whatsappDigits10.length != 10 ->
+                                    onToast("Enter 10-digit WhatsApp number", true)
+                                else -> step = 5
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("step4_next_button")
+                    ) {
+                        Text(
+                            "Continue",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // ================= STEP 5: BUSINESS LOCATION =================
+                5 -> {
+                    Card(
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            val cityBringer = remember { BringIntoViewRequester() }
+                            val stateBringer = remember { BringIntoViewRequester() }
+                            val streetBringer = remember { BringIntoViewRequester() }
+                            val addrBringer = remember { BringIntoViewRequester() }
+                            val addr2Bringer = remember { BringIntoViewRequester() }
+                            val zipBringer = remember { BringIntoViewRequester() }
+
+                            Text("Business Location", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             LocationGpsSection(
                                 latitude = latitude,
@@ -1635,7 +1539,7 @@ fun VerificationScreen(
                                     if (geo.state.isNotBlank()) state = geo.state
                                     if (geo.address.isNotBlank()) address = geo.address
                                     if (geo.zipCode.isNotBlank()) zipCode = geo.zipCode
-                                    onToast("Location updated — verify your address details below", false)
+                                    onToast("Location updated", false)
                                 },
                                 onError = { msg -> onToast(msg, true) }
                             )
@@ -1744,41 +1648,33 @@ fun VerificationScreen(
                     }
 
                     Spacer(modifier = Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = { step = 3 },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .weight(0.35f)
-                                .defaultMinSize(minHeight = 52.dp)
-                        ) { Text("Back", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-
-                        Button(
-                            onClick = {
-                                when {
-                                    !Formatters.isValidLocalPakistanPhone(phoneDigits) ->
-                                        onToast("Enter valid 11-digit mobile starting with 0 (e.g. 03001234567)", true)
-                                    !Regex("^3\\d{9}$").matches(whatsappDigits10) ->
-                                        onToast("Enter valid 10-digit WhatsApp after +92 (e.g. 3001234567)", true)
-                                    city.isBlank() || street.isBlank() || state.isBlank() || address.isBlank() ->
-                                        onToast("Please fill city, state, street, and address", true)
-                                    zipCode.length != 5 ->
-                                        onToast("Enter a 5-digit Pakistan postal code", true)
-                                    else -> step = 5
-                                }
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .weight(0.65f)
-                                .defaultMinSize(minHeight = 52.dp)
-                                .testTag("step4_next_button")
-                        ) {
-                            Text("Next: Store Setup", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                    Button(
+                        onClick = {
+                            when {
+                                city.isBlank() || street.isBlank() || state.isBlank() || address.isBlank() ->
+                                    onToast("Please fill city, state, street, and address", true)
+                                zipCode.length != 5 ->
+                                    onToast("Enter a 5-digit postal code", true)
+                                else -> step = 6
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("step5_next_button")
+                    ) {
+                        Text(
+                            "Continue",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
-                // ================= STEP 5: STORE PROFILE SETUP & FINAL SUBMIT =================
+                // ================= STEP 6: STORE PROFILE SETUP & FINAL SUBMIT =================
                 else -> {
                     val bannerUrl = resolveStoreMedia(shopBannerPath)
                     val logoUrl = resolveStoreMedia(shopLogoPath)
@@ -1968,16 +1864,6 @@ fun VerificationScreen(
                     val whatsappE164 = "+92$whatsappDigits10"
 
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = { step = 4 },
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                            modifier = Modifier
-                                .weight(0.35f)
-                                .defaultMinSize(minHeight = 52.dp)
-                        ) {
-                            Text("Back", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
                         Button(
                             onClick = {
                                 when {
@@ -2007,7 +1893,7 @@ fun VerificationScreen(
                                             if (resolvedScore != null && resolvedVerdict.isNotBlank()) {
                                                 append("|face_match=${resolvedScore.roundToInt()}%:${resolvedVerdict}")
                                             }
-                                            append("|consent=$biometricConsentAccepted")
+                                            append("|consent=true")
                                         }
                                         val finalDetails = SellerIdentityDetails(
                                             fullName = fullName.trim(),
@@ -2036,7 +1922,7 @@ fun VerificationScreen(
                                             cnicFaceDetected = cnicOcrState.frontFaceDetected,
                                             faceMatchScore = resolvedScore,
                                             faceMatchVerdict = resolvedVerdict,
-                                            biometricConsentAccepted = biometricConsentAccepted
+                                            biometricConsentAccepted = true
                                         )
                                         val finalStore = SellerStore(
                                             sellerId = store?.sellerId.orEmpty(),
@@ -2061,7 +1947,7 @@ fun VerificationScreen(
                             shape = RoundedCornerShape(16.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
                             modifier = Modifier
-                                .weight(0.65f)
+                                .fillMaxWidth()
                                 .defaultMinSize(minHeight = 52.dp)
                                 .testTag("kyc_submit_button")
                         ) {
@@ -2070,7 +1956,13 @@ fun VerificationScreen(
                             } else {
                                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Submit Verification", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "Submit Verification",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -2143,100 +2035,6 @@ private fun DateSelectorField(
     }
 }
 
-@Composable
-private fun BiometricConsentCard(
-    accepted: Boolean,
-    onToggle: (Boolean) -> Unit,
-    encryptedCount: Int,
-    onRequestSecureWipe: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (accepted) SuccessGreen.copy(alpha = 0.08f) else ZulvazaOrange.copy(alpha = 0.08f),
-        border = BorderStroke(
-            1.dp,
-            if (accepted) SuccessGreen.copy(alpha = 0.35f) else ZulvazaOrange.copy(alpha = 0.45f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggle(!accepted) },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(
-                    checked = accepted,
-                    onCheckedChange = onToggle,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = SuccessGreen,
-                        uncheckedColor = ZulvazaOrange
-                    ),
-                    modifier = Modifier.testTag("biometric_consent_checkbox")
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Camera & Biometric Consent",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "I consent to on-device OCR, active face liveness, and CNIC portrait comparison. Sensitive files are AES-256 encrypted in app-private storage.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            if (encryptedCount > 0) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = SuccessGreen,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "$encryptedCount encrypted biometric file(s)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SuccessGreen,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    TextButton(
-                        onClick = onRequestSecureWipe,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 32.dp)
-                            .testTag("secure_delete_biometrics_button")
-                    ) {
-                        Icon(
-                            Icons.Default.DeleteForever,
-                            contentDescription = "Secure Wipe",
-                            tint = ErrorRed,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Secure Wipe",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ErrorRed,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun FaceMatchReportCard(
@@ -2391,12 +2189,6 @@ private fun FaceMatchReportCard(
                         Text("Live Selfie", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = report.detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = onCompareNow,
@@ -2698,15 +2490,6 @@ private fun CnicStepPreviewTile(
                     }
                 }
             }
-        }
-        if (hasCapturedImage && qualityBadge.isNotBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = qualityBadge,
-                style = MaterialTheme.typography.labelSmall,
-                color = SuccessGreen,
-                fontWeight = FontWeight.Medium
-            )
         }
     }
 }

@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,21 +19,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.ProductItem
 import com.example.data.model.ProductStatus
@@ -99,7 +95,6 @@ fun DashboardScreen(
     val totalProducts = products.size
     val approvedCount = products.count { it.status == ProductStatus.APPROVED }
     val pendingCount = products.count { it.status == ProductStatus.PENDING }
-    val lowStockProducts = products.filter { it.stock <= 5 }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -263,149 +258,42 @@ fun DashboardScreen(
 
             if (isDataLoading && products.isEmpty()) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ShimmerBox(modifier = Modifier.weight(1f).height(94.dp), shape = RoundedCornerShape(22.dp))
-                            ShimmerBox(modifier = Modifier.weight(1f).height(94.dp), shape = RoundedCornerShape(22.dp))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ShimmerBox(modifier = Modifier.weight(1f).height(94.dp), shape = RoundedCornerShape(22.dp))
-                            ShimmerBox(modifier = Modifier.weight(1f).height(94.dp), shape = RoundedCornerShape(22.dp))
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ShimmerBox(modifier = Modifier.weight(1f).height(98.dp), shape = RoundedCornerShape(20.dp))
+                        ShimmerBox(modifier = Modifier.weight(1f).height(98.dp), shape = RoundedCornerShape(20.dp))
+                        ShimmerBox(modifier = Modifier.weight(1f).height(98.dp), shape = RoundedCornerShape(20.dp))
                     }
                 }
             } else {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatKpiCard(
-                                label = "All Products",
-                                value = totalProducts.toString(),
-                                icon = Icons.Default.ShoppingBag,
-                                accent = ZulvazaNavy,
-                                onClick = onOpenProducts,
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatKpiCard(
-                                label = "Live Listings",
-                                value = approvedCount.toString(),
-                                icon = Icons.Default.CheckCircle,
-                                accent = SuccessGreen,
-                                onClick = onOpenProducts,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatKpiCard(
-                                label = "Pending Review",
-                                value = pendingCount.toString(),
-                                icon = Icons.Default.HourglassTop,
-                                accent = WarningAmber,
-                                onClick = onOpenProducts,
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatKpiCard(
-                                label = "Low Stock (≤5)",
-                                value = lowStockProducts.size.toString(),
-                                icon = Icons.Default.Inventory2,
-                                accent = if (lowStockProducts.isNotEmpty()) ErrorRed else AccentTeal,
-                                onClick = onOpenProducts,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Low-Stock Quick Restock Strip
-            if (lowStockProducts.isNotEmpty()) {
-                item {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = WarningAmber,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Low Stock Alerts",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = DashboardHeadingDark
-                                )
-                            }
-                            TextButton(
-                                onClick = onOpenProducts,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("Restock All", color = DashboardOrangeLink, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            lowStockProducts.take(6).forEach { item ->
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = Color.White,
-                                    border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .width(228.dp)
-                                        .clickable { onOpenProductDetail(item) }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = item.name,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = DashboardHeadingDark,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${item.stock} left in stock",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = ErrorRed,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Surface(
-                                            color = DashboardOrangePrimary.copy(alpha = 0.12f),
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable { onQuickRestock(item, 5) }
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = "+5",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = DashboardOrangeLink,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatKpiCard(
+                            label = "All Products",
+                            value = totalProducts.toString(),
+                            icon = Icons.Default.ShoppingBag,
+                            accent = ZulvazaNavy,
+                            onClick = onOpenProducts,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatKpiCard(
+                            label = "Approved",
+                            value = approvedCount.toString(),
+                            icon = Icons.Default.CheckCircle,
+                            accent = SuccessGreen,
+                            onClick = onOpenProducts,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatKpiCard(
+                            label = "Pending",
+                            value = pendingCount.toString(),
+                            icon = Icons.Default.HourglassTop,
+                            accent = WarningAmber,
+                            onClick = onOpenProducts,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -583,11 +471,11 @@ private fun SellerQuickToolItem(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = DashboardHeadingDark,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
             textAlign = TextAlign.Center
         )
     }
@@ -603,34 +491,39 @@ private fun StatKpiCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, DashboardHairlineBorder),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = modifier.clickable(onClick = onClick)
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = accent.copy(alpha = 0.12f),
-                modifier = Modifier.size(40.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = accent.copy(alpha = 0.12f),
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = value,
                     fontFamily = JetBrainsMonoFontFamily,
@@ -638,19 +531,13 @@ private fun StatKpiCard(
                     fontWeight = FontWeight.Bold,
                     color = DashboardHeadingDark
                 )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = DashboardMutedText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = Color(0xFF9CA3AF),
-                modifier = Modifier.size(18.dp)
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = DashboardMutedText,
+                maxLines = 1
             )
         }
     }

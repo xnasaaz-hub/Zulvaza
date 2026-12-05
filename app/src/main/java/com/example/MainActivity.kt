@@ -123,6 +123,7 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.ZulvazaOrange
 import com.example.ui.theme.ZulvazaSellerTheme
 import com.example.util.Formatters
+import com.example.util.configureAppCheck
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -131,6 +132,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         viewModel.handleDeepLink(Formatters.parseDeepLink(intent?.data))
 
@@ -559,6 +561,7 @@ private fun MainSellerShell(
                 onUploadImage = viewModel::uploadProductImage,
                 onUploadVideo = viewModel::uploadProductVideo,
                 onSaveDraft = viewModel::saveOrAutosaveDraft,
+                onGenerateAiCopy = viewModel::generateProductCopyWithAi,
                 onSubmitProduct = { ep, name, cat, price, stock, desc, imgs, vid, attrs, draftId ->
                     viewModel.submitProduct(
                         editingProduct = ep,
@@ -747,6 +750,7 @@ private fun MainSellerShell(
                             onUploadImage = viewModel::uploadProductImage,
                             onUploadVideo = viewModel::uploadProductVideo,
                             onSaveDraft = viewModel::saveOrAutosaveDraft,
+                            onGenerateAiCopy = viewModel::generateProductCopyWithAi,
                             onSubmitProduct = { ep, name, cat, price, stock, desc, imgs, vid, attrs, draftId ->
                                 viewModel.submitProduct(
                                     editingProduct = ep,
@@ -863,15 +867,6 @@ private fun SellerTopAppBar(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "MY STORE • ${verificationStatus.label.uppercase()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.88f),
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
                         text = storeName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
@@ -879,6 +874,13 @@ private fun SellerTopAppBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("topbar_title")
+                    )
+                    Text(
+                        text = "My Store ›",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }

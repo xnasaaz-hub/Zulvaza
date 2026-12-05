@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
@@ -43,7 +44,6 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Publish
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,7 +56,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
@@ -86,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ProductDraft
 import com.example.data.model.ProductItem
+import com.example.data.remote.GeminiProductCopyResult
 import com.example.ui.components.ProductVideoPlayer
 import com.example.ui.components.SignedRemoteImage
 import com.example.ui.components.ZulvazaFieldShape
@@ -137,6 +137,7 @@ fun AddEditProductScreen(
     resolveVideoUrl: (String) -> String? = { null },
     onUploadImage: suspend (Uri, (Float) -> Unit) -> String,
     onUploadVideo: suspend (Uri, (Float) -> Unit) -> String,
+    onGenerateAiCopy: (suspend (title: String, category: String, description: String, pricePkr: Int?, imagePaths: List<String>) -> GeminiProductCopyResult)? = null,
     onSaveDraft: suspend (ProductDraft, Boolean) -> ProductDraft?,
     onSubmitProduct: (
         editingProduct: ProductItem?,
@@ -203,18 +204,12 @@ fun AddEditProductScreen(
     var videoPath by remember(editingProduct, resumingDraft, formResetKey) {
         mutableStateOf(editingProduct?.videoPath ?: resumingDraft?.videoPath)
     }
-    var attributesMap by remember(editingProduct, resumingDraft, formResetKey) {
-        mutableStateOf(editingProduct?.attributes ?: resumingDraft?.attributes ?: emptyMap())
-    }
-    var specKey by remember(editingProduct, resumingDraft, formResetKey) { mutableStateOf("") }
-    var specValue by remember(editingProduct, resumingDraft, formResetKey) { mutableStateOf("") }
+    var isGeneratingAiCopy by remember(editingProduct, resumingDraft, formResetKey) { mutableStateOf(false) }
 
     val nameRequester = remember { BringIntoViewRequester() }
     val priceRequester = remember { BringIntoViewRequester() }
     val stockRequester = remember { BringIntoViewRequester() }
     val descRequester = remember { BringIntoViewRequester() }
-    val specKeyRequester = remember { BringIntoViewRequester() }
-    val specValueRequester = remember { BringIntoViewRequester() }
 
     var isUploadingMedia by remember(editingProduct, resumingDraft, formResetKey) { mutableStateOf(false) }
     var mediaUploadProgress by remember(editingProduct, resumingDraft, formResetKey) { mutableFloatStateOf(0f) }
@@ -225,7 +220,7 @@ fun AddEditProductScreen(
     var autosaveLabel by remember(editingProduct, resumingDraft, formResetKey) { mutableStateOf<String?>(null) }
 
     // Autosave draft every 2.5s of inactivity when adding a new product
-    LaunchedEffect(name, category, priceText, stockText, description, imagePaths, videoPath, attributesMap) {
+    LaunchedEffect(name, category, priceText, stockText, description, imagePaths, videoPath) {
         if (editingProduct != null) return@LaunchedEffect
         if (name.isBlank() && description.isBlank() && imagePaths.isEmpty() && videoPath == null) return@LaunchedEffect
         delay(2500)
@@ -239,7 +234,7 @@ fun AddEditProductScreen(
             category = category,
             imagePaths = imagePaths,
             videoPath = videoPath,
-            attributes = attributesMap
+            attributes = emptyMap()
         )
         val saved = onSaveDraft(draft, true)
         if (saved != null) {
@@ -347,7 +342,7 @@ fun AddEditProductScreen(
                     description.trim(),
                     imagePaths,
                     videoPath,
-                    attributesMap,
+                    emptyMap(),
                     currentDraftId.takeIf { it.isNotBlank() }
                 )
             }
@@ -367,7 +362,7 @@ fun AddEditProductScreen(
                     category = category,
                     imagePaths = imagePaths,
                     videoPath = videoPath,
-                    attributes = attributesMap
+                    attributes = emptyMap()
                 ),
                 false
             )
@@ -775,7 +770,63 @@ fun AddEditProductScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Listing Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Listing Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        if (onGenerateAiCopy != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (name.isBlank() && imagePaths.isEmpty()) {
+                                        onToast("Add a product name or photos first", true)
+                                        return@OutlinedButton
+                                    }
+                                    scope.launch {
+                                        isGeneratingAiCopy = true
+                                        try {
+                                            val result = onGenerateAiCopy(
+                                                name.trim(),
+                                                category,
+                                                description.trim(),
+                                                priceText.toIntOrNull(),
+                                                imagePaths
+                                            )
+                                            if (result.suggestedTitle.isNotBlank()) {
+                                                name = result.suggestedTitle
+                                            }
+                                            if (result.suggestedDescription.isNotBlank()) {
+                                                description = result.suggestedDescription
+                                            }
+                                            onToast("AI listing details generated", false)
+                                        } catch (e: Exception) {
+                                            onToast(e.message ?: "AI generation failed", true)
+                                        } finally {
+                                            isGeneratingAiCopy = false
+                                        }
+                                    }
+                                },
+                                enabled = !isGeneratingAiCopy && !isUploadingMedia && !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.55f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 38.dp)
+                                    .testTag("ai_generate_listing_button")
+                            ) {
+                                if (isGeneratingAiCopy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ZulvazaOrange)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Writing...", color = ZulvazaOrange, style = MaterialTheme.typography.labelMedium)
+                                } else {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ZulvazaOrange, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("AI Write", color = ZulvazaOrange, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedTextField(
@@ -884,96 +935,6 @@ fun AddEditProductScreen(
                             .onFocusEvent { if (it.isFocused) scope.launch { delay(180); descRequester.bringIntoView() } }
                             .testTag("product_description_input")
                     )
-                }
-            }
-
-            // Section 3: Specifications & Variants
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Tune, contentDescription = null, tint = ZulvazaNavy, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Specifications & Variants", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        "Optional: Brand, Size, Color, Material or Warranty",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = specKey,
-                            onValueChange = { specKey = it },
-                            label = { Text("Spec") },
-                            singleLine = true,
-                            shape = ZulvazaFieldShape,
-                            colors = zulvazaOutlinedFieldColors(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .bringIntoViewRequester(specKeyRequester)
-                                .onFocusEvent { if (it.isFocused) scope.launch { delay(180); specKeyRequester.bringIntoView() } }
-                        )
-                        OutlinedTextField(
-                            value = specValue,
-                            onValueChange = { specValue = it },
-                            label = { Text("Value") },
-                            singleLine = true,
-                            shape = ZulvazaFieldShape,
-                            colors = zulvazaOutlinedFieldColors(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .bringIntoViewRequester(specValueRequester)
-                                .onFocusEvent { if (it.isFocused) scope.launch { delay(180); specValueRequester.bringIntoView() } }
-                        )
-                        Surface(
-                            color = ZulvazaOrange,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    if (specKey.isNotBlank() && specValue.isNotBlank()) {
-                                        attributesMap = attributesMap + (specKey.trim() to specValue.trim())
-                                        specKey = ""
-                                        specValue = ""
-                                    } else {
-                                        onToast("Enter both specification name and value", true)
-                                    }
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Add, contentDescription = "Add specification", tint = Color.White)
-                            }
-                        }
-                    }
-
-                    if (attributesMap.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            attributesMap.forEach { (k, v) ->
-                                InputChip(
-                                    selected = true,
-                                    onClick = { attributesMap = attributesMap - k },
-                                    label = { Text("$k: $v") },
-                                    trailingIcon = {
-                                        Icon(Icons.Default.Close, contentDescription = "Remove $k", modifier = Modifier.size(16.dp))
-                                    }
-                                )
-                            }
-                        }
-                    }
                 }
             }
 

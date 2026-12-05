@@ -708,9 +708,9 @@ fun StoreProfileScreen(
                             modifier = Modifier.weight(1f)
                         )
                         StoreStatColumn(
-                            value = if (verification.status == VerificationStatus.APPROVED) "Live" else verification.status.label,
-                            label = "Store Badge",
-                            accentColor = if (verification.status == VerificationStatus.APPROVED) ZulvazaOrange else MaterialTheme.colorScheme.onSurfaceVariant,
+                            value = verification.status.label,
+                            label = "Status",
+                            accentColor = if (verification.status == VerificationStatus.APPROVED) SuccessGreen else ZulvazaOrange,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -833,13 +833,13 @@ fun StoreProfileScreen(
                         }
 
                         Surface(
-                            color = SuccessGreen.copy(alpha = 0.12f),
+                            color = ZulvazaOrange.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = "${approvedProducts.size} Live",
+                                text = "${approvedProducts.size} Items",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = SuccessGreen,
+                                color = ZulvazaOrange,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )

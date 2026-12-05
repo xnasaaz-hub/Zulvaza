@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Build
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.SessionStore
@@ -29,6 +30,9 @@ import com.example.data.model.UserSession
 import com.example.data.model.VerificationEvent
 import com.example.data.model.VerificationStatus
 import com.example.data.remote.AppUpdateStatus
+import com.example.data.remote.GeminiAiService
+import com.example.data.remote.GeminiCnicExtractionResult
+import com.example.data.remote.GeminiProductCopyResult
 import com.example.data.remote.GitHubUpdateManager
 import com.example.data.remote.PasswordChangeOtpMode
 import com.example.data.remote.SupabaseClient
@@ -54,6 +58,7 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -546,7 +551,11 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         return try {
             block(usable)
         } catch (e: com.example.data.remote.SupabaseException) {
-            if (e.statusCode == 401) {
+            val msg = e.message.orEmpty().lowercase()
+            val shouldRefresh = e.statusCode == 401 ||
+                e.pgCode == "PGRST301" ||
+                (e.statusCode == 403 && (msg.contains("jwt") || msg.contains("expired") || msg.contains("token")))
+            if (shouldRefresh && usable.refreshToken.isNotBlank()) {
                 val refreshed = supabase.refreshSession(usable.refreshToken)
                 sessionStore.saveSession(refreshed)
                 realtimeSessions.updateAccessToken(refreshed.accessToken)
@@ -2178,65 +2187,112 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         existingFrontText: String = "",
         existingBackText: String = "",
         frontFaceAlreadyDetected: Boolean
-    ): CnicOcrBackgroundState = withContext(Dispatchers.Default) {
-        val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val faceDetector = FaceDetection.getClient(
-            FaceDetectorOptions.Builder()
-                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
-                .setMinFaceSize(0.08f)
-                .build()
-        )
-        try {
-            val frontBmp = frontBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-            val backBmp = backBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-
-            val frontText = if (frontBmp != null) {
-                recognizeCnicTextMultiPass(textRecognizer, frontBmp)
-            } else existingFrontText
-
-            val backOcrText = if (backBmp != null) {
-                val rawBack = recognizeCnicTextMultiPass(textRecognizer, backBmp)
-                val barcodeDigits = decodeCnicBarcodeDigits(backBmp)
-                if (!barcodeDigits.isNullOrBlank() && !rawBack.contains(barcodeDigits)) {
-                    "$rawBack\n$barcodeDigits".trim()
-                } else {
-                    rawBack
+    ): CnicOcrBackgroundState = coroutineScope {
+        val geminiDeferred = if (frontBytes != null || backBytes != null) {
+            async(Dispatchers.IO) {
+                try {
+                    GeminiAiService.analyzeCnicWithGemini(frontBytes, backBytes)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    Log.w("SellerViewModel", "Gemini CNIC OCR unavailable, falling back to on-device OCR", e)
+                    GeminiCnicExtractionResult()
                 }
-            } else existingBackText
+            }
+        } else null
 
-            val hasFace = frontFaceAlreadyDetected || if (frontBmp != null) {
-                runCatching {
-                    Tasks.await(
-                        faceDetector.process(InputImage.fromBitmap(frontBmp, 0)),
-                        2500,
-                        TimeUnit.MILLISECONDS
-                    ).isNotEmpty()
-                }.getOrDefault(false)
-            } else false
+        val localResult = withContext(Dispatchers.Default) {
+            val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            val faceDetector = FaceDetection.getClient(
+                FaceDetectorOptions.Builder()
+                    .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                    .setMinFaceSize(0.08f)
+                    .build()
+            )
+            try {
+                val frontBmp = frontBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                val backBmp = backBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
 
-            val extracted = CnicMatchValidator.extractCnicDetails(
-                frontText = frontText,
-                backText = backOcrText
-            )
-            CnicOcrBackgroundState(
-                status = CnicOcrStatus.COMPLETED,
-                frontText = frontText,
-                backText = backOcrText,
-                extracted = extracted,
-                frontFaceDetected = hasFace
-            )
-        } catch (e: Exception) {
-            CnicOcrBackgroundState(
-                status = CnicOcrStatus.FAILED,
-                frontText = existingFrontText,
-                backText = existingBackText,
-                frontFaceDetected = frontFaceAlreadyDetected,
-                errorMessage = e.message ?: "CNIC OCR failed"
-            )
-        } finally {
-            runCatching { textRecognizer.close() }
-            runCatching { faceDetector.close() }
+                val frontText = if (frontBmp != null) {
+                    recognizeCnicTextMultiPass(textRecognizer, frontBmp)
+                } else existingFrontText
+
+                val backOcrText = if (backBmp != null) {
+                    val rawBack = recognizeCnicTextMultiPass(textRecognizer, backBmp)
+                    val barcodeDigits = decodeCnicBarcodeDigits(backBmp)
+                    if (!barcodeDigits.isNullOrBlank() && !rawBack.contains(barcodeDigits)) {
+                        "$rawBack\n$barcodeDigits".trim()
+                    } else {
+                        rawBack
+                    }
+                } else existingBackText
+
+                val hasFace = frontFaceAlreadyDetected || if (frontBmp != null) {
+                    runCatching {
+                        Tasks.await(
+                            faceDetector.process(InputImage.fromBitmap(frontBmp, 0)),
+                            2500,
+                            TimeUnit.MILLISECONDS
+                        ).isNotEmpty()
+                    }.getOrDefault(false)
+                } else false
+
+                Triple(frontText, backOcrText, hasFace)
+            } finally {
+                runCatching { textRecognizer.close() }
+                runCatching { faceDetector.close() }
+            }
         }
+
+        val (localFrontText, localBackText, hasFace) = localResult
+        val gemini = geminiDeferred?.await() ?: GeminiCnicExtractionResult()
+
+        val mergedFrontText = buildString {
+            if (localFrontText.isNotBlank()) append(localFrontText)
+            if (gemini.rawText.isNotBlank() && !localFrontText.contains(gemini.rawText.take(24))) {
+                if (isNotEmpty()) append('\n')
+                append(gemini.rawText)
+            }
+        }.trim()
+
+        val localExtracted = CnicMatchValidator.extractCnicDetails(
+            frontText = mergedFrontText,
+            backText = localBackText
+        )
+
+        val validGeminiCnic = gemini.cnicDigits
+            .takeIf { CnicMatchValidator.isValidPakistaniCnicNumber(it) }
+            .orEmpty()
+        val finalCnic = validGeminiCnic.ifBlank {
+            localExtracted.cnicDigits.takeIf { CnicMatchValidator.isValidPakistaniCnicNumber(it) }.orEmpty()
+        }
+        val finalName = gemini.fullName.ifBlank { localExtracted.fullName }
+        val finalDob = gemini.dateOfBirth.ifBlank { localExtracted.dateOfBirth }
+        val finalIssue = gemini.issueDate.ifBlank { localExtracted.issueDate }
+        val finalExpiry = gemini.expiryDate.ifBlank { localExtracted.expiryDate }
+        val finalGender = gemini.gender.ifBlank {
+            when {
+                finalCnic.length == 13 -> if ((finalCnic.last().digitToIntOrNull() ?: 1) % 2 == 0) "female" else "male"
+                else -> localExtracted.gender
+            }
+        }
+
+        val mergedExtracted = ExtractedCnicDetails(
+            fullName = finalName,
+            cnicDigits = finalCnic,
+            dateOfBirth = finalDob,
+            issueDate = finalIssue,
+            expiryDate = finalExpiry,
+            gender = finalGender
+        )
+
+        CnicOcrBackgroundState(
+            status = CnicOcrStatus.COMPLETED,
+            frontText = mergedFrontText,
+            backText = localBackText,
+            extracted = mergedExtracted,
+            frontFaceDetected = hasFace
+        )
     }
 
     private fun recognizeCnicTextMultiPass(
@@ -2710,9 +2766,61 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 onSuccess()
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
-                showToast(e.message ?: "Failed to submit product", isError = true)
+                val message = if (e is SupabaseException && (e.pgCode == "42501" || e.statusCode == 403)) {
+                    val verStatus = _uiState.value.verification.status
+                    if (verStatus != VerificationStatus.APPROVED) {
+                        "Verification must be approved to publish products (Current: ${verStatus.label})."
+                    } else {
+                        "Permission denied (${e.message ?: "RLS policy check failed"}). Please sign in again."
+                    }
+                } else {
+                    e.message ?: "Failed to submit product"
+                }
+                showToast(message, isError = true)
             }
         }
+    }
+
+    suspend fun generateProductCopyWithAi(
+        title: String,
+        category: String,
+        description: String,
+        pricePkr: Int?,
+        imagePaths: List<String>
+    ): GeminiProductCopyResult {
+        val imageBytes = withContext(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            val state = _uiState.value
+            imagePaths.take(3).mapNotNull { path ->
+                val localUri = state.localPreviewUrls["${SupabaseConfig.BUCKET_PRODUCT_IMAGES}:$path"]
+                val fromLocal = if (!localUri.isNullOrBlank()) {
+                    runCatching {
+                        val parsed = Uri.parse(localUri)
+                        if (parsed.scheme == "file") {
+                            File(parsed.path.orEmpty()).takeIf { it.exists() }?.readBytes()
+                        } else {
+                            resolver.openInputStream(parsed)?.use { it.readBytes() }
+                        }
+                    }.getOrNull()
+                } else null
+                fromLocal ?: runCatching {
+                    withValidSession { session ->
+                        supabase.downloadAuthenticatedStorageBytes(
+                            session = session,
+                            bucket = SupabaseConfig.BUCKET_PRODUCT_IMAGES,
+                            objectPath = path
+                        )
+                    }
+                }.getOrNull()
+            }
+        }
+        return GeminiAiService.generateProductCopyWithAi(
+            title = title,
+            category = category,
+            currentDescription = description,
+            pricePkr = pricePkr,
+            imageBytes = imageBytes
+        )
     }
 
     fun deleteProduct(productId: String) {

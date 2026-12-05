@@ -31,14 +31,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Drafts
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.AlertDialog
@@ -94,8 +92,7 @@ import com.example.util.Formatters
 private enum class CatalogSort(val label: String) {
     NEWEST("Newest"),
     PRICE_LOW("Price: Low → High"),
-    PRICE_HIGH("Price: High → Low"),
-    LOW_STOCK("Low Stock First")
+    PRICE_HIGH("Price: High → Low")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,7 +104,7 @@ fun ProductsScreen(
     resolveVideoUrl: (String) -> String?,
     onAddProduct: () -> Unit,
     onEditProduct: (ProductItem) -> Unit,
-    onAdjustStock: (ProductItem, Int) -> Unit,
+    onAdjustStock: (ProductItem, Int) -> Unit = { _, _ -> },
     onDeleteProduct: (String) -> Unit,
     onResumeDraft: (ProductDraft) -> Unit,
     onDeleteDraft: (String) -> Unit,
@@ -115,7 +112,6 @@ fun ProductsScreen(
 ) {
     val context = LocalContext.current
     var selectedFilter by remember { mutableStateOf<ProductStatus?>(null) }
-    var lowStockOnly by remember { mutableStateOf(false) }
     var isGridView by remember { mutableStateOf(false) }
     var sortOption by remember { mutableStateOf(CatalogSort.NEWEST) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -232,17 +228,14 @@ fun ProductsScreen(
 
     if (viewingProduct != null) return
 
-    val filteredProducts = remember(products, selectedFilter, lowStockOnly, sortOption) {
+    val filteredProducts = remember(products, selectedFilter, sortOption) {
         val base = products.filter { item ->
-            val matchesFilter = selectedFilter == null || item.status == selectedFilter
-            val matchesStock = !lowStockOnly || item.stock <= 5
-            matchesFilter && matchesStock
+            selectedFilter == null || item.status == selectedFilter
         }
         when (sortOption) {
             CatalogSort.NEWEST -> base
             CatalogSort.PRICE_LOW -> base.sortedBy { it.price }
             CatalogSort.PRICE_HIGH -> base.sortedByDescending { it.price }
-            CatalogSort.LOW_STOCK -> base.sortedBy { it.stock }
         }
     }
 
@@ -325,17 +318,9 @@ fun ProductsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
-                    selected = selectedFilter == null && !lowStockOnly,
-                    onClick = {
-                        selectedFilter = null
-                        lowStockOnly = false
-                    },
+                    selected = selectedFilter == null,
+                    onClick = { selectedFilter = null },
                     label = { Text("All (${products.size})") }
-                )
-                FilterChip(
-                    selected = lowStockOnly,
-                    onClick = { lowStockOnly = !lowStockOnly },
-                    label = { Text("Low Stock (${products.count { it.stock <= 5 }})") }
                 )
                 ProductStatus.entries.forEach { st ->
                     val count = products.count { it.status == st }
@@ -431,7 +416,6 @@ fun ProductsScreen(
                         thumbnailUrl = item.imagePaths.firstOrNull()?.let(resolveImageUrl),
                         onView = { viewingProduct = item },
                         onEdit = { onEditProduct(item) },
-                        onAdjustStock = { delta -> onAdjustStock(item, delta) },
                         onDelete = { deletingProduct = item },
                         onShare = { sharingProduct = item },
                         onCopyId = {
@@ -524,7 +508,6 @@ private fun ProductListCard(
     thumbnailUrl: String?,
     onView: () -> Unit,
     onEdit: () -> Unit,
-    onAdjustStock: (Int) -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit,
     onCopyId: () -> Unit
@@ -556,37 +539,7 @@ private fun ProductListCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ProductStatusBadge(status = product.status)
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = onCopyId)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = product.productCode.ifBlank { "—" },
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = "Copy 10-digit ID",
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                }
-                            }
-                        }
+                        ProductStatusBadge(status = product.status)
 
                         Box {
                             IconButton(
@@ -659,41 +612,14 @@ private fun ProductListCard(
                             color = ZulvazaOrange,
                             fontWeight = FontWeight.Bold
                         )
-
-                        // Inline Quick Stock Stepper
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .clickable(enabled = product.stock > 0) { onAdjustStock(-1) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Decrease stock", modifier = Modifier.size(15.dp))
-                                }
-                                Text(
-                                    text = "${product.stock}",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (product.stock <= 5) ErrorRed else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 6.dp)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onAdjustStock(1) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Increase stock", modifier = Modifier.size(15.dp))
-                                }
-                            }
+                        if (product.category.isNotBlank()) {
+                            Text(
+                                text = product.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
