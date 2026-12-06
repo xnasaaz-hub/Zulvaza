@@ -18,7 +18,6 @@ import com.example.data.model.SellerVerification
 import com.example.data.model.SocialProfile
 import com.example.data.model.UserSession
 import com.example.data.model.VerificationStatus
-import com.example.data.remote.SupabaseConfig
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -47,11 +46,9 @@ class SessionStore(private val context: Context) {
         val CACHE_VERIFICATION = stringPreferencesKey("cache_verification")
         val CACHE_STORE = stringPreferencesKey("cache_store")
         val CACHE_PRODUCTS = stringPreferencesKey("cache_products")
-        val GITHUB_REPO = stringPreferencesKey("github_repo")
         val NOTIFICATIONS_JSON = stringPreferencesKey("notifications_json")
         val KNOWN_DEVICE_IDS = stringPreferencesKey("known_device_ids")
         val LAST_VERIFICATION_STATUS = stringPreferencesKey("last_verification_status")
-        val LAST_NOTIFIED_UPDATE_TAG = stringPreferencesKey("last_notified_update_tag")
         val PERMISSIONS_PROMPT_DONE = booleanPreferencesKey("permissions_prompt_done")
         val APP_PIN_HASH = stringPreferencesKey("app_pin_hash")
         val APP_PIN_ENABLED = booleanPreferencesKey("app_pin_enabled")
@@ -87,23 +84,6 @@ class SessionStore(private val context: Context) {
         val resolved = legacy ?: java.util.UUID.randomUUID().toString()
         devicePrefs.edit().putString("zulvaza-seller-device", resolved).apply()
         return resolved
-    }
-
-    suspend fun getGithubRepo(): String {
-        val prefs = context.sellerDataStore.data.first()
-        return prefs[Keys.GITHUB_REPO]?.takeIf { it.contains("/") } ?: SupabaseConfig.DEFAULT_GITHUB_REPO
-    }
-
-    suspend fun setGithubRepo(repo: String) {
-        val cleaned = repo.trim()
-            .removePrefix("https://github.com/")
-            .removePrefix("http://github.com/")
-            .trim('/')
-        context.sellerDataStore.edit { prefs ->
-            if (cleaned.contains("/")) {
-                prefs[Keys.GITHUB_REPO] = cleaned
-            }
-        }
     }
 
     suspend fun saveSession(session: UserSession) {
@@ -297,14 +277,6 @@ class SessionStore(private val context: Context) {
             val uid = userId ?: prefs[Keys.USER_ID]
             prefs[scopedKey("last_verification_status", uid)] = rawStatus
         }
-    }
-
-    suspend fun getLastNotifiedUpdateTag(): String? {
-        return context.sellerDataStore.data.first()[Keys.LAST_NOTIFIED_UPDATE_TAG]
-    }
-
-    suspend fun setLastNotifiedUpdateTag(tag: String) {
-        context.sellerDataStore.edit { it[Keys.LAST_NOTIFIED_UPDATE_TAG] = tag }
     }
 
     suspend fun saveWorkspaceCache(

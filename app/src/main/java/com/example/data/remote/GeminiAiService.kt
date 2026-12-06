@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import com.example.util.CnicMatchValidator
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.GenerativeBackend
@@ -32,11 +33,6 @@ data class GeminiCnicExtractionResult(
     val usedGemini: Boolean = false
 )
 
-data class GeminiProductCopyResult(
-    val suggestedTitle: String,
-    val suggestedDescription: String
-)
-
 object GeminiAiService {
     private const val TAG = "GeminiAiService"
     private const val PRIMARY_MODEL = "gemini-4-hydrogen"
@@ -53,14 +49,6 @@ object GeminiAiService {
             "expiryDate" to Schema.string("Date of expiry formatted strictly as yyyy-MM-dd, or empty string if unreadable."),
             "gender" to Schema.string("Gender: 'male' or 'female', or empty string if unclear."),
             "rawText" to Schema.string("Key readable text lines from the CNIC in English and Urdu.")
-        ),
-        optionalProperties = emptyList()
-    )
-
-    private val productCopySchema = Schema.obj(
-        properties = mapOf(
-            "suggestedTitle" to Schema.string("Clear, concise, high-converting e-commerce product title (5-12 words, no spam or all-caps)."),
-            "suggestedDescription" to Schema.string("Polished, accurate 2-4 sentence product description highlighting key benefits and features for Pakistani buyers.")
         ),
         optionalProperties = emptyList()
     )
@@ -93,39 +81,16 @@ object GeminiAiService {
         )
     }
 
-    private val primaryProductModel by lazy {
-        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = PRIMARY_MODEL,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = productCopySchema
-                maxOutputTokens = 2048
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
-                }
-            }
-        )
-    }
-
-    private val fallbackProductModel by lazy {
-        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = FALLBACK_MODEL,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = productCopySchema
-                maxOutputTokens = 2048
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
-                }
-            }
-        )
-    }
-
     suspend fun analyzeCnicWithGemini(
         frontBytes: ByteArray?,
         backBytes: ByteArray?
     ): GeminiCnicExtractionResult = withContext(Dispatchers.IO) {
         if (frontBytes == null && backBytes == null) {
+            return@withContext GeminiCnicExtractionResult()
+        }
+        val hasFirebaseApp = runCatching { FirebaseApp.getInstance() }.isSuccess
+        if (!hasFirebaseApp) {
+            Log.w(TAG, "Default FirebaseApp is not initialized; falling back to local CNIC OCR")
             return@withContext GeminiCnicExtractionResult()
         }
         val frontBitmap = frontBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
@@ -157,41 +122,6 @@ object GeminiAiService {
             input = requestContent
         )
         parseCnicAiJson(rawJson)
-    }
-
-    suspend fun generateProductCopyWithAi(
-        title: String,
-        category: String,
-        currentDescription: String,
-        pricePkr: Int?,
-        imageBytes: List<ByteArray>
-    ): GeminiProductCopyResult = withContext(Dispatchers.IO) {
-        val bitmaps = imageBytes.take(3).mapNotNull { bytes ->
-            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
-        }
-        val prompt = buildString {
-            appendLine("Generate a crisp, trustworthy e-commerce product title and description for a Pakistani online marketplace seller.")
-            appendLine("Category: ${category.ifBlank { "General" }}")
-            if (title.isNotBlank()) appendLine("Seller draft title: $title")
-            if (pricePkr != null && pricePkr > 0) appendLine("Price: PKR $pricePkr")
-            if (currentDescription.isNotBlank()) appendLine("Seller notes: $currentDescription")
-            appendLine("Rules:")
-            appendLine("- Be accurate to the product details and photos provided. Do not invent unverified brand names or specs.")
-            appendLine("- Keep suggestedTitle clear and natural (no ALL CAPS, no 'Best'/'#1' buzzwords).")
-            appendLine("- Write suggestedDescription in clear, helpful English (2-4 sentences) highlighting material/use/key benefits.")
-        }
-
-        val requestContent = content {
-            bitmaps.forEach { image(it) }
-            text(prompt)
-        }
-
-        val rawJson = executeWithFailover(
-            primary = primaryProductModel,
-            fallback = fallbackProductModel,
-            input = requestContent
-        )
-        parseProductCopyAiJson(rawJson)
     }
 
     private suspend fun executeWithFailover(
@@ -279,20 +209,6 @@ object GeminiAiService {
             gender = gender,
             rawText = rawText,
             usedGemini = true
-        )
-    }
-
-    internal fun parseProductCopyAiJson(rawJson: String): GeminiProductCopyResult {
-        val obj = extractFlatJsonStrings(rawJson)
-            ?: throw IllegalArgumentException("AI returned invalid product copy JSON")
-        val title = obj["suggestedTitle"].orEmpty().trim()
-        val desc = obj["suggestedDescription"].orEmpty().trim()
-        require(title.isNotBlank() || desc.isNotBlank()) {
-            "AI returned empty product suggestions"
-        }
-        return GeminiProductCopyResult(
-            suggestedTitle = title,
-            suggestedDescription = desc
         )
     }
 

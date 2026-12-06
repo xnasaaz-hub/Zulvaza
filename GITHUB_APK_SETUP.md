@@ -1,10 +1,10 @@
-# GitHub APK Build & Signing Setup — ZULVAZA Seller Center
+# GitHub APK Build & Signing Setup — Seller Center
 
-This project includes a GitHub Actions workflow at `.github/workflows/build-apk.yml` that builds, signs, and publishes a **GitHub Release** automatically on every push to `main` (so in-app **Check for Updates** immediately detects new versions).
+This project includes a GitHub Actions workflow at `.github/workflows/build-apk.yml` that runs unit tests, builds, signs, and publishes a single universal APK release on GitHub on every push to `main`.
 
 ## 1. Current Signing Status
-- **Debug APK & Base AAB (`debug.keystore`)**: Automatically built (`*-debug.apk` and `*-debug.aab`) and signed during every workflow run using the repository's `debug.keystore.base64`. Good for testing and sideloaded debug updates.
-- **Release APK & Base AAB (`my-upload-key.jks`)**: Automatically built (`*-release.apk` and Play-ready base `*-release.aab`) and signed once you add your 3 signing secrets to GitHub. `app/build.gradle.kts` expects key alias `upload`.
+- **Debug Fallback APK (`debug.keystore`)**: Built (`*-debug.apk`) using `debug.keystore.base64` only when release secrets are not configured.
+- **Release Signed APK (`my-upload-key.jks`)**: Built (`*-release.apk`) automatically with R8 shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) once your 3 signing secrets are added to GitHub (`upload` key alias).
 
 ## 2. Create Your Release Signing Key (One-Time)
 
@@ -21,7 +21,7 @@ keytool -genkeypair -v -keystore my-upload-key.jks \
   -dname "CN=ZULVAZA, OU=ZULVAZA, O=ZULVAZA, L=Quetta, ST=Balochistan, C=PK"
 ```
 
-Then convert the `.jks` file to a single-line Base64 string:
+Convert the `.jks` file to a single-line Base64 string:
 - **Linux / macOS**: `base64 -w 0 my-upload-key.jks` (macOS: `base64 -i my-upload-key.jks | tr -d '\n'`)
 - **Windows PowerShell**: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("my-upload-key.jks"))`
 
@@ -29,14 +29,10 @@ Then convert the `.jks` file to a single-line Base64 string:
 
 ## 3. Add 3 Secrets in GitHub
 Open your GitHub repository → **Settings → Secrets and variables → Actions → New repository secret**, and add:
-1. `RELEASE_KEYSTORE_BASE64` — the Base64 string from step 2
+1. `RELEASE_KEYSTORE_BASE64` — the Base64 string from Step 2
 2. `STORE_PASSWORD` — your keystore password
 3. `KEY_PASSWORD` — your `upload` key password
 
 ## 4. Automatic Versioning & Releases
-1. Every push to `main` (or manual **Run workflow** in **Actions**) automatically increments `versionCode` and `versionName` (`1.3.<run_number>`) and creates a fresh **Latest** GitHub Release (`v1.3.<run_number>`).
-2. When your 3 signing secrets are configured, GitHub Releases publishes your **signed slim Release APKs** (`arm64-v8a` for modern phones and `armeabi-v7a` for 32-bit phones) plus your **Play Store `.aab` base bundle** (`*-play-store.aab`).
-3. Inside ZULVAZA Seller Center → **Settings → App Updates → Check for Updates**, sellers see the new release and can open the download safely in their browser.
-4. To eliminate Play Protect / OEM "unverified source" sideload notices for all buyers and sellers, upload the signed `*-play-store.aab` bundle to **Google Play Console**.
-
-> **Important Android Rule**: A Debug-signed app can only update in-place to a newer Debug APK, and a Release-signed app can only update in-place to a newer Release APK signed with the same keystore.
+1. Every push to `main` (or manual **Run workflow** in **Actions**) automatically increments `versionCode` and `versionName` (`1.3.<run_number>`) and creates a **Latest** GitHub Release (`v1.3.<run_number>`) with the signed APK.
+2. Firebase & ProGuard keep rules (`app/src/main/res/raw/keep.xml` and `app/proguard-rules.pro`) ensure Google Services configuration is preserved in shrunk release builds.

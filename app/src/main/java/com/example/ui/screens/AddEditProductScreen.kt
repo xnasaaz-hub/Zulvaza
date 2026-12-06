@@ -36,7 +36,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
@@ -85,7 +84,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ProductDraft
 import com.example.data.model.ProductItem
-import com.example.data.remote.GeminiProductCopyResult
 import com.example.ui.components.ProductVideoPlayer
 import com.example.ui.components.SignedRemoteImage
 import com.example.ui.components.ZulvazaFieldShape
@@ -137,7 +135,6 @@ fun AddEditProductScreen(
     resolveVideoUrl: (String) -> String? = { null },
     onUploadImage: suspend (Uri, (Float) -> Unit) -> String,
     onUploadVideo: suspend (Uri, (Float) -> Unit) -> String,
-    onGenerateAiCopy: (suspend (title: String, category: String, description: String, pricePkr: Int?, imagePaths: List<String>) -> GeminiProductCopyResult)? = null,
     onSaveDraft: suspend (ProductDraft, Boolean) -> ProductDraft?,
     onSubmitProduct: (
         editingProduct: ProductItem?,
@@ -204,7 +201,6 @@ fun AddEditProductScreen(
     var videoPath by remember(editingProduct, resumingDraft, formResetKey) {
         mutableStateOf(editingProduct?.videoPath ?: resumingDraft?.videoPath)
     }
-    var isGeneratingAiCopy by remember(editingProduct, resumingDraft, formResetKey) { mutableStateOf(false) }
 
     val nameRequester = remember { BringIntoViewRequester() }
     val priceRequester = remember { BringIntoViewRequester() }
@@ -770,63 +766,7 @@ fun AddEditProductScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Listing Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        if (onGenerateAiCopy != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (name.isBlank() && imagePaths.isEmpty()) {
-                                        onToast("Add a product name or photos first", true)
-                                        return@OutlinedButton
-                                    }
-                                    scope.launch {
-                                        isGeneratingAiCopy = true
-                                        try {
-                                            val result = onGenerateAiCopy(
-                                                name.trim(),
-                                                category,
-                                                description.trim(),
-                                                priceText.toIntOrNull(),
-                                                imagePaths
-                                            )
-                                            if (result.suggestedTitle.isNotBlank()) {
-                                                name = result.suggestedTitle
-                                            }
-                                            if (result.suggestedDescription.isNotBlank()) {
-                                                description = result.suggestedDescription
-                                            }
-                                            onToast("AI listing details generated", false)
-                                        } catch (e: Exception) {
-                                            onToast(e.message ?: "AI generation failed", true)
-                                        } finally {
-                                            isGeneratingAiCopy = false
-                                        }
-                                    }
-                                },
-                                enabled = !isGeneratingAiCopy && !isUploadingMedia && !isBusy,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.55f)),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 38.dp)
-                                    .testTag("ai_generate_listing_button")
-                            ) {
-                                if (isGeneratingAiCopy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = ZulvazaOrange)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Writing...", color = ZulvazaOrange, style = MaterialTheme.typography.labelMedium)
-                                } else {
-                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ZulvazaOrange, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text("AI Write", color = ZulvazaOrange, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
+                    Text("Listing Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedTextField(

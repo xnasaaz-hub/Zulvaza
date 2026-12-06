@@ -223,7 +223,6 @@ enum class DeepLinkDestination {
 enum class NotificationType(val raw: String) {
     DEVICE_LOGIN("device_login"),
     VERIFICATION("verification"),
-    APP_UPDATE("app_update"),
     GENERAL("general");
 
     companion object {

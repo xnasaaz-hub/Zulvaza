@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -234,7 +233,7 @@ fun NotificationsScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "You'll receive notifications here for new device logins, verification approval updates, and app updates.",
+                    text = "You'll receive notifications here for new device logins and verification approval updates.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -261,7 +260,6 @@ fun NotificationsScreen(
                     val (icon, iconTint) = when (item.type) {
                         NotificationType.DEVICE_LOGIN -> Icons.Default.Devices to ErrorRed
                         NotificationType.VERIFICATION -> Icons.Default.VerifiedUser to SuccessGreen
-                        NotificationType.APP_UPDATE -> Icons.Default.SystemUpdate to ZulvazaOrange
                         NotificationType.GENERAL -> Icons.Default.Notifications to ZulvazaNavy
                     }
 

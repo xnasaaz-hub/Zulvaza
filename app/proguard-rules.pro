@@ -25,3 +25,11 @@
 -keepclassmembers class androidx.camera.** { *; }
 -dontwarn androidx.camera.**
 -dontwarn androidx.media3.**
+
+# Firebase & Google Services (preserve auto-init providers and dynamic string lookups)
+-keep class com.google.firebase.** { *; }
+-keepclassmembers class * {
+    @com.google.firebase.components.Component *;
+}
+-dontwarn com.google.firebase.**
+

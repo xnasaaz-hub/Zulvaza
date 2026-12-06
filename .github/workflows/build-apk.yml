@@ -1,4 +1,4 @@
-name: Build ZULVAZA Seller APK
+name: Build Seller Center APK
 
 on:
   push:
@@ -136,6 +136,10 @@ jobs:
             echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Run Unit Tests
+        run: |
+          gradle :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --no-daemon --console=plain
+
       - name: Build Single Signed Universal Release APK
         if: steps.check_release.outputs.has_release == 'true'
         env:
@@ -194,12 +198,12 @@ jobs:
           path: release-assets/*.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release (Single APK for In-App Updates)
+      - name: Publish GitHub Release (Single Signed APK)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.app_ver.outputs.release_tag }}
-          name: ZULVAZA Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})
+          name: Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})
           make_latest: true
           generate_release_notes: true
           files: release-assets/*.apk
@@ -210,7 +214,7 @@ jobs:
       - name: Write Build & Signing Summary
         run: |
           {
-            echo "## ZULVAZA Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})"
+            echo "## Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})"
             if [ "${{ steps.check_release.outputs.has_release }}" = "true" ]; then
               echo "- **Single Universal APK**: \`zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk\` (Release Signed, R8 shrunk, arm64-v8a + armeabi-v7a, NO .aab / NO split files)"
               echo "- **Signing Verification**: Verified with \`apksigner verify\` using \`upload\` key from Repository Secrets."

@@ -29,11 +29,8 @@ import com.example.data.model.SellerVerification
 import com.example.data.model.UserSession
 import com.example.data.model.VerificationEvent
 import com.example.data.model.VerificationStatus
-import com.example.data.remote.AppUpdateStatus
 import com.example.data.remote.GeminiAiService
 import com.example.data.remote.GeminiCnicExtractionResult
-import com.example.data.remote.GeminiProductCopyResult
-import com.example.data.remote.GitHubUpdateManager
 import com.example.data.remote.PasswordChangeOtpMode
 import com.example.data.remote.SupabaseClient
 import com.example.data.remote.SupabaseConfig
@@ -164,8 +161,6 @@ data class SellerUiState(
     val toast: ToastBanner? = null,
     val openStoreProfileRequest: Boolean = false,
     val openVerificationFromAccount: Boolean = false,
-    val githubRepo: String = SupabaseConfig.DEFAULT_GITHUB_REPO,
-    val appUpdateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
     val notifications: List<SellerNotificationItem> = emptyList(),
     val permissionsPromptCompleted: Boolean = true,
     val usernameConflictNonce: Int = 0,
@@ -205,10 +200,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     init {
         NotificationHelper.ensureChannel(application.applicationContext)
         viewModelScope.launch {
-            val savedRepo = sessionStore.getGithubRepo()
-            val resolvedRepo = savedRepo.trim()
-                .takeIf { it.contains("/") && it.split("/").size == 2 }
-                ?: SupabaseConfig.DEFAULT_GITHUB_REPO
             val savedNotifs = sessionStore.loadNotifications()
             val permsDone = sessionStore.isPermissionsPromptDone()
             val pinExists = sessionStore.hasAppPin()
@@ -218,7 +209,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             }
             _uiState.update {
                 it.copy(
-                    githubRepo = resolvedRepo,
                     notifications = savedNotifs,
                     permissionsPromptCompleted = permsDone,
                     hasAppPin = pinExists,
@@ -639,10 +629,9 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
             startForegroundSessionSync(session, deviceId)
 
-            // Detect alerts: new device logins, verification decision, and app updates
+            // Detect alerts: new device logins and verification decision
             evaluateDeviceLoginNotifications(devices, deviceId, session.userId)
             evaluateVerificationStatusNotification(verification, session.userId)
-            checkForAppUpdateSilent()
 
             // Pre-sign ALL store, product, draft & KYC media in parallel for instant image rendering
             preSignWorkspaceMedia(session, verification, store, products, drafts)
@@ -1219,7 +1208,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 rootDestination = RootDestination.LOGIN,
                 isOnline = it.isOnline,
                 themeMode = it.themeMode,
-                githubRepo = it.githubRepo,
                 permissionsPromptCompleted = it.permissionsPromptCompleted,
                 hasAppPin = pinExists,
                 isAppPinEnabled = pinEnabled,
@@ -1405,80 +1393,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ==================== GITHUB APP UPDATES ====================
-
-    fun saveGithubRepo(repo: String) {
-        val cleaned = repo.trim()
-            .removePrefix("https://github.com/")
-            .removePrefix("http://github.com/")
-            .trim('/')
-        if (!cleaned.contains("/") || cleaned.split("/").size != 2) {
-            showToast("Enter GitHub repository as owner/repo", isError = true)
-            return
-        }
-        viewModelScope.launch {
-            sessionStore.setGithubRepo(cleaned)
-            _uiState.update { it.copy(githubRepo = cleaned, appUpdateStatus = AppUpdateStatus.Idle) }
-            showToast("GitHub repository saved")
-        }
-    }
-
-    fun checkForAppUpdate() {
-        val repo = _uiState.value.githubRepo.ifBlank { SupabaseConfig.DEFAULT_GITHUB_REPO }
-        viewModelScope.launch {
-            _uiState.update { it.copy(appUpdateStatus = AppUpdateStatus.Checking) }
-            try {
-                val release = GitHubUpdateManager.checkLatestRelease(repo)
-                if (release.isNewerThanCurrent) {
-                    _uiState.update { it.copy(appUpdateStatus = AppUpdateStatus.UpdateAvailable(release)) }
-                    notifyIfNewUpdate(release)
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            appUpdateStatus = AppUpdateStatus.UpToDate(
-                                currentVersion = com.example.BuildConfig.VERSION_NAME,
-                                checkedTag = release.tagName
-                            )
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        appUpdateStatus = AppUpdateStatus.Error(
-                            e.message ?: "Unable to check for updates"
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    private fun checkForAppUpdateSilent() {
-        val repo = _uiState.value.githubRepo.ifBlank { SupabaseConfig.DEFAULT_GITHUB_REPO }
-        viewModelScope.launch {
-            runCatching {
-                val release = GitHubUpdateManager.checkLatestRelease(repo)
-                if (release.isNewerThanCurrent) {
-                    _uiState.update { it.copy(appUpdateStatus = AppUpdateStatus.UpdateAvailable(release)) }
-                    notifyIfNewUpdate(release)
-                }
-            }
-        }
-    }
-
-    private suspend fun notifyIfNewUpdate(release: com.example.data.remote.GitHubReleaseInfo) {
-        val lastTag = sessionStore.getLastNotifiedUpdateTag()
-        if (lastTag == release.tagName) return
-        sessionStore.setLastNotifiedUpdateTag(release.tagName)
-        pushNotification(
-            title = "App Update Available (v${release.versionName})",
-            message = "A new version of ZULVAZA Seller Center is ready to download and install.",
-            type = NotificationType.APP_UPDATE,
-            targetRoute = "updates"
-        )
-    }
-
     private suspend fun evaluateDeviceLoginNotifications(
         devices: List<ActiveDeviceSession>,
         currentDeviceId: String,
@@ -1525,7 +1439,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                             )
                         }
                         evaluateVerificationStatusNotification(verification, session.userId)
-                        checkForAppUpdateSilent()
                     }
                 }
             } finally {
@@ -1654,17 +1567,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     "Deleted ${ids.size} notification(s)"
                 }
             )
-        }
-    }
-
-    fun openUpdateDownload() {
-        val release = when (val st = _uiState.value.appUpdateStatus) {
-            is AppUpdateStatus.UpdateAvailable -> st.release
-            else -> return
-        }
-        val opened = GitHubUpdateManager.openUpdateInBrowser(getApplication(), release)
-        if (!opened) {
-            showToast("Unable to open release link in browser", isError = true)
         }
     }
 
@@ -2779,48 +2681,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 showToast(message, isError = true)
             }
         }
-    }
-
-    suspend fun generateProductCopyWithAi(
-        title: String,
-        category: String,
-        description: String,
-        pricePkr: Int?,
-        imagePaths: List<String>
-    ): GeminiProductCopyResult {
-        val imageBytes = withContext(Dispatchers.IO) {
-            val resolver = getApplication<Application>().contentResolver
-            val state = _uiState.value
-            imagePaths.take(3).mapNotNull { path ->
-                val localUri = state.localPreviewUrls["${SupabaseConfig.BUCKET_PRODUCT_IMAGES}:$path"]
-                val fromLocal = if (!localUri.isNullOrBlank()) {
-                    runCatching {
-                        val parsed = Uri.parse(localUri)
-                        if (parsed.scheme == "file") {
-                            File(parsed.path.orEmpty()).takeIf { it.exists() }?.readBytes()
-                        } else {
-                            resolver.openInputStream(parsed)?.use { it.readBytes() }
-                        }
-                    }.getOrNull()
-                } else null
-                fromLocal ?: runCatching {
-                    withValidSession { session ->
-                        supabase.downloadAuthenticatedStorageBytes(
-                            session = session,
-                            bucket = SupabaseConfig.BUCKET_PRODUCT_IMAGES,
-                            objectPath = path
-                        )
-                    }
-                }.getOrNull()
-            }
-        }
-        return GeminiAiService.generateProductCopyWithAi(
-            title = title,
-            category = category,
-            currentDescription = description,
-            pricePkr = pricePkr,
-            imageBytes = imageBytes
-        )
     }
 
     fun deleteProduct(productId: String) {

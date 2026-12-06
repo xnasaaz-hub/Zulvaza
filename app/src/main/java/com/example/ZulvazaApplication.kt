@@ -8,8 +8,14 @@ import coil.key.Keyer
 import coil.memory.MemoryCache
 import coil.request.Options
 import com.example.data.remote.ZulvazaHttpClientFactory
+import com.example.util.ensureFirebaseInitialized
 
 class ZulvazaApplication : Application(), ImageLoaderFactory {
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureFirebaseInitialized(this)
+    }
 
     override fun newImageLoader(): ImageLoader {
         val okHttp = ZulvazaHttpClientFactory.create(

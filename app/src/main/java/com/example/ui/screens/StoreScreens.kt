@@ -519,13 +519,13 @@ fun StoreProfileScreen(
                     ) {
                         Box(modifier = Modifier.size(84.dp)) {
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
+                                shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(2.5.dp, ZulvazaOrange.copy(alpha = 0.85f)),
                                 shadowElevation = 4.dp,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(CircleShape)
                                     .clickable(enabled = !uploadingLogo) {
                                         mediaSheetTarget = true to logoUrl
                                     }
@@ -566,7 +566,6 @@ fun StoreProfileScreen(
                                 border = BorderStroke(2.dp, MaterialTheme.colorScheme.background),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
-                                    .offset(x = 4.dp, y = 4.dp)
                                     .size(26.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -643,6 +642,30 @@ fun StoreProfileScreen(
                                     }
                                 }
                             }
+
+                            if (sellerLocationLabel.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.testTag("store_about_location")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocationOn,
+                                        contentDescription = null,
+                                        tint = ZulvazaOrange,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = sellerLocationLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -688,36 +711,9 @@ fun StoreProfileScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Storefront KPI Ribbon
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StoreStatColumn(
-                            value = products.size.toString(),
-                            label = "Listings",
-                            accentColor = ZulvazaNavy,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StoreStatColumn(
-                            value = approvedProducts.size.toString(),
-                            label = "Approved",
-                            accentColor = SuccessGreen,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StoreStatColumn(
-                            value = verification.status.label,
-                            label = "Status",
-                            accentColor = if (verification.status == VerificationStatus.APPROVED) SuccessGreen else ZulvazaOrange,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Bio, Description & Location Card
+                    // Bio & Store Description Card
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -751,35 +747,6 @@ fun StoreProfileScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-
-                            if (sellerLocationLabel.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = ZulvazaOrange.copy(alpha = 0.12f),
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.LocationOn,
-                                                contentDescription = null,
-                                                tint = ZulvazaOrange,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = sellerLocationLabel,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.testTag("store_about_location")
-                                    )
-                                }
-                            }
 
                             if (activeSocials.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -826,7 +793,7 @@ fun StoreProfileScreen(
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Store Catalog",
+                                text = "All Products",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -837,7 +804,7 @@ fun StoreProfileScreen(
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
-                                text = "${approvedProducts.size} Items",
+                                text = "${approvedProducts.size} ${if (approvedProducts.size == 1) "Item" else "Items"}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ZulvazaOrange,
                                 fontWeight = FontWeight.Bold,
@@ -1012,44 +979,6 @@ private fun StoreProductRowCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StoreStatColumn(
-    value: String,
-    label: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = value,
-                fontFamily = JetBrainsMonoFontFamily,
-                style = MaterialTheme.typography.titleMedium,
-                color = accentColor,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

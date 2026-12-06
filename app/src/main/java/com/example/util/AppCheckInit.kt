@@ -5,15 +5,30 @@ import android.content.Intent
 import android.util.Log
 import com.example.BuildConfig
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.appCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
-import com.google.firebase.initialize
 
 private const val APP_CHECK_PREFS = "com.google.firebase.appcheck.debug.store"
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 
+internal fun ensureFirebaseInitialized(context: Context): Boolean {
+    return runCatching {
+        val appCtx = context.applicationContext ?: context
+        if (FirebaseApp.getApps(appCtx).isNotEmpty()) return@runCatching true
+        FirebaseApp.initializeApp(appCtx) != null || FirebaseApp.getApps(appCtx).isNotEmpty()
+    }.getOrElse { err ->
+        Log.w("FirebaseInit", "FirebaseApp initialization skipped cleanly", err)
+        false
+    }
+}
+
 internal fun configureAppCheck(context: Context, intent: Intent?) {
+    if (!ensureFirebaseInitialized(context)) {
+        Log.w("AppCheck", "FirebaseApp not configured; skipping App Check setup.")
+        return
+    }
     if (BuildConfig.DEBUG) {
         val prefs = context.getSharedPreferences(APP_CHECK_PREFS, Context.MODE_PRIVATE)
         val fromIntent = intent?.getStringExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")
@@ -26,18 +41,21 @@ internal fun configureAppCheck(context: Context, intent: Intent?) {
             prefs.edit().putString(DEBUG_SECRET_KEY, token).commit()
         }
     }
-    Firebase.initialize(context)
     val siteKeyResId = context.resources.getIdentifier("recaptcha_site_key", "string", context.packageName)
     val recaptchaKey = if (siteKeyResId != 0) context.getString(siteKeyResId) else ""
-    if (!BuildConfig.DEBUG && recaptchaKey.isNotBlank()) {
-        Firebase.appCheck.installAppCheckProviderFactory(
-            RecaptchaAppCheckProviderFactory.getInstance(recaptchaKey)
-        )
-    } else if (BuildConfig.DEBUG) {
-        Firebase.appCheck.installAppCheckProviderFactory(
-            DebugAppCheckProviderFactory.getInstance()
-        )
-    } else {
-        Log.w("AppCheck", "recaptcha_site_key missing in release; App Check disabled.")
+    runCatching {
+        if (!BuildConfig.DEBUG && recaptchaKey.isNotBlank()) {
+            Firebase.appCheck.installAppCheckProviderFactory(
+                RecaptchaAppCheckProviderFactory.getInstance(recaptchaKey)
+            )
+        } else if (BuildConfig.DEBUG) {
+            Firebase.appCheck.installAppCheckProviderFactory(
+                DebugAppCheckProviderFactory.getInstance()
+            )
+        } else {
+            Log.w("AppCheck", "recaptcha_site_key missing in release; App Check disabled.")
+        }
+    }.onFailure { err ->
+        Log.w("AppCheck", "Unable to install App Check provider", err)
     }
 }

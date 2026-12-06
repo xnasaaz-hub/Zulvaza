@@ -34,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -56,12 +55,10 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TabletAndroid
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,7 +92,6 @@ import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -114,9 +110,7 @@ import com.example.data.model.SellerStore
 import com.example.data.model.SellerVerification
 import com.example.data.model.UserSession
 import com.example.data.model.VerificationStatus
-import com.example.data.remote.AppUpdateStatus
 import com.example.data.remote.PasswordChangeOtpMode
-import com.example.data.remote.SupabaseConfig
 import com.example.ui.components.OtpCodeBoxes
 import com.example.ui.components.PinSetupModal
 import com.example.ui.components.QrCodeImage
@@ -146,8 +140,7 @@ enum class AccountSubScreen {
     SECURITY_PIN,
     SECURITY_TWO_FACTOR,
     SECURITY_PASSWORD,
-    SECURITY_DEVICES,
-    UPDATES
+    SECURITY_DEVICES
 }
 
 @Composable
@@ -158,7 +151,6 @@ fun AccountScreen(
     mfaFactors: List<MfaFactor>,
     mfaEnrollment: MfaTotpEnrollment?,
     activeDevices: List<ActiveDeviceSession>,
-    appUpdateStatus: AppUpdateStatus,
     hasAppPin: Boolean,
     isAppPinEnabled: Boolean,
     isBusy: Boolean,
@@ -179,8 +171,6 @@ fun AccountScreen(
     onDisableTotp: (String, String, () -> Unit) -> Unit,
     onRefreshDevices: () -> Unit,
     onRemoveDevice: (String, String) -> Unit,
-    onCheckForUpdate: () -> Unit,
-    onDownloadUpdate: () -> Unit,
     onSignOut: () -> Unit,
     onToast: (String, Boolean) -> Unit,
     onBack: () -> Unit
@@ -271,13 +261,6 @@ fun AccountScreen(
             onRefreshDevices = onRefreshDevices,
             onRemoveDevice = onRemoveDevice,
             onBack = { subScreen = AccountSubScreen.SECURITY_HUB }
-        )
-
-        AccountSubScreen.UPDATES -> UpdatesSubScreen(
-            updateStatus = appUpdateStatus,
-            onCheckForUpdate = onCheckForUpdate,
-            onDownloadUpdate = onDownloadUpdate,
-            onBack = { subScreen = AccountSubScreen.MENU }
         )
 
         AccountSubScreen.MENU -> {
@@ -399,18 +382,6 @@ fun AccountScreen(
                     )
                 }
 
-                // App Updates Entry (No GitHub mentions)
-                item {
-                    SettingsMenuNavigationCard(
-                        icon = Icons.Default.SystemUpdate,
-                        iconTint = ZulvazaNavy,
-                        title = "App Updates",
-                        subtitle = "Version ${BuildConfig.VERSION_NAME} • Check for new updates",
-                        onClick = { subScreen = AccountSubScreen.UPDATES },
-                        testTag = "account_updates"
-                    )
-                }
-
                 // Log Out
                 item {
                     OutlinedButton(
@@ -430,6 +401,21 @@ fun AccountScreen(
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Seller Center v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -2239,309 +2225,5 @@ private fun VerificationDetailRow(label: String, value: String) {
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(0.58f)
         )
-    }
-}
-
-@Composable
-private fun UpdatesSubScreen(
-    updateStatus: AppUpdateStatus,
-    onCheckForUpdate: () -> Unit,
-    onDownloadUpdate: () -> Unit,
-    onBack: () -> Unit
-) {
-    BackHandler { onBack() }
-    val uriHandler = LocalUriHandler.current
-
-    LaunchedEffect(Unit) {
-        if (updateStatus is AppUpdateStatus.Idle || updateStatus is AppUpdateStatus.Error) {
-            onCheckForUpdate()
-        }
-    }
-
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("updates_back_button")) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("App Updates", style = MaterialTheme.typography.headlineSmall)
-        }
-
-        // Current Installed Version & Check Button
-        Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = CircleShape,
-                        color = ZulvazaOrange.copy(alpha = 0.14f),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = ZulvazaOrange)
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("ZULVAZA Seller Center", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = "App Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        StatusPill(
-                            text = if (BuildConfig.DEBUG) "Debug Signed Build" else "Release Signed Build",
-                            bg = if (BuildConfig.DEBUG) WarningAmberSoft else SuccessGreenSoft,
-                            fg = if (BuildConfig.DEBUG) WarningAmber else SuccessGreen
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Button(
-                    onClick = onCheckForUpdate,
-                    enabled = updateStatus !is AppUpdateStatus.Checking,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 50.dp)
-                        .testTag("check_updates_button")
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Check for Updates", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-
-        // What's New / Installed Release Notes Card
-        Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "What's New in v${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                SupabaseConfig.CURRENT_VERSION_CHANGELOG.forEach { note ->
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text(
-                            text = "•",
-                            color = ZulvazaOrange,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(end = 8.dp)
-                        )
-                        Text(
-                            text = note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        when (updateStatus) {
-            AppUpdateStatus.Idle -> Unit
-
-            AppUpdateStatus.Checking -> {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = ZulvazaOrange)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text("Checking for latest release...", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-
-            is AppUpdateStatus.UpToDate -> {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = SuccessGreenSoft,
-                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                "You are up to date (v${updateStatus.currentVersion})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = SuccessGreen,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "This is the latest available version of ZULVAZA Seller Center.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SuccessGreen
-                            )
-                        }
-                    }
-                }
-            }
-
-            is AppUpdateStatus.UpdateAvailable -> {
-                val rel = updateStatus.release
-                val sizeMb = if (rel.apkSizeBytes > 0) {
-                    String.format("%.1f MB", rel.apkSizeBytes / (1024.0 * 1024.0))
-                } else {
-                    "App Package"
-                }
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.5.dp, ZulvazaOrange),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            StatusPill(
-                                text = "Update Available: v${rel.versionName}",
-                                bg = ZulvazaOrange.copy(alpha = 0.14f),
-                                fg = ZulvazaOrange
-                            )
-                            Text(sizeMb, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(rel.releaseTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            rel.releaseNotes,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        if (!rel.isCompatibleSignature) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Surface(
-                                color = WarningAmberSoft,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Icon(Icons.Default.WarningAmber, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Signing mismatch: This update APK has a different signing key than your installed build. If Android rejects updating over it, open Releases and reinstall cleanly.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = WarningAmber
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = onDownloadUpdate,
-                            enabled = !rel.apkDownloadUrl.isNullOrBlank() || rel.htmlUrl.isNotBlank(),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 50.dp)
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                if (rel.apkDownloadUrl.isNullOrBlank()) "Open Update Page" else "Download Update in Browser",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (rel.htmlUrl.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { runCatching { uriHandler.openUri(rel.htmlUrl) } },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 46.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Open Release Page", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-
-            is AppUpdateStatus.Error -> {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = ErrorRedSoft,
-                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ErrorRed)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                updateStatus.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ErrorRed
-                            )
-                        }
-                        if (!updateStatus.htmlUrl.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = { runCatching { uriHandler.openUri(updateStatus.htmlUrl) } },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Open Release Page")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        }
     }
 }

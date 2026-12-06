@@ -466,11 +466,6 @@ private fun MainSellerShell(
                 onNotificationClick = { item ->
                     viewModel.markNotificationRead(item.id)
                     when (item.targetRoute) {
-                        "updates" -> {
-                            showNotifications = false
-                            settingsInitialSubScreen = AccountSubScreen.UPDATES
-                            showSettings = true
-                        }
                         "devices" -> {
                             showNotifications = false
                             settingsInitialSubScreen = AccountSubScreen.SECURITY_DEVICES
@@ -505,7 +500,6 @@ private fun MainSellerShell(
                 mfaFactors = state.mfaFactors,
                 mfaEnrollment = state.mfaEnrollment,
                 activeDevices = state.activeDevices,
-                appUpdateStatus = state.appUpdateStatus,
                 hasAppPin = state.hasAppPin,
                 isAppPinEnabled = state.isAppPinEnabled,
                 isBusy = state.isBusy,
@@ -529,8 +523,6 @@ private fun MainSellerShell(
                 onDisableTotp = viewModel::disableTotpWithCode,
                 onRefreshDevices = viewModel::refreshActiveDevices,
                 onRemoveDevice = viewModel::removeDeviceSession,
-                onCheckForUpdate = viewModel::checkForAppUpdate,
-                onDownloadUpdate = viewModel::openUpdateDownload,
                 onSignOut = viewModel::signOut,
                 onToast = viewModel::showToast,
                 onBack = {
@@ -561,7 +553,6 @@ private fun MainSellerShell(
                 onUploadImage = viewModel::uploadProductImage,
                 onUploadVideo = viewModel::uploadProductVideo,
                 onSaveDraft = viewModel::saveOrAutosaveDraft,
-                onGenerateAiCopy = viewModel::generateProductCopyWithAi,
                 onSubmitProduct = { ep, name, cat, price, stock, desc, imgs, vid, attrs, draftId ->
                     viewModel.submitProduct(
                         editingProduct = ep,
@@ -750,7 +741,6 @@ private fun MainSellerShell(
                             onUploadImage = viewModel::uploadProductImage,
                             onUploadVideo = viewModel::uploadProductVideo,
                             onSaveDraft = viewModel::saveOrAutosaveDraft,
-                            onGenerateAiCopy = viewModel::generateProductCopyWithAi,
                             onSubmitProduct = { ep, name, cat, price, stock, desc, imgs, vid, attrs, draftId ->
                                 viewModel.submitProduct(
                                     editingProduct = ep,
