@@ -191,12 +191,18 @@ fun StoreProfileScreen(
     }
 
     fun launchStoreCamera(isLogo: Boolean) {
-        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = File(dir, "store_${if (isLogo) "logo" else "banner"}_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        pendingCameraIsLogo = isLogo
-        pendingCameraUri = uri
-        cameraCaptureLauncher.launch(uri)
+        runCatching {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val file = File(dir, "store_${if (isLogo) "logo" else "banner"}_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            pendingCameraIsLogo = isLogo
+            pendingCameraUri = uri
+            cameraCaptureLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraIsLogo = null
+            pendingCameraUri = null
+            onToast("Unable to open device camera", true)
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -211,8 +217,9 @@ fun StoreProfileScreen(
         }
     }
 
-    if (cropMediaTarget != null) {
-        val (isLogo, pickedUri) = cropMediaTarget!!
+    val activeCropMedia = cropMediaTarget
+    if (activeCropMedia != null) {
+        val (isLogo, pickedUri) = activeCropMedia
         ImageCropDialog(
             imageUri = pickedUri,
             isCircularLogo = isLogo,
@@ -242,8 +249,9 @@ fun StoreProfileScreen(
     }
 
     // JazzCash Business-Style Bottom Sheet for Logo & Banner Preview/Edit/Crop/Delete
-    if (mediaSheetTarget != null) {
-        val (isLogo, currentMediaUrl) = mediaSheetTarget!!
+    val activeMediaSheet = mediaSheetTarget
+    if (activeMediaSheet != null) {
+        val (isLogo, currentMediaUrl) = activeMediaSheet
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { mediaSheetTarget = null },

@@ -63,7 +63,7 @@ object BiometricCryptoVault {
 
     private fun vaultDir(context: Context): File {
         return File(context.filesDir, VAULT_DIR_NAME).apply {
-            if (!exists()) mkdirs()
+            runCatching { if (!exists()) mkdirs() }
         }
     }
 
@@ -101,35 +101,43 @@ object BiometricCryptoVault {
     }
 
     fun hasEncrypted(context: Context, slotKey: String): Boolean {
-        val file = slotFile(context, slotKey)
-        return file.exists() && file.length() > (4 + GCM_IV_LEN + 16)
+        return runCatching {
+            val file = slotFile(context, slotKey)
+            file.exists() && file.length() > (4 + GCM_IV_LEN + 16)
+        }.getOrDefault(false)
     }
 
     fun secureDeleteSlot(context: Context, slotKey: String): Boolean {
-        val file = slotFile(context, slotKey)
-        return overwriteAndDeleteFile(file)
+        return runCatching {
+            val file = slotFile(context, slotKey)
+            overwriteAndDeleteFile(file)
+        }.getOrDefault(false)
     }
 
     /**
      * Securely wipes all encrypted KYC files and any residual cache preview files.
      */
     fun secureDeleteAll(context: Context): Int {
-        var deletedCount = 0
-        val dir = vaultDir(context)
-        dir.listFiles()?.forEach { file ->
-            if (overwriteAndDeleteFile(file)) deletedCount++
-        }
-        context.cacheDir.listFiles()?.forEach { file ->
-            val name = file.name
-            if (name.startsWith("kyc_preview_") || name.startsWith("face_preview_")) {
+        return runCatching {
+            var deletedCount = 0
+            val dir = vaultDir(context)
+            dir.listFiles()?.forEach { file ->
                 if (overwriteAndDeleteFile(file)) deletedCount++
             }
-        }
-        return deletedCount
+            context.cacheDir.listFiles()?.forEach { file ->
+                val name = file.name
+                if (name.startsWith("kyc_preview_") || name.startsWith("face_preview_")) {
+                    if (overwriteAndDeleteFile(file)) deletedCount++
+                }
+            }
+            deletedCount
+        }.getOrDefault(0)
     }
 
     fun storedSlotCount(context: Context): Int {
-        return vaultDir(context).listFiles()?.count { it.isFile && it.name.endsWith(".enc") } ?: 0
+        return runCatching {
+            vaultDir(context).listFiles()?.count { it.isFile && it.name.endsWith(".enc") } ?: 0
+        }.getOrDefault(0)
     }
 
     private fun overwriteAndDeleteFile(file: File): Boolean {

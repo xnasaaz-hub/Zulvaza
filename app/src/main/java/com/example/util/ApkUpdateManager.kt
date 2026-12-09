@@ -17,6 +17,7 @@ import com.example.data.local.SessionStore
 import com.example.data.model.AppUpdateCheckResponse
 import com.example.data.model.AppUpdateReleaseInfo
 import com.example.data.remote.DashboardApiClient
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,9 +62,14 @@ class ApkUpdateManager(
     private val dashboardApi: DashboardApiClient,
     private val sessionStore: SessionStore
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        android.util.Log.w("ApkUpdateManager", "Uncaught coroutine failure in ApkUpdateManager", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private val downloadManager by lazy {
-        context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        runCatching {
+            context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        }.getOrNull()
     }
 
     private val _state = MutableStateFlow(ApkUpdateUiState())
@@ -74,18 +80,20 @@ class ApkUpdateManager(
 
     fun initialize() {
         scope.launch {
-            val autoDownload = sessionStore.isAutoDownloadUpdatesEnabled()
-            val needsInstallPerm = !canInstallUnknownApps()
-            _state.update {
-                it.copy(
-                    autoDownloadEnabled = autoDownload,
-                    needsUnknownSourcesPermission = needsInstallPerm
-                )
-            }
-            val active = sessionStore.loadActiveUpdateDownload()
-            if (active != null) {
-                activeDownloadId = active.first
-                startPollingDownload(active.first, active.second)
+            runCatching {
+                val autoDownload = sessionStore.isAutoDownloadUpdatesEnabled()
+                val needsInstallPerm = !canInstallUnknownApps()
+                _state.update {
+                    it.copy(
+                        autoDownloadEnabled = autoDownload,
+                        needsUnknownSourcesPermission = needsInstallPerm
+                    )
+                }
+                val active = sessionStore.loadActiveUpdateDownload()
+                if (active != null) {
+                    activeDownloadId = active.first
+                    startPollingDownload(active.first, active.second)
+                }
             }
         }
     }
@@ -341,11 +349,18 @@ class ApkUpdateManager(
         }
 
         _state.update { it.copy(needsUnknownSourcesPermission = false) }
-        val apkUri = FileProvider.getUriForFile(
-            activityContext,
-            "${activityContext.packageName}.fileprovider",
-            file
-        )
+        val apkUri = runCatching {
+            FileProvider.getUriForFile(
+                activityContext,
+                "${activityContext.packageName}.fileprovider",
+                file
+            )
+        }.getOrElse { err ->
+            _state.update {
+                it.copy(errorMessage = err.message ?: "Unable to prepare APK file URI.")
+            }
+            return false
+        }
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(apkUri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -364,7 +379,7 @@ class ApkUpdateManager(
 
     private fun canInstallUnknownApps(): Boolean {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-            context.packageManager.canRequestPackageInstalls()
+            runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
     }
 
     private fun startPollingDownload(downloadId: Long, expectedVersionCode: Int) {
@@ -377,15 +392,21 @@ class ApkUpdateManager(
                 var reason = 0
                 var downloaded = 0L
                 var total = 0L
-                val found = dm.query(query)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                        reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                        downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                        total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                        true
-                    } else false
-                } ?: false
+                val found = runCatching {
+                    dm.query(query)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val statusCol = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                            val reasonCol = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
+                            val downloadedCol = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                            val totalCol = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                            if (statusCol >= 0) status = cursor.getInt(statusCol)
+                            if (reasonCol >= 0) reason = cursor.getInt(reasonCol)
+                            if (downloadedCol >= 0) downloaded = cursor.getLong(downloadedCol)
+                            if (totalCol >= 0) total = cursor.getLong(totalCol)
+                            true
+                        } else false
+                    } ?: false
+                }.getOrDefault(false)
 
                 if (!found) {
                     sessionStore.clearActiveUpdateDownload()
@@ -526,11 +547,13 @@ class ApkUpdateManager(
         } else {
             PackageManager.GET_SIGNATURES
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getPackageArchiveInfo(archivePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
-        } else {
-            pm.getPackageArchiveInfo(archivePath, flags)
-        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(archivePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                pm.getPackageArchiveInfo(archivePath, flags)
+            }
+        }.getOrNull()
     }
 
     @Suppress("DEPRECATION")
@@ -563,8 +586,8 @@ class ApkUpdateManager(
                 if (arr != null) sigs.addAll(arr)
             }
         }
-        if (sigs.isEmpty() && info.signatures != null) {
-            sigs.addAll(info.signatures!!.filterNotNull())
+        if (sigs.isEmpty()) {
+            info.signatures?.filterNotNull()?.let { sigs.addAll(it) }
         }
         return sigs.mapNotNull { sig ->
             runCatching {

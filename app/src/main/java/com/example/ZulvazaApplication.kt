@@ -25,7 +25,7 @@ class ZulvazaApplication : Application(), ImageLoaderFactory {
             pingIntervalSec = 20L
         )
 
-        return ImageLoader.Builder(this)
+        val builder = ImageLoader.Builder(this)
             .okHttpClient(okHttp)
             .components {
                 add(SupabaseSignedUrlKeyer())
@@ -35,14 +35,19 @@ class ZulvazaApplication : Application(), ImageLoaderFactory {
                     .maxSizePercent(0.25)
                     .build()
             }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(cacheDir.resolve("coil_image_cache"))
-                    .maxSizeBytes(50L * 1024L * 1024L)
-                    .build()
-            }
             .crossfade(180)
-            .build()
+
+        runCatching {
+            val dir = cacheDir.resolve("coil_image_cache")
+            DiskCache.Builder()
+                .directory(dir)
+                .maxSizeBytes(50L * 1024L * 1024L)
+                .build()
+        }.getOrNull()?.let { cache ->
+            builder.diskCache(cache)
+        }
+
+        return builder.build()
     }
 }
 

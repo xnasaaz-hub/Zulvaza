@@ -6,8 +6,8 @@ import android.util.Log
 import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.appcheck.AppCheckProviderFactory
 import com.google.firebase.appcheck.appCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 
 private const val APP_CHECK_PREFS = "com.google.firebase.appcheck.debug.store"
@@ -30,28 +30,34 @@ internal fun configureAppCheck(context: Context, intent: Intent?) {
         return
     }
     if (BuildConfig.DEBUG) {
-        val prefs = context.getSharedPreferences(APP_CHECK_PREFS, Context.MODE_PRIVATE)
-        val fromIntent = intent?.getStringExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")
-        val fromEnv = runCatching {
-            BuildConfig::class.java.getField("FIREBASE_APPCHECK_DEBUG_TOKEN").get(null) as? String
-        }.getOrNull()
-        val token = fromIntent?.takeIf { it.isNotBlank() }
-            ?: fromEnv?.takeIf { it.isNotBlank() }
-        if (token != null) {
-            prefs.edit().putString(DEBUG_SECRET_KEY, token).commit()
+        runCatching {
+            val prefs = context.getSharedPreferences(APP_CHECK_PREFS, Context.MODE_PRIVATE)
+            val fromIntent = intent?.getStringExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")
+            val fromEnv = runCatching {
+                BuildConfig::class.java.getField("FIREBASE_APPCHECK_DEBUG_TOKEN").get(null) as? String
+            }.getOrNull()
+            val token = fromIntent?.takeIf { it.isNotBlank() }
+                ?: fromEnv?.takeIf { it.isNotBlank() }
+            if (token != null) {
+                prefs.edit().putString(DEBUG_SECRET_KEY, token).apply()
+            }
         }
     }
-    val siteKeyResId = context.resources.getIdentifier("recaptcha_site_key", "string", context.packageName)
-    val recaptchaKey = if (siteKeyResId != 0) context.getString(siteKeyResId) else ""
+    val recaptchaKey = runCatching {
+        val siteKeyResId = context.resources.getIdentifier("recaptcha_site_key", "string", context.packageName)
+        if (siteKeyResId != 0) context.getString(siteKeyResId) else ""
+    }.getOrDefault("")
     runCatching {
         if (!BuildConfig.DEBUG && recaptchaKey.isNotBlank()) {
             Firebase.appCheck.installAppCheckProviderFactory(
                 RecaptchaAppCheckProviderFactory.getInstance(recaptchaKey)
             )
         } else if (BuildConfig.DEBUG) {
-            Firebase.appCheck.installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
+            val factoryClass = Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
+            val factory = factoryClass.getMethod("getInstance").invoke(null) as? AppCheckProviderFactory
+            if (factory != null) {
+                Firebase.appCheck.installAppCheckProviderFactory(factory)
+            }
         } else {
             Log.w("AppCheck", "recaptcha_site_key missing in release; App Check disabled.")
         }

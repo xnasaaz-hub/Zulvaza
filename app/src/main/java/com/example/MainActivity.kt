@@ -499,9 +499,10 @@ private fun MainSellerShell(
         )
     }
 
-    if (sharingProduct != null) {
+    val activeSharingProduct = sharingProduct
+    if (activeSharingProduct != null) {
         ShareProductBottomSheet(
-            product = sharingProduct!!,
+            product = activeSharingProduct,
             onDismiss = { sharingProduct = null },
             onCopied = { msg -> viewModel.showToast(msg) }
         )
@@ -689,7 +690,8 @@ private fun MainSellerShell(
         return
     }
 
-    if (dashboardDetailProduct != null) {
+    val activeDashboardDetail = dashboardDetailProduct
+    if (activeDashboardDetail != null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -698,15 +700,15 @@ private fun MainSellerShell(
                 .navigationBarsPadding()
         ) {
             ProductDetailView(
-                product = dashboardDetailProduct!!,
+                product = activeDashboardDetail,
                 resolveImageUrl = viewModel::resolveProductImageUrl,
                 resolveVideoUrl = viewModel::resolveProductVideoUrl,
                 onBack = { dashboardDetailProduct = null },
                 onEdit = {
-                    editingProduct = dashboardDetailProduct
+                    editingProduct = activeDashboardDetail
                     dashboardDetailProduct = null
                 },
-                onShare = { sharingProduct = dashboardDetailProduct },
+                onShare = { sharingProduct = activeDashboardDetail },
                 onCopyCode = { code ->
                     copyToClipboard(context, "Product ID", code)
                     viewModel.showToast("Product ID $code copied")

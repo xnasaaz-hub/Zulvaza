@@ -806,9 +806,10 @@ fun PinSetupModal(
                 PinDotsRow(enteredLength = activeLen, isError = errorMsg != null)
 
                 Spacer(modifier = Modifier.height(10.dp))
-                if (errorMsg != null) {
+                val activeError = errorMsg
+                if (activeError != null) {
                     Text(
-                        text = errorMsg!!,
+                        text = activeError,
                         style = MaterialTheme.typography.labelMedium,
                         color = ErrorRed,
                         fontWeight = FontWeight.SemiBold

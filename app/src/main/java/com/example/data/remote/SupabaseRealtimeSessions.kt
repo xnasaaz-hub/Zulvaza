@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,7 +34,8 @@ class SupabaseRealtimeSessions(
         .retryOnConnectionFailure(true)
         .build()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private val refCounter = AtomicInteger(1)
 
     @Volatile private var webSocket: WebSocket? = null
@@ -72,7 +74,7 @@ class SupabaseRealtimeSessions(
             put("payload", JSONObject().put("access_token", accessToken))
             put("ref", refCounter.getAndIncrement().toString())
         }
-        ws.send(msg.toString())
+        runCatching { ws.send(msg.toString()) }
     }
 
     fun disconnect() {
@@ -122,37 +124,38 @@ class SupabaseRealtimeSessions(
             .replaceFirst("http://", "ws://") +
             "/realtime/v1/websocket?apikey=${SupabaseConfig.SUPABASE_ANON_KEY}&vsn=1.0.0"
 
-        val request = Request.Builder().url(wsUrl).build()
-        webSocket = client.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                val joinPayload = JSONObject().apply {
-                    put("config", JSONObject().apply {
-                        put("broadcast", JSONObject().put("self", false))
-                        put("presence", JSONObject().put("key", ""))
-                        put("postgres_changes", JSONArray().apply {
-                            put(JSONObject().apply {
-                                put("event", "*")
-                                put("schema", "public")
-                                put("table", "seller_sessions")
-                                put("filter", "seller_id=eq.$userId")
+        val request = runCatching { Request.Builder().url(wsUrl).build() }.getOrNull() ?: return
+        runCatching {
+            webSocket = client.newWebSocket(request, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    val joinPayload = JSONObject().apply {
+                        put("config", JSONObject().apply {
+                            put("broadcast", JSONObject().put("self", false))
+                            put("presence", JSONObject().put("key", ""))
+                            put("postgres_changes", JSONArray().apply {
+                                put(JSONObject().apply {
+                                    put("event", "*")
+                                    put("schema", "public")
+                                    put("table", "seller_sessions")
+                                    put("filter", "seller_id=eq.$userId")
+                                })
                             })
                         })
-                    })
-                    put("access_token", accessToken)
+                        put("access_token", accessToken)
+                    }
+                    val joinMsg = JSONObject().apply {
+                        put("topic", topic)
+                        put("event", "phx_join")
+                        put("payload", joinPayload)
+                        put("ref", refCounter.getAndIncrement().toString())
+                    }
+                    runCatching { webSocket.send(joinMsg.toString()) }
+                    startSocketHeartbeat(webSocket)
                 }
-                val joinMsg = JSONObject().apply {
-                    put("topic", topic)
-                    put("event", "phx_join")
-                    put("payload", joinPayload)
-                    put("ref", refCounter.getAndIncrement().toString())
-                }
-                webSocket.send(joinMsg.toString())
-                startSocketHeartbeat(webSocket)
-            }
 
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                handleIncomingMessage(text)
-            }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    runCatching { handleIncomingMessage(text) }
+                }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (this@SupabaseRealtimeSessions.webSocket === webSocket) {
@@ -171,7 +174,8 @@ class SupabaseRealtimeSessions(
                     }
                 }
             }
-        })
+            })
+        }
     }
 
     private fun startSocketHeartbeat(ws: WebSocket) {

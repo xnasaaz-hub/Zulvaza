@@ -1,10 +1,14 @@
 package com.example.data.local
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -19,12 +23,16 @@ import com.example.data.model.UserSession
 import com.example.data.model.VerificationStatus
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.sellerDataStore: DataStore<Preferences> by preferencesDataStore(name = "zulvaza_seller_prefs")
+private val Context.sellerDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "zulvaza_seller_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 data class OfflineWorkspaceCache(
     val verification: SellerVerification = SellerVerification(),
@@ -67,29 +75,55 @@ class SessionStore(private val context: Context) {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    private val devicePrefs by lazy {
-        context.getSharedPreferences("zulvaza_device_prefs", Context.MODE_PRIVATE)
+    @Volatile
+    private var inMemoryFallbackDeviceId: String? = null
+
+    private fun getDevicePrefsOrNull(): SharedPreferences? {
+        return runCatching {
+            context.getSharedPreferences("zulvaza_device_prefs", Context.MODE_PRIVATE)
+        }.getOrNull()
     }
 
-    val themeModeFlow: Flow<ThemeMode> = context.sellerDataStore.data.map { ThemeMode.LIGHT }
+    private val safePrefsFlow: Flow<Preferences> = context.sellerDataStore.data
+        .catch { emit(emptyPreferences()) }
 
-    val autoDownloadUpdatesFlow: Flow<Boolean> = context.sellerDataStore.data.map {
+    private suspend fun readPrefsSafely(): Preferences {
+        return runCatching { safePrefsFlow.first() }.getOrElse { emptyPreferences() }
+    }
+
+    private suspend fun safeEdit(transform: suspend (MutablePreferences) -> Unit) {
+        runCatching {
+            context.sellerDataStore.edit(transform)
+        }
+    }
+
+    val themeModeFlow: Flow<ThemeMode> = safePrefsFlow.map { ThemeMode.LIGHT }
+
+    val autoDownloadUpdatesFlow: Flow<Boolean> = safePrefsFlow.map {
         it[Keys.AUTO_DOWNLOAD_UPDATES] ?: false
     }
 
     suspend fun getOrCreateDeviceId(): String {
-        val persisted = devicePrefs.getString("zulvaza-seller-device", null)?.trim()
+        val prefsHandle = getDevicePrefsOrNull()
+        val persisted = runCatching {
+            prefsHandle?.getString("zulvaza-seller-device", null)?.trim()
+        }.getOrNull()
         if (!persisted.isNullOrBlank()) return persisted
 
-        val prefs = context.sellerDataStore.data.first()
+        val prefs = readPrefsSafely()
         val legacy = prefs[Keys.DEVICE_ID]?.trim()?.takeIf { it.isNotBlank() }
-        val resolved = legacy ?: java.util.UUID.randomUUID().toString()
-        devicePrefs.edit().putString("zulvaza-seller-device", resolved).apply()
+        val resolved = legacy
+            ?: inMemoryFallbackDeviceId
+            ?: java.util.UUID.randomUUID().toString()
+        inMemoryFallbackDeviceId = resolved
+        runCatching {
+            prefsHandle?.edit()?.putString("zulvaza-seller-device", resolved)?.apply()
+        }
         return resolved
     }
 
     suspend fun saveSession(session: UserSession) {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.ACCESS_TOKEN] = session.accessToken
             prefs[Keys.REFRESH_TOKEN] = session.refreshToken
             prefs[Keys.EXPIRES_AT] = session.expiresAtEpochSec
@@ -99,7 +133,7 @@ class SessionStore(private val context: Context) {
     }
 
     suspend fun loadSession(): UserSession? {
-        val prefs = context.sellerDataStore.data.first()
+        val prefs = readPrefsSafely()
         val access = prefs[Keys.ACCESS_TOKEN] ?: return null
         val refresh = prefs[Keys.REFRESH_TOKEN] ?: return null
         val userId = prefs[Keys.USER_ID] ?: return null
@@ -116,7 +150,7 @@ class SessionStore(private val context: Context) {
     }
 
     suspend fun clearSession() {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs.remove(Keys.ACCESS_TOKEN)
             prefs.remove(Keys.REFRESH_TOKEN)
             prefs.remove(Keys.EXPIRES_AT)
@@ -132,23 +166,23 @@ class SessionStore(private val context: Context) {
 
     suspend fun savePendingFcmToken(token: String) {
         if (token.isBlank()) return
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.PENDING_FCM_TOKEN] = token
         }
     }
 
     suspend fun loadPendingFcmToken(): String? {
-        return context.sellerDataStore.data.first()[Keys.PENDING_FCM_TOKEN]?.takeIf { it.isNotBlank() }
+        return readPrefsSafely()[Keys.PENDING_FCM_TOKEN]?.takeIf { it.isNotBlank() }
     }
 
     suspend fun setDeviceRegisteredForPush(registered: Boolean) {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.DEVICE_REGISTERED_FOR_PUSH] = registered
         }
     }
 
     suspend fun isDeviceRegisteredForPush(): Boolean {
-        return context.sellerDataStore.data.first()[Keys.DEVICE_REGISTERED_FOR_PUSH] ?: false
+        return readPrefsSafely()[Keys.DEVICE_REGISTERED_FOR_PUSH] ?: false
     }
 
     /**
@@ -159,7 +193,7 @@ class SessionStore(private val context: Context) {
         if (userId.isBlank() || dedupeKey.isBlank()) return false
         var alreadySeen = false
         val prefKey = pushDedupeKey(userId)
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val raw = prefs[prefKey]
             val existing = linkedSetOf<String>()
             if (!raw.isNullOrBlank()) {
@@ -183,54 +217,54 @@ class SessionStore(private val context: Context) {
     }
 
     suspend fun setAutoDownloadUpdates(enabled: Boolean) {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.AUTO_DOWNLOAD_UPDATES] = enabled
         }
     }
 
     suspend fun isAutoDownloadUpdatesEnabled(): Boolean {
-        return context.sellerDataStore.data.first()[Keys.AUTO_DOWNLOAD_UPDATES] ?: false
+        return readPrefsSafely()[Keys.AUTO_DOWNLOAD_UPDATES] ?: false
     }
 
     suspend fun saveActiveUpdateDownload(downloadId: Long, versionCode: Int) {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.ACTIVE_UPDATE_DOWNLOAD_ID] = downloadId
             prefs[Keys.ACTIVE_UPDATE_VERSION_CODE] = versionCode
         }
     }
 
     suspend fun loadActiveUpdateDownload(): Pair<Long, Int>? {
-        val prefs = context.sellerDataStore.data.first()
+        val prefs = readPrefsSafely()
         val id = prefs[Keys.ACTIVE_UPDATE_DOWNLOAD_ID] ?: -1L
         val versionCode = prefs[Keys.ACTIVE_UPDATE_VERSION_CODE] ?: 0
         return if (id > 0L && versionCode > 0) id to versionCode else null
     }
 
     suspend fun clearActiveUpdateDownload() {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs.remove(Keys.ACTIVE_UPDATE_DOWNLOAD_ID)
             prefs.remove(Keys.ACTIVE_UPDATE_VERSION_CODE)
         }
     }
 
     suspend fun isPermissionsPromptDone(): Boolean {
-        val prefs = context.sellerDataStore.data.first()
+        val prefs = readPrefsSafely()
         return prefs[Keys.PERMISSIONS_PROMPT_DONE] ?: false
     }
 
     suspend fun setPermissionsPromptDone() {
-        context.sellerDataStore.edit { it[Keys.PERMISSIONS_PROMPT_DONE] = true }
+        safeEdit { it[Keys.PERMISSIONS_PROMPT_DONE] = true }
     }
 
     // ==================== 5-DIGIT APP LOCK PIN ====================
 
     suspend fun hasAppPin(): Boolean {
-        val hash = context.sellerDataStore.data.first()[Keys.APP_PIN_HASH]
+        val hash = readPrefsSafely()[Keys.APP_PIN_HASH]
         return !hash.isNullOrBlank()
     }
 
     suspend fun isAppPinEnabled(): Boolean {
-        val prefs = context.sellerDataStore.data.first()
+        val prefs = readPrefsSafely()
         val hash = prefs[Keys.APP_PIN_HASH]
         val enabled = prefs[Keys.APP_PIN_ENABLED] ?: false
         return enabled && !hash.isNullOrBlank()
@@ -248,19 +282,19 @@ class SessionStore(private val context: Context) {
     suspend fun verifyAppPin(pin: String): Boolean {
         val clean = pin.filter { it.isDigit() }
         if (clean.length != 5) return false
-        val stored = context.sellerDataStore.data.first()[Keys.APP_PIN_HASH] ?: return false
+        val stored = readPrefsSafely()[Keys.APP_PIN_HASH] ?: return false
         return stored == hashPin(clean)
     }
 
     suspend fun setAppPinEnabled(enabled: Boolean) {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             val hasHash = !prefs[Keys.APP_PIN_HASH].isNullOrBlank()
             prefs[Keys.APP_PIN_ENABLED] = enabled && hasHash
         }
     }
 
     suspend fun deleteAppPin() {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs.remove(Keys.APP_PIN_HASH)
             prefs[Keys.APP_PIN_ENABLED] = false
         }
@@ -268,12 +302,12 @@ class SessionStore(private val context: Context) {
 
     suspend fun wasPinSetupOffered(userId: String): Boolean {
         if (userId.isBlank()) return true
-        return context.sellerDataStore.data.first()[pinOfferedKey(userId)] ?: false
+        return readPrefsSafely()[pinOfferedKey(userId)] ?: false
     }
 
     suspend fun markPinSetupOffered(userId: String) {
         if (userId.isBlank()) return
-        context.sellerDataStore.edit { it[pinOfferedKey(userId)] = true }
+        safeEdit { it[pinOfferedKey(userId)] = true }
     }
 
     suspend fun saveWorkspaceCache(
@@ -281,81 +315,85 @@ class SessionStore(private val context: Context) {
         store: SellerStore?,
         products: List<ProductItem>
     ) {
-        val verJson = JSONObject().apply {
-            put("sellerId", verification.sellerId)
-            put("status", verification.status.raw)
-            put("reason", verification.reason ?: "")
-            put("fullName", verification.details.fullName)
-            put("cnic", verification.details.cnic)
-            put("gender", verification.details.gender)
-            put("dateOfBirth", verification.details.dateOfBirth)
-            put("issueDate", verification.details.issueDate)
-            put("expiryDate", verification.details.expiryDate)
-            put("cnicFront", verification.details.cnicFront)
-            put("cnicBack", verification.details.cnicBack)
-            put("facePhoto", verification.details.facePhoto)
-            put("phone", verification.details.phone)
-            put("whatsapp", verification.details.whatsapp)
-            put("city", verification.details.city)
-            put("street", verification.details.street)
-            put("state", verification.details.state)
-            put("address", verification.details.address)
-            put("address2", verification.details.address2)
-            put("zipCode", verification.details.zipCode)
-        }.toString()
+        val serialized = runCatching {
+            val verJson = JSONObject().apply {
+                put("sellerId", verification.sellerId)
+                put("status", verification.status.raw)
+                put("reason", verification.reason ?: "")
+                put("fullName", verification.details.fullName)
+                put("cnic", verification.details.cnic)
+                put("gender", verification.details.gender)
+                put("dateOfBirth", verification.details.dateOfBirth)
+                put("issueDate", verification.details.issueDate)
+                put("expiryDate", verification.details.expiryDate)
+                put("cnicFront", verification.details.cnicFront)
+                put("cnicBack", verification.details.cnicBack)
+                put("facePhoto", verification.details.facePhoto)
+                put("phone", verification.details.phone)
+                put("whatsapp", verification.details.whatsapp)
+                put("city", verification.details.city)
+                put("street", verification.details.street)
+                put("state", verification.details.state)
+                put("address", verification.details.address)
+                put("address2", verification.details.address2)
+                put("zipCode", verification.details.zipCode)
+            }.toString()
 
-        val storeJson = store?.let { st ->
-            JSONObject().apply {
-                put("sellerId", st.sellerId)
-                put("shopName", st.shopName)
-                put("slug", st.slug)
-                put("bio", st.bio)
-                put("introduction", st.introduction)
-                put("logoPath", st.logoPath ?: "")
-                put("bannerPath", st.bannerPath ?: "")
-                val socials = JSONArray()
-                st.socialProfiles.forEach { sp ->
-                    socials.put(JSONObject().apply {
-                        put("platform", sp.platform)
-                        put("url", sp.url)
-                        put("active", sp.active)
+            val storeJson = store?.let { st ->
+                JSONObject().apply {
+                    put("sellerId", st.sellerId)
+                    put("shopName", st.shopName)
+                    put("slug", st.slug)
+                    put("bio", st.bio)
+                    put("introduction", st.introduction)
+                    put("logoPath", st.logoPath ?: "")
+                    put("bannerPath", st.bannerPath ?: "")
+                    val socials = JSONArray()
+                    st.socialProfiles.forEach { sp ->
+                        socials.put(JSONObject().apply {
+                            put("platform", sp.platform)
+                            put("url", sp.url)
+                            put("active", sp.active)
+                        })
+                    }
+                    put("socialProfiles", socials)
+                }.toString()
+            }
+
+            val productsArr = JSONArray().apply {
+                products.forEach { p ->
+                    put(JSONObject().apply {
+                        put("id", p.id)
+                        put("sellerId", p.sellerId)
+                        put("name", p.name)
+                        put("description", p.description)
+                        put("price", p.price)
+                        put("stock", p.stock)
+                        put("sales", p.sales)
+                        put("status", p.status.raw)
+                        put("rejectionReason", p.rejectionReason ?: "")
+                        put("imagePaths", JSONArray(p.imagePaths))
+                        put("videoPath", p.videoPath ?: "")
+                        put("productCode", p.productCode)
+                        put("category", p.category)
+                        put("attributes", JSONObject(p.attributes))
+                        put("createdAt", p.createdAt ?: "")
                     })
                 }
-                put("socialProfiles", socials)
             }.toString()
-        }
 
-        val productsArr = JSONArray().apply {
-            products.forEach { p ->
-                put(JSONObject().apply {
-                    put("id", p.id)
-                    put("sellerId", p.sellerId)
-                    put("name", p.name)
-                    put("description", p.description)
-                    put("price", p.price)
-                    put("stock", p.stock)
-                    put("sales", p.sales)
-                    put("status", p.status.raw)
-                    put("rejectionReason", p.rejectionReason ?: "")
-                    put("imagePaths", JSONArray(p.imagePaths))
-                    put("videoPath", p.videoPath ?: "")
-                    put("productCode", p.productCode)
-                    put("category", p.category)
-                    put("attributes", JSONObject(p.attributes))
-                    put("createdAt", p.createdAt ?: "")
-                })
-            }
-        }.toString()
+            Triple(verJson, storeJson, productsArr)
+        }.getOrNull() ?: return
 
-        context.sellerDataStore.edit { prefs ->
-            prefs[Keys.CACHE_VERIFICATION] = verJson
-            if (storeJson != null) prefs[Keys.CACHE_STORE] = storeJson else prefs.remove(Keys.CACHE_STORE)
-            prefs[Keys.CACHE_PRODUCTS] = productsArr
+        safeEdit { prefs ->
+            prefs[Keys.CACHE_VERIFICATION] = serialized.first
+            if (serialized.second != null) prefs[Keys.CACHE_STORE] = serialized.second!! else prefs.remove(Keys.CACHE_STORE)
+            prefs[Keys.CACHE_PRODUCTS] = serialized.third
         }
     }
 
     suspend fun loadWorkspaceCache(): OfflineWorkspaceCache? {
-        val prefs = context.sellerDataStore.data.first()
+        val prefs = readPrefsSafely()
         val verStr = prefs[Keys.CACHE_VERIFICATION] ?: return null
         return try {
             val vObj = JSONObject(verStr)
@@ -454,7 +492,7 @@ class SessionStore(private val context: Context) {
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
-        context.sellerDataStore.edit { prefs ->
+        safeEdit { prefs ->
             prefs[Keys.THEME_MODE] = ThemeMode.LIGHT.name
         }
     }

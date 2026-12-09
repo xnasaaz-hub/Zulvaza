@@ -1,5 +1,6 @@
 package com.example.service
 
+import android.util.Log
 import com.example.data.local.SessionStore
 import com.example.data.remote.DashboardApiClient
 import com.example.data.remote.SupabaseClient
@@ -7,6 +8,7 @@ import com.example.util.NotificationHelper
 import com.example.util.PushEventBus
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,20 +17,23 @@ import kotlinx.coroutines.launch
 
 class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.w("ZulvazaFcmService", "Uncaught FCM coroutine error", throwable)
+    }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         if (token.isBlank()) return
         serviceScope.launch {
-            val sessionStore = SessionStore(applicationContext)
-            sessionStore.savePendingFcmToken(token)
-            val session = sessionStore.loadSession() ?: return@launch
-            if (!sessionStore.isDeviceRegisteredForPush()) return@launch
-            val deviceId = sessionStore.getOrCreateDeviceId()
-            val supabase = SupabaseClient()
-            val api = DashboardApiClient()
             runCatching {
+                val sessionStore = SessionStore(applicationContext)
+                sessionStore.savePendingFcmToken(token)
+                val session = sessionStore.loadSession() ?: return@runCatching
+                if (!sessionStore.isDeviceRegisteredForPush()) return@runCatching
+                val deviceId = sessionStore.getOrCreateDeviceId()
+                val supabase = SupabaseClient()
+                val api = DashboardApiClient()
                 val (updatedSession, _) = api.registerSellerPushToken(
                     session = session,
                     deviceId = deviceId,
@@ -64,40 +69,42 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
         if (title.isNullOrBlank() && body.isNullOrBlank()) return
 
         serviceScope.launch {
-            val sessionStore = SessionStore(applicationContext)
-            val session = sessionStore.loadSession() ?: return@launch
+            runCatching {
+                val sessionStore = SessionStore(applicationContext)
+                val session = sessionStore.loadSession() ?: return@runCatching
 
-            val safeTitle = title?.trim().orEmpty().ifBlank { "Seller Center" }
-            val safeBody = body?.trim().orEmpty()
-            val dedupeKey = NotificationHelper.buildNotificationDedupeKey(
-                eventKey = eventKey,
-                eventId = eventId,
-                versionCode = versionCode,
-                title = safeTitle,
-                body = safeBody
-            )
+                val safeTitle = title?.trim().orEmpty().ifBlank { "Seller Center" }
+                val safeBody = body?.trim().orEmpty()
+                val dedupeKey = NotificationHelper.buildNotificationDedupeKey(
+                    eventKey = eventKey,
+                    eventId = eventId,
+                    versionCode = versionCode,
+                    title = safeTitle,
+                    body = safeBody
+                )
 
-            val isDuplicate = sessionStore.checkAndRecordPushDedupe(session.userId, dedupeKey)
-            if (isDuplicate) {
-                return@launch
+                val isDuplicate = sessionStore.checkAndRecordPushDedupe(session.userId, dedupeKey)
+                if (isDuplicate) {
+                    return@runCatching
+                }
+
+                val rawImageUrl = remoteMessage.notification?.imageUrl?.toString()
+                    ?: data["image_url"]
+                    ?: data["image"]
+                val productBitmap = NotificationHelper.fetchBoundedImageBitmap(rawImageUrl)
+
+                val notificationId = "${session.userId}:$dedupeKey".hashCode()
+                NotificationHelper.postPushNotification(
+                    context = applicationContext,
+                    notificationId = notificationId,
+                    title = safeTitle,
+                    body = safeBody,
+                    routePath = data["path"],
+                    productBitmap = productBitmap
+                )
+
+                PushEventBus.emitEvent(eventKey.ifBlank { "general" })
             }
-
-            val rawImageUrl = remoteMessage.notification?.imageUrl?.toString()
-                ?: data["image_url"]
-                ?: data["image"]
-            val productBitmap = NotificationHelper.fetchBoundedImageBitmap(rawImageUrl)
-
-            val notificationId = "${session.userId}:$dedupeKey".hashCode()
-            NotificationHelper.postPushNotification(
-                context = applicationContext,
-                notificationId = notificationId,
-                title = safeTitle,
-                body = safeBody,
-                routePath = data["path"],
-                productBitmap = productBitmap
-            )
-
-            PushEventBus.emitEvent(eventKey.ifBlank { "general" })
         }
     }
 

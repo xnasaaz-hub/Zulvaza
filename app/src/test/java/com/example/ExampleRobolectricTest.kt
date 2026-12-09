@@ -138,4 +138,24 @@ class ExampleRobolectricTest {
     assertEquals("Unknown location", desktop.locationDisplay)
     assertFalse(desktop.isCurrentDevice)
   }
+
+  @Test
+  fun `main activity launches cleanly without crashing on startup`() {
+    val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
+    val activity = controller.get()
+    assertTrue(activity != null && !activity.isFinishing)
+    controller.pause().stop().destroy()
+  }
+
+  @Test
+  fun `startup helpers handle network, workmanager, and deep links safely`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.util.NetworkMonitor.isCurrentlyOnline(context)
+    com.example.worker.ApkUpdateCheckWorker.schedulePeriodic(context)
+    assertEquals(null, com.example.util.Formatters.parseDeepLink(null))
+    assertEquals(
+      com.example.data.model.DeepLinkDestination.PRODUCTS,
+      com.example.util.Formatters.parseDeepLink(android.net.Uri.parse("zulvazaseller://products"))
+    )
+  }
 }

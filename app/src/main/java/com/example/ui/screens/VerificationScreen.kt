@@ -513,8 +513,9 @@ fun VerificationScreen(
         )
     }
 
-    if (cropStoreTarget != null) {
-        val (isLogo, pickedUri) = cropStoreTarget!!
+    val activeCropStoreTarget = cropStoreTarget
+    if (activeCropStoreTarget != null) {
+        val (isLogo, pickedUri) = activeCropStoreTarget
         ImageCropDialog(
             imageUri = pickedUri,
             isCircularLogo = isLogo,

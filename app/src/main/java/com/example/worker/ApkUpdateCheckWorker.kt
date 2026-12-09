@@ -1,6 +1,7 @@
 package com.example.worker
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -20,11 +21,10 @@ class ApkUpdateCheckWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val sessionStore = SessionStore(applicationContext)
-        val session = sessionStore.loadSession() ?: return Result.success()
-        val api = DashboardApiClient()
-
         return try {
+            val sessionStore = SessionStore(applicationContext)
+            val session = sessionStore.loadSession() ?: return Result.success()
+            val api = DashboardApiClient()
             val response = api.checkAppUpdate(
                 currentVersionCode = BuildConfig.VERSION_CODE,
                 accessToken = session.accessToken
@@ -53,7 +53,8 @@ class ApkUpdateCheckWorker(
                 }
             }
             Result.success()
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            Log.w("ApkUpdateCheckWorker", "Background update check failed", t)
             if (runAttemptCount < 2) Result.retry() else Result.success()
         }
     }
@@ -62,19 +63,24 @@ class ApkUpdateCheckWorker(
         private const val UNIQUE_WORK_NAME = "zulvaza_apk_update_check"
 
         fun schedulePeriodic(context: Context) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
+            runCatching {
+                val appContext = context.applicationContext ?: context
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
 
-            val request = PeriodicWorkRequestBuilder<ApkUpdateCheckWorker>(12L, TimeUnit.HOURS)
-                .setConstraints(constraints)
-                .build()
+                val request = PeriodicWorkRequestBuilder<ApkUpdateCheckWorker>(12L, TimeUnit.HOURS)
+                    .setConstraints(constraints)
+                    .build()
 
-            WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
-                UNIQUE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                request
-            )
+                WorkManager.getInstance(appContext).enqueueUniquePeriodicWork(
+                    UNIQUE_WORK_NAME,
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    request
+                )
+            }.onFailure { err ->
+                Log.w("ApkUpdateCheckWorker", "Unable to schedule periodic update check", err)
+            }
         }
     }
 }

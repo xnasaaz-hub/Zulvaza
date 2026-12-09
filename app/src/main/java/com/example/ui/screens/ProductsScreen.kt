@@ -121,18 +121,18 @@ fun ProductsScreen(
     var deletingProduct by remember { mutableStateOf<ProductItem?>(null) }
     var showDraftsSheet by remember { mutableStateOf(false) }
 
-    if (viewingProduct != null) {
+    val activeViewingProduct = viewingProduct
+    if (activeViewingProduct != null) {
         ProductDetailView(
-            product = viewingProduct!!,
+            product = activeViewingProduct,
             resolveImageUrl = resolveImageUrl,
             resolveVideoUrl = resolveVideoUrl,
             onBack = { viewingProduct = null },
             onEdit = {
-                val p = viewingProduct!!
                 viewingProduct = null
-                onEditProduct(p)
+                onEditProduct(activeViewingProduct)
             },
-            onShare = { sharingProduct = viewingProduct },
+            onShare = { sharingProduct = activeViewingProduct },
             onCopyCode = { code ->
                 copyToClipboard(context, "Product ID", code)
                 onToast("Product ID $code copied")
@@ -140,23 +140,25 @@ fun ProductsScreen(
         )
     }
 
-    if (sharingProduct != null) {
+    val activeSharingProduct = sharingProduct
+    if (activeSharingProduct != null) {
         ShareProductBottomSheet(
-            product = sharingProduct!!,
+            product = activeSharingProduct,
             onDismiss = { sharingProduct = null },
             onCopied = { msg -> onToast(msg) }
         )
     }
 
-    if (deletingProduct != null) {
+    val activeDeletingProduct = deletingProduct
+    if (activeDeletingProduct != null) {
         AlertDialog(
             onDismissRequest = { deletingProduct = null },
             title = { Text("Delete Product?") },
-            text = { Text("Are you sure you want to delete \"${deletingProduct!!.name}\"? This action cannot be undone.") },
+            text = { Text("Are you sure you want to delete \"${activeDeletingProduct.name}\"? This action cannot be undone.") },
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeleteProduct(deletingProduct!!.id)
+                        onDeleteProduct(activeDeletingProduct.id)
                         deletingProduct = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)

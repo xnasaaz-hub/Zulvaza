@@ -1,10 +1,36 @@
 # R8 / ProGuard rules for ZULVAZA Seller Center
 
--keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod
+-keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations
 
-# Keep app data models, remote payloads, and UI state classes
+# Keep Application, MainActivity, and ViewModels (instantiated via reflection)
+-keep class com.example.ZulvazaApplication { *; }
+-keep class com.example.MainActivity { *; }
+-keep class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    <init>(android.app.Application);
+}
+
+# Keep AndroidX Startup Initializers (instantiated via reflection by InitializationProvider)
+-keep class * extends androidx.startup.Initializer {
+    <init>();
+    public java.lang.Object create(android.content.Context);
+    public java.util.List dependencies();
+}
+-keep class androidx.startup.InitializationProvider { *; }
+-keep class androidx.work.WorkManagerInitializer { *; }
+-keep class androidx.work.** { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.CoroutineWorker { *; }
+
+# Keep app data models, remote payloads, workers, and services
 -keep class com.example.data.model.** { *; }
 -keep class com.example.data.remote.** { *; }
+-keep class com.example.service.** { *; }
+-keep class com.example.worker.** { *; }
 -keep class org.json.** { *; }
 
 # Keep OkHttp / Conscrypt / Coroutines optional annotations quiet
@@ -26,15 +52,11 @@
 -dontwarn androidx.camera.**
 -dontwarn androidx.media3.**
 
-# Firebase & Google Services (preserve auto-init providers and dynamic string lookups)
+# Firebase, Messaging, AI Logic & Google Services
 -keep class com.google.firebase.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
 -keepclassmembers class * {
     @com.google.firebase.components.Component *;
 }
 -dontwarn com.google.firebase.**
-
-# WorkManager & Messaging Service
--keep class * extends androidx.work.CoroutineWorker { *; }
--keep class com.example.service.** { *; }
-
-
+-dontwarn com.google.android.gms.**

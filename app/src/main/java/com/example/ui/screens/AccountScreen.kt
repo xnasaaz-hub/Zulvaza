@@ -725,8 +725,9 @@ private fun AppLockPinPage(
         )
     }
 
-    if (pendingToggleTarget != null) {
-        val turnOn = pendingToggleTarget!!
+    val activeToggleTarget = pendingToggleTarget
+    if (activeToggleTarget != null) {
+        val turnOn = activeToggleTarget
         VerifyCurrentPinModal(
             title = if (turnOn) "Verify PIN to Enable Lock" else "Verify PIN to Disable Lock",
             subtitle = "Enter your current 5-digit security PIN to confirm.",
@@ -933,13 +934,14 @@ private fun TwoFactorSecurityPage(
     var totpVerifyModalTitle by remember { mutableStateOf<String?>(null) }
     var isSavingQr by remember { mutableStateOf(false) }
 
-    if (totpVerifyModalTitle != null && verifiedFactor != null) {
+    val activeTotpTitle = totpVerifyModalTitle
+    if (activeTotpTitle != null && verifiedFactor != null) {
         AlertDialog(
             onDismissRequest = {
                 disableCode = ""
                 totpVerifyModalTitle = null
             },
-            title = { Text(totpVerifyModalTitle!!) },
+            title = { Text(activeTotpTitle) },
             text = {
                 Column {
                     Text(
@@ -1715,8 +1717,9 @@ private fun DeviceLoginsPage(
         }
     }
 
-    if (pendingRemoveDevice != null) {
-        val target = pendingRemoveDevice!!
+    val activeRemoveTarget = pendingRemoveDevice
+    if (activeRemoveTarget != null) {
+        val target = activeRemoveTarget
         AlertDialog(
             onDismissRequest = { pendingRemoveDevice = null },
             title = { Text("Remove device?") },

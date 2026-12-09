@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@string/google_app_id,@string/google_api_key,@string/google_crash_reporting_api_key,@string/project_id,@string/gcm_defaultSenderId,@string/google_storage_bucket,@string/firebase_database_url,@string/default_web_client_id,@string/recaptcha_site_key" />
+    tools:keep="@string/google_app_id,@string/google_api_key,@string/google_crash_reporting_api_key,@string/project_id,@string/gcm_defaultSenderId,@string/google_storage_bucket,@string/firebase_database_url,@string/default_web_client_id,@string/recaptcha_site_key,@drawable/ic_notification_zulvaza,@drawable/ic_launcher_foreground_art,@drawable/ic_launcher_foreground,@drawable/ic_launcher_background,@drawable/img_auth_logo,@font/space_grotesk,@font/plus_jakarta_sans,@font/jetbrains_mono" />

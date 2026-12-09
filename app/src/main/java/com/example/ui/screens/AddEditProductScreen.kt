@@ -411,14 +411,15 @@ fun AddEditProductScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val activeAutosaveLabel = autosaveLabel
                             Text(
                                 text = when {
                                     editingProduct != null -> "Updates go live after review"
-                                    autosaveLabel != null -> autosaveLabel!!
+                                    activeAutosaveLabel != null -> activeAutosaveLabel
                                     else -> "Create & publish listing"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (autosaveLabel != null) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (activeAutosaveLabel != null) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

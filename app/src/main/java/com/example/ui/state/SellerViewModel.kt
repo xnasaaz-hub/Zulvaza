@@ -63,6 +63,7 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -72,6 +73,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -207,8 +209,11 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     @Volatile private var isAppInForeground: Boolean = true
     private val refreshResumeMutex = Mutex()
     private val sessionRevokeMutex = Mutex()
+    private val backgroundExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.w("SellerViewModel", "Background coroutine error", throwable)
+    }
     private val backgroundSyncScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO + backgroundExceptionHandler
     )
     private val realtimeSessions = com.example.data.remote.SupabaseRealtimeSessions(
         onSessionsChanged = { refreshActiveDevicesSilent() },
@@ -216,57 +221,67 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     init {
-        NotificationHelper.ensureChannel(application.applicationContext)
-        apkUpdateManager.initialize()
-        ApkUpdateCheckWorker.schedulePeriodic(application.applicationContext)
-        viewModelScope.launch {
-            val permsDone = sessionStore.isPermissionsPromptDone()
-            val pinExists = sessionStore.hasAppPin()
-            val pinEnabled = sessionStore.isAppPinEnabled()
-            val vaultCount = withContext(Dispatchers.IO) {
-                BiometricCryptoVault.storedSlotCount(application.applicationContext)
-            }
-            _uiState.update {
-                it.copy(
-                    permissionsPromptCompleted = permsDone,
-                    hasAppPin = pinExists,
-                    isAppPinEnabled = pinEnabled,
-                    cnicOcrState = it.cnicOcrState.copy(encryptedVaultCount = vaultCount)
-                )
-            }
+        runCatching { NotificationHelper.ensureChannel(application.applicationContext) }
+        runCatching { apkUpdateManager.initialize() }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { ApkUpdateCheckWorker.schedulePeriodic(application.applicationContext) }
         }
         viewModelScope.launch {
-            PushEventBus.incomingEvents.collect { eventKey ->
-                val active = _uiState.value.session ?: return@collect
-                refreshServerNotifications(silent = true)
-                if (eventKey.equals("app_update_available", ignoreCase = true)) {
-                    apkUpdateManager.refreshMetadata(active.accessToken)
+            runCatching {
+                val permsDone = sessionStore.isPermissionsPromptDone()
+                val pinExists = sessionStore.hasAppPin()
+                val pinEnabled = sessionStore.isAppPinEnabled()
+                val vaultCount = withContext(Dispatchers.IO) {
+                    BiometricCryptoVault.storedSlotCount(application.applicationContext)
+                }
+                _uiState.update {
+                    it.copy(
+                        permissionsPromptCompleted = permsDone,
+                        hasAppPin = pinExists,
+                        isAppPinEnabled = pinEnabled,
+                        cnicOcrState = it.cnicOcrState.copy(encryptedVaultCount = vaultCount)
+                    )
                 }
             }
         }
         viewModelScope.launch {
-            NetworkMonitor.observeIsOnline(application.applicationContext).collect { online ->
-                val prevOfflineMode = _uiState.value.isOfflineMode
-                _uiState.update { it.copy(isOnline = online) }
-                val activeSession = _uiState.value.session
-                if (online && prevOfflineMode && activeSession != null) {
-                    runCatching {
-                        withValidSession { valid -> loadSellerWorkspace(valid) }
+            PushEventBus.incomingEvents.collect { eventKey ->
+                runCatching {
+                    val active = _uiState.value.session ?: return@runCatching
+                    refreshServerNotifications(silent = true)
+                    if (eventKey.equals("app_update_available", ignoreCase = true)) {
+                        apkUpdateManager.refreshMetadata(active.accessToken)
                     }
                 }
             }
         }
         viewModelScope.launch {
-            sessionStore.themeModeFlow.collect { mode ->
-                _uiState.update { it.copy(themeMode = mode) }
-            }
+            NetworkMonitor.observeIsOnline(application.applicationContext)
+                .catch { emit(true) }
+                .collect { online ->
+                    val prevOfflineMode = _uiState.value.isOfflineMode
+                    _uiState.update { it.copy(isOnline = online) }
+                    val activeSession = _uiState.value.session
+                    if (online && prevOfflineMode && activeSession != null) {
+                        runCatching {
+                            withValidSession { valid -> loadSellerWorkspace(valid) }
+                        }
+                    }
+                }
+        }
+        viewModelScope.launch {
+            sessionStore.themeModeFlow
+                .catch { emit(ThemeMode.LIGHT) }
+                .collect { mode ->
+                    _uiState.update { it.copy(themeMode = mode) }
+                }
         }
         bootstrapSession()
     }
 
     override fun onCleared() {
         heartbeatJob?.cancel()
-        realtimeSessions.disconnect()
+        runCatching { realtimeSessions.disconnect() }
         super.onCleared()
     }
 
@@ -278,10 +293,13 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     private fun currentDeviceDescriptor(): DeviceDescriptor {
-        val smallestDp = getApplication<Application>().resources.configuration.smallestScreenWidthDp
+        val smallestDp = runCatching {
+            getApplication<Application>().resources.configuration.smallestScreenWidthDp
+        }.getOrDefault(360)
         val deviceType = if (smallestDp >= 600) "Tablet" else "Mobile"
-        val os = "Android ${Build.VERSION.RELEASE}"
-        val model = listOf(Build.MANUFACTURER, Build.MODEL)
+        val releaseVer = Build.VERSION.RELEASE.orEmpty().ifBlank { "11" }
+        val os = "Android $releaseVer"
+        val model = listOf(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
             .filter { it.isNotBlank() }
             .joinToString(" ")
             .trim()
@@ -498,7 +516,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             }
             delay(850)
 
-            val saved = sessionStore.loadSession()
+            val saved = runCatching { sessionStore.loadSession() }.getOrNull()
             if (saved == null) {
                 val target = when (pendingDeepLink) {
                     DeepLinkDestination.SIGNUP -> RootDestination.SIGNUP
@@ -509,12 +527,12 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
 
-            val pinLocked = sessionStore.isAppPinEnabled()
+            val pinLocked = runCatching { sessionStore.isAppPinEnabled() }.getOrDefault(false)
             if (pinLocked) {
                 _uiState.update { it.copy(isAppLocked = true, hasAppPin = true, isAppPinEnabled = true) }
             }
 
-            val cached = sessionStore.loadWorkspaceCache()
+            val cached = runCatching { sessionStore.loadWorkspaceCache() }.getOrNull()
 
             val validSession = try {
                 if (saved.isExpired()) {
@@ -526,7 +544,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             } catch (e: SupabaseException) {
                 if (e.statusCode in listOf(400, 401, 403)) {
-                    sessionStore.clearSession()
+                    runCatching { sessionStore.clearSession() }
                     _uiState.update { it.copy(rootDestination = RootDestination.LOGIN, session = null) }
                     return@launch
                 }
@@ -788,9 +806,11 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             startForegroundSessionSync(activeSession, deviceId)
             syncFcmRegistration(activeSession, deviceId)
             refreshServerNotifications(silent = true)
-            ApkUpdateCheckWorker.schedulePeriodic(getApplication())
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { ApkUpdateCheckWorker.schedulePeriodic(getApplication()) }
+            }
             viewModelScope.launch {
-                apkUpdateManager.refreshMetadata(activeSession.accessToken)
+                runCatching { apkUpdateManager.refreshMetadata(activeSession.accessToken) }
             }
 
             // Pre-sign ALL store, product, draft & KYC media in parallel for instant image rendering
@@ -1280,11 +1300,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             } catch (e: Exception) {
-                val msg = if (e is SupabaseException && e.message?.isNotBlank() == true) {
-                    e.message!!
-                } else {
-                    "Something went wrong. Please try again."
-                }
+                val msg = (e as? SupabaseException)?.message?.takeIf { it.isNotBlank() }
+                    ?: "Something went wrong. Please try again."
                 _uiState.update {
                     it.copy(
                         recoveryErrorMessage = msg,
@@ -1454,12 +1471,12 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onAppForegrounded() {
         isAppInForeground = true
-        apkUpdateManager.refreshInstallPermissionState()
+        runCatching { apkUpdateManager.refreshInstallPermissionState() }
         val activeSession = _uiState.value.session ?: return
         viewModelScope.launch {
-            val deviceId = sessionStore.getOrCreateDeviceId()
-            startForegroundSessionSync(activeSession, deviceId)
             runCatching {
+                val deviceId = sessionStore.getOrCreateDeviceId()
+                startForegroundSessionSync(activeSession, deviceId)
                 withValidSession { valid ->
                     val desc = currentDeviceDescriptor()
                     val (updatedValid, res) = dashboardApi.registerSellerDevice(
@@ -1486,7 +1503,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
         refreshNotificationsAndStatusOnResume()
         viewModelScope.launch {
-            apkUpdateManager.refreshMetadata(_uiState.value.session?.accessToken)
+            runCatching { apkUpdateManager.refreshMetadata(_uiState.value.session?.accessToken) }
         }
     }
 

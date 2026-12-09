@@ -257,19 +257,21 @@ fun ImageCropDialog(
                         },
                     contentAlignment = Alignment.Center
                 ) {
+                    val activeError = loadError
+                    val activeBitmap = sourceBitmap
                     when {
-                        loadError != null -> {
+                        activeError != null -> {
                             Text(
-                                text = loadError!!,
+                                text = activeError,
                                 color = Color(0xFFFCA5A5),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
-                        sourceBitmap == null -> {
+                        activeBitmap == null -> {
                             CircularProgressIndicator(color = ZulvazaOrange)
                         }
                         else -> {
-                            val bmp = sourceBitmap!!
+                            val bmp = activeBitmap
                             val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
 
                             Canvas(modifier = Modifier.fillMaxSize()) {

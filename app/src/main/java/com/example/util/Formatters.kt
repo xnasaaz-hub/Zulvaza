@@ -32,6 +32,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -365,23 +366,25 @@ object Formatters {
 
     fun parseDeepLink(uri: Uri?): DeepLinkDestination? {
         if (uri == null) return null
-        val fullPath = buildString {
-            uri.host?.takeIf { uri.scheme == SupabaseConfig.DEEP_LINK_SCHEME }?.let {
-                append("/")
-                append(it)
-            }
-            uri.path?.let { append(it) }
-        }.lowercase(Locale.US)
+        return runCatching {
+            val fullPath = buildString {
+                uri.host?.takeIf { uri.scheme == SupabaseConfig.DEEP_LINK_SCHEME }?.let {
+                    append("/")
+                    append(it)
+                }
+                uri.path?.let { append(it) }
+            }.lowercase(Locale.US)
 
-        return when {
-            fullPath.contains("/seller/login") || fullPath == "/login" -> DeepLinkDestination.LOGIN
-            fullPath.contains("/seller/signup") || fullPath == "/signup" -> DeepLinkDestination.SIGNUP
-            fullPath.contains("/onboarding") || fullPath.contains("/verification") -> DeepLinkDestination.ONBOARDING
-            fullPath.contains("/products") -> DeepLinkDestination.PRODUCTS
-            fullPath.contains("/store") -> DeepLinkDestination.STORE
-            fullPath.contains("/dashboard") -> DeepLinkDestination.DASHBOARD
-            else -> null
-        }
+            when {
+                fullPath.contains("/seller/login") || fullPath == "/login" -> DeepLinkDestination.LOGIN
+                fullPath.contains("/seller/signup") || fullPath == "/signup" -> DeepLinkDestination.SIGNUP
+                fullPath.contains("/onboarding") || fullPath.contains("/verification") -> DeepLinkDestination.ONBOARDING
+                fullPath.contains("/products") -> DeepLinkDestination.PRODUCTS
+                fullPath.contains("/store") -> DeepLinkDestination.STORE
+                fullPath.contains("/dashboard") -> DeepLinkDestination.DASHBOARD
+                else -> null
+            }
+        }.getOrNull()
     }
 }
 
@@ -569,12 +572,14 @@ object LocationHelper {
 object NetworkMonitor {
     @Suppress("DEPRECATION")
     fun isCurrentlyOnline(context: Context): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return true
-        val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-        if (activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-            return true
-        }
+        val cm = runCatching {
+            context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        }.getOrNull() ?: return true
+        val activeOnline = runCatching {
+            val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
+        if (activeOnline) return true
         return runCatching {
             cm.allNetworks.any { net ->
                 val caps = cm.getNetworkCapabilities(net) ?: return@any false
@@ -584,7 +589,9 @@ object NetworkMonitor {
     }
 
     fun observeIsOnline(context: Context): Flow<Boolean> = callbackFlow {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val cm = runCatching {
+            context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        }.getOrNull()
         if (cm == null) {
             trySend(true)
             awaitClose { }
@@ -592,10 +599,11 @@ object NetworkMonitor {
         }
 
         fun hasAnyInternet(): Boolean {
-            val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-            if (activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                return true
-            }
+            val activeOnline = runCatching {
+                val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                activeCaps != null && activeCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }.getOrDefault(false)
+            if (activeOnline) return true
             @Suppress("DEPRECATION")
             return runCatching {
                 cm.allNetworks.any { net ->
@@ -626,7 +634,9 @@ object NetworkMonitor {
             }
         }
 
-        val initialOnline = hasAnyInternet() || NetworkReachability.wasRecentlyReachable()
+        val initialOnline = runCatching {
+            hasAnyInternet() || NetworkReachability.wasRecentlyReachable()
+        }.getOrDefault(true)
         trySend(initialOnline)
 
         val reachabilityJob = launch {
@@ -653,18 +663,23 @@ object NetworkMonitor {
             }
         }
 
-        runCatching {
+        val callbackRegistered = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 cm.registerDefaultNetworkCallback(callback)
+                true
+            } else {
+                false
             }
-        }
+        }.getOrDefault(false)
 
         awaitClose {
             offlineDebounceJob?.cancel()
             reachabilityJob.cancel()
-            runCatching {
-                cm.unregisterNetworkCallback(callback)
+            if (callbackRegistered) {
+                runCatching {
+                    cm.unregisterNetworkCallback(callback)
+                }
             }
         }
-    }.distinctUntilChanged()
+    }.catch { emit(true) }.distinctUntilChanged()
 }
