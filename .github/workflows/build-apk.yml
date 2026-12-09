@@ -5,8 +5,6 @@ on:
     branches:
       - main
       - master
-    tags:
-      - "v*"
   pull_request:
     branches:
       - main
@@ -19,11 +17,11 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-apk:
-    name: Build & Release Single Signed APK
+    name: Build Signed APK Artifact
     runs-on: ubuntu-latest
 
     steps:
@@ -48,22 +46,16 @@ jobs:
           VERSION_CODE=$((RAW_CODE + RUN_NUM))
 
           MANUAL_VER="${{ github.event.inputs.release_version }}"
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            RELEASE_TAG="${GITHUB_REF_NAME}"
-            VERSION_NAME="${RELEASE_TAG#v}"
-          elif [ -n "$MANUAL_VER" ]; then
+          if [ -n "$MANUAL_VER" ]; then
             CLEAN_MANUAL="${MANUAL_VER#v}"
             VERSION_NAME="$CLEAN_MANUAL"
-            RELEASE_TAG="v${CLEAN_MANUAL}"
           else
             VERSION_NAME="${MAJOR_MINOR}.${RUN_NUM}"
-            RELEASE_TAG="v${VERSION_NAME}"
           fi
 
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-          echo "Auto version computed: v${VERSION_NAME} (Build ${VERSION_CODE}), tag=${RELEASE_TAG}"
+          echo "Auto version computed: v${VERSION_NAME} (Build ${VERSION_CODE})"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -198,27 +190,14 @@ jobs:
           path: release-assets/*.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release (Single Signed APK)
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.app_ver.outputs.release_tag }}
-          name: Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})
-          make_latest: true
-          generate_release_notes: true
-          files: release-assets/*.apk
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Write Build & Signing Summary
         run: |
           {
             echo "## Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})"
             if [ "${{ steps.check_release.outputs.has_release }}" = "true" ]; then
-              echo "- **Single Universal APK**: \`zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk\` (Release Signed, R8 shrunk, arm64-v8a + armeabi-v7a, NO .aab / NO split files)"
-              echo "- **Signing Verification**: Verified with \`apksigner verify\` using \`upload\` key from Repository Secrets."
+              echo "- **Single Signed APK Artifact**: \`zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk\` (download from workflow **Artifacts** -> \`zulvaza-seller-apk\`; GitHub Releases disabled)"
+              echo "- **Signing Verification**: Verified with \`apksigner verify\` using \`upload\` key from GitHub Secrets & Variables."
             else
-              echo "- **Debug Fallback APK Only**: Add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in Repository Secrets for signed Release APK builds."
+              echo "- **Debug Fallback APK Only**: Add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in GitHub Secrets for signed Release APK builds."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Refresh
@@ -269,8 +268,6 @@ fun NotificationsScreen(
                             Spacer(modifier = Modifier.height(18.dp))
                             SystemNotificationsDisabledBanner(onEnableClick = onEnableSystemNotifications)
                         }
-                        Spacer(modifier = Modifier.height(22.dp))
-                        DeliveryLimitsNoticeCard()
                     }
                 }
 
@@ -332,11 +329,6 @@ fun NotificationsScreen(
                                 item = item,
                                 onClick = { onNotificationClick(item) }
                             )
-                        }
-
-                        item {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            DeliveryLimitsNoticeCard()
                         }
                     }
                 }
@@ -516,30 +508,3 @@ private fun SystemNotificationsDisabledBanner(
     }
 }
 
-@Composable
-private fun DeliveryLimitsNoticeCard() {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = "Push delivery info",
-                tint = ZulvazaNavy,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "Push delivery depends on notification permission, internet connectivity, Google Play Services, and device battery settings. Swiping the app from Recents keeps push active on standard devices, but selecting Force Stop in Android Settings stops background delivery until reopened.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}

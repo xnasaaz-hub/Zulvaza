@@ -86,6 +86,7 @@ import com.example.ui.components.copyToClipboard
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.ErrorRedSoft
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.ZulvazaNavy
 import com.example.ui.theme.ZulvazaOrange
 import com.example.util.Formatters
 
@@ -441,17 +442,18 @@ private fun ProductGridCard(
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(132.dp)
+                    .height(136.dp)
             ) {
                 SignedRemoteImage(
                     url = thumbnailUrl,
@@ -466,22 +468,34 @@ private fun ProductGridCard(
                     ProductStatusBadge(status = product.status)
                 }
             }
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 Text(
                     text = product.name,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = Formatters.formatPkr(product.price),
                     fontFamily = JetBrainsMonoFontFamily,
                     style = MaterialTheme.typography.labelLarge,
                     color = ZulvazaOrange,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.ExtraBold
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                if (product.category.isNotBlank()) {
+                    Text(
+                        text = product.category,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -494,9 +508,16 @@ private fun ProductGridCard(
                     )
                     IconButton(
                         onClick = onEdit,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("edit_product_grid_${product.id}")
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit product", modifier = Modifier.size(16.dp))
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit product",
+                            tint = ZulvazaNavy,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -517,110 +538,152 @@ private fun ProductListCard(
     var showMenu by remember { mutableStateOf(false) }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onView)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
+            // Dedicated top bar for Approval Status badge (separated from Name / Price / Category & menu)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProductStatusBadge(status = product.status)
+                Surface(
+                    color = if (product.stock <= 5) ErrorRedSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = "Stock: ${product.stock}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (product.stock <= 5) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Main product row with vertically centered Edit icon & 3-dot menu
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 SignedRemoteImage(
                     url = thumbnailUrl,
                     contentDescription = product.name,
                     modifier = Modifier
-                        .size(86.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(88.dp)
+                        .clip(RoundedCornerShape(16.dp))
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ProductStatusBadge(status = product.status)
 
-                        Box {
-                            IconButton(
-                                onClick = { showMenu = true },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .testTag("product_more_menu_${product.id}")
-                            ) {
+                Spacer(modifier = Modifier.width(12.dp))
+
+                // Product Name -> Price -> Category stacked vertically one below another
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = product.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = Formatters.formatPkr(product.price),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ZulvazaOrange,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    if (product.category.isNotBlank()) {
+                        Text(
+                            text = product.category,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                // Vertically centered Edit button & 3-dot menu
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("edit_product_${product.id}")
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = ZulvazaOrange.copy(alpha = 0.12f),
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More product actions"
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Edit Product") },
-                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                    onClick = {
-                                        showMenu = false
-                                        onEdit()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Share Product") },
-                                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, tint = ZulvazaOrange) },
-                                    onClick = {
-                                        showMenu = false
-                                        onShare()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Copy ID") },
-                                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                                    onClick = {
-                                        showMenu = false
-                                        onCopyId()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Delete", color = ErrorRed) },
-                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = ErrorRed) },
-                                    onClick = {
-                                        showMenu = false
-                                        onDelete()
-                                    }
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit product",
+                                    tint = ZulvazaOrange,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = product.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = Formatters.formatPkr(product.price),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ZulvazaOrange,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (product.category.isNotBlank()) {
-                            Text(
-                                text = product.category,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+
+                    Box {
+                        IconButton(
+                            onClick = { showMenu = true },
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("product_more_menu_${product.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "More product actions",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Share Product") },
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, tint = ZulvazaOrange) },
+                                onClick = {
+                                    showMenu = false
+                                    onShare()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Copy ID") },
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onCopyId()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete", color = ErrorRed) },
+                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = ErrorRed) },
+                                onClick = {
+                                    showMenu = false
+                                    onDelete()
+                                }
                             )
                         }
                     }
@@ -628,7 +691,7 @@ private fun ProductListCard(
             }
 
             if (product.status == ProductStatus.REJECTED && !product.rejectionReason.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     color = ErrorRedSoft,
                     shape = RoundedCornerShape(10.dp),
@@ -665,118 +728,256 @@ fun ProductDetailView(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to products")
-                }
-                Text("Product Details", style = MaterialTheme.typography.titleLarge)
-            }
-            Row {
-                IconButton(onClick = onShare) {
-                    Icon(Icons.Default.Share, contentDescription = "Share product", tint = ZulvazaOrange)
-                }
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit product")
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        ProductImageCarousel(imageUrls = imageUrls)
-
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(product.name, style = MaterialTheme.typography.headlineMedium)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = Formatters.formatPkr(product.price),
-            fontFamily = JetBrainsMonoFontFamily,
-            style = MaterialTheme.typography.headlineSmall,
-            color = ZulvazaOrange,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (product.category.isNotBlank()) {
-                Surface(
-                    color = ZulvazaOrange.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(50)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to products")
+                    }
                     Text(
-                        text = product.category,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ZulvazaOrange,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        text = "Product Preview",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-            Text(
-                text = "Stock: ${product.stock}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        if (!videoUrl.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("Product Video", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(8.dp))
-            ProductVideoPlayer(videoUrl = videoUrl)
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Description", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = product.description.ifBlank { "No description provided." },
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-
-        if (product.attributes.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Specifications", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    product.attributes.forEach { (k, v) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(k, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(v, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onShare,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = "Share product", tint = ZulvazaOrange)
+                    }
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit product", tint = ZulvazaNavy)
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Framed Media Gallery with Approval Status Overlay
+            Box(modifier = Modifier.fillMaxWidth()) {
+                ProductImageCarousel(imageUrls = imageUrls)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp)
+                ) {
+                    ProductStatusBadge(status = product.status)
+                }
+            }
+
+            // Primary Pricing & Product Identity Card
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = product.name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = Formatters.formatPkr(product.price),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ZulvazaOrange,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    if (product.category.isNotBlank()) {
+                        Text(
+                            text = product.category,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = if (product.stock <= 5) ErrorRedSoft else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text(
+                                text = "Stock: ${product.stock}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (product.stock <= 5) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                        if (product.productCode.isNotBlank()) {
+                            Surface(
+                                color = ZulvazaOrange.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onCopyCode(product.productCode) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "ID: ${product.productCode}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ZulvazaOrange,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "Copy product ID",
+                                        tint = ZulvazaOrange,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (product.status == ProductStatus.REJECTED && !product.rejectionReason.isNullOrBlank()) {
+                Surface(
+                    color = ErrorRedSoft,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Rejection reason: ${product.rejectionReason}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ErrorRed,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
+            if (!videoUrl.isNullOrBlank()) {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "Product Video",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ProductVideoPlayer(videoUrl = videoUrl)
+                    }
+                }
+            }
+
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Description",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = product.description.ifBlank { "No description provided." },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (product.attributes.isNotEmpty()) {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Specifications",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        product.attributes.forEach { (k, v) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = k,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = v,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
     }
 }

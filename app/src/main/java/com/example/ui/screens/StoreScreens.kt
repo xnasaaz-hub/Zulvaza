@@ -41,7 +41,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
@@ -49,6 +48,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Share
@@ -56,7 +56,6 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,7 +65,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -150,7 +148,7 @@ fun StoreProfileScreen(
     }
 
     val sellerLocationLabel = remember(verification.details) {
-        listOf(verification.details.state.trim(), verification.details.city.trim())
+        listOf(verification.details.city.trim(), verification.details.state.trim())
             .filter { it.isNotBlank() }
             .joinToString(", ")
     }
@@ -507,7 +505,7 @@ fun StoreProfileScreen(
                 }
             }
 
-            // Layered Store Identity Container overlapping Hero Cover
+            // Layered Minimal Store Profile Container overlapping Hero Cover
             Surface(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = MaterialTheme.colorScheme.background,
@@ -520,153 +518,154 @@ fun StoreProfileScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 18.dp)
                 ) {
-                    // Store Logo Emblem + Title + Verified Pill + Handle
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(modifier = Modifier.size(84.dp)) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(2.5.dp, ZulvazaOrange.copy(alpha = 0.85f)),
-                                shadowElevation = 4.dp,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !uploadingLogo) {
-                                        mediaSheetTarget = true to logoUrl
-                                    }
-                                    .testTag("store_profile_logo_circle")
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp)
+                        ) {
+                            // Circular Store Logo + Store Name + Edit SVG Icon
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                when {
-                                    uploadingLogo -> {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp, color = ZulvazaOrange)
+                                Box(modifier = Modifier.size(80.dp)) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(2.5.dp, ZulvazaOrange.copy(alpha = 0.9f)),
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                            .clickable(enabled = !uploadingLogo) {
+                                                mediaSheetTarget = true to logoUrl
+                                            }
+                                            .testTag("store_profile_logo_circle")
+                                    ) {
+                                        when {
+                                            uploadingLogo -> {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(24.dp),
+                                                        strokeWidth = 2.5.dp,
+                                                        color = ZulvazaOrange
+                                                    )
+                                                }
+                                            }
+                                            !logoUrl.isNullOrBlank() -> {
+                                                SignedRemoteImage(
+                                                    url = logoUrl,
+                                                    contentDescription = "Store logo",
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            else -> {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.background(ZulvazaOrange.copy(alpha = 0.08f))
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Storefront,
+                                                        contentDescription = "Upload store logo",
+                                                        tint = ZulvazaOrange,
+                                                        modifier = Modifier.size(34.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
-                                    !logoUrl.isNullOrBlank() -> {
-                                        SignedRemoteImage(
-                                            url = logoUrl,
-                                            contentDescription = "Store logo",
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                    else -> {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.background(ZulvazaOrange.copy(alpha = 0.08f))
-                                        ) {
+
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ZulvazaOrange,
+                                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(26.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Default.Storefront,
-                                                contentDescription = "Upload store logo",
-                                                tint = ZulvazaOrange,
-                                                modifier = Modifier.size(36.dp)
+                                                imageVector = Icons.Default.CameraAlt,
+                                                contentDescription = "Edit logo",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
                                             )
                                         }
                                     }
                                 }
-                            }
 
-                            Surface(
-                                shape = CircleShape,
-                                color = ZulvazaOrange,
-                                border = BorderStroke(2.dp, MaterialTheme.colorScheme.background),
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(26.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.CameraAlt,
-                                        contentDescription = "Edit logo",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
-                        }
+                                Spacer(modifier = Modifier.width(14.dp))
 
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = store?.shopName?.takeIf { it.isNotBlank() } ?: "Set Up Your Storefront",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (verification.status == VerificationStatus.APPROVED) {
-                                    Icon(
-                                        imageVector = Icons.Default.Verified,
-                                        contentDescription = "Verified seller",
-                                        tint = SuccessGreen,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            if (slugHandle != null) {
-                                Surface(
-                                    color = ZulvazaOrange.copy(alpha = 0.10f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.25f)),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            copyToClipboard(context, "Storefront URL", storefrontUrl)
-                                            onToast("Copied $storefrontUrl", false)
-                                        }
-                                        .testTag("copy_store_handle_pill")
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "zulvaza.com/shop/$slugHandle",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = ZulvazaOrange,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
+                                    Text(
+                                        text = store?.shopName?.takeIf { it.isNotBlank() } ?: "Set Up Your Storefront",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (verification.status == VerificationStatus.APPROVED) {
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Icon(
-                                            imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = "Copy storefront URL",
-                                            tint = ZulvazaOrange,
-                                            modifier = Modifier.size(13.dp)
+                                            imageVector = Icons.Default.Verified,
+                                            contentDescription = "Verified seller",
+                                            tint = SuccessGreen,
+                                            modifier = Modifier.size(20.dp)
                                         )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = onEditStore,
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("edit_store_button")
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = ZulvazaOrange.copy(alpha = 0.12f),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Edit,
+                                                    contentDescription = "Edit store",
+                                                    tint = ZulvazaOrange,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
 
+                            // Location (City, State), Bio, and Storefront Link directly below Logo
                             if (sellerLocationLabel.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.testTag("store_about_location")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.LocationOn,
-                                        contentDescription = null,
+                                        contentDescription = "Store location",
                                         tint = ZulvazaOrange,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = sellerLocationLabel,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
@@ -674,87 +673,79 @@ fun StoreProfileScreen(
                                     )
                                 }
                             }
-                        }
-                    }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Balanced Full-Width Action Bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onEditStore,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.2.dp, ZulvazaOrange.copy(alpha = 0.7f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ZulvazaOrange),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("edit_store_button")
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Edit Store", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-
-                        Button(
-                            onClick = onShareStore,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ZulvazaNavy,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("share_store_button")
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share Store", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Bio & Store Description Card
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "About Store",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = ZulvazaOrange,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            val storeBio = store?.bio
-                            if (!storeBio.isNullOrBlank()) {
+                            val storeBio = store?.bio?.trim().orEmpty()
+                            if (storeBio.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = storeBio,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
                             }
 
-                            Text(
-                                text = store?.introduction?.takeIf { it.isNotBlank() }
-                                    ?: "Tap Edit Store to add your store bio, specialties, and delivery information.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Storefront Link Pill + Copy & Share SVG Icon Buttons
+                            Surface(
+                                color = ZulvazaOrange.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.24f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Link,
+                                        contentDescription = null,
+                                        tint = ZulvazaOrange,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (slugHandle != null) "zulvaza.com/shop/$slugHandle" else "zulvaza.com",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ZulvazaOrange,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            copyToClipboard(context, "Storefront URL", storefrontUrl)
+                                            onToast("Copied $storefrontUrl", false)
+                                        },
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("copy_store_handle_pill")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy store link",
+                                            tint = ZulvazaOrange,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onShareStore,
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("share_store_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Share,
+                                            contentDescription = "Share store link",
+                                            tint = ZulvazaNavy,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
 
                             if (activeSocials.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -776,7 +767,7 @@ fun StoreProfileScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     // Approved Catalog Section
                     Row(
@@ -905,7 +896,7 @@ private fun StoreProductRowCard(
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -923,34 +914,16 @@ private fun StoreProductRowCard(
                 url = imageUrl,
                 contentDescription = product.name,
                 modifier = Modifier
-                    .size(82.dp)
+                    .size(84.dp)
                     .clip(RoundedCornerShape(14.dp))
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ProductStatusBadge(status = product.status)
-                    if (product.category.isNotBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = product.category,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                ProductStatusBadge(status = product.status)
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = product.name,
                     style = MaterialTheme.typography.titleSmall,
@@ -958,35 +931,30 @@ private fun StoreProductRowCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(5.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Text(
+                    text = Formatters.formatPkr(product.price),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ZulvazaOrange,
+                    fontWeight = FontWeight.Bold
+                )
+                if (product.category.isNotBlank()) {
                     Text(
-                        text = Formatters.formatPkr(product.price),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ZulvazaOrange,
-                        fontWeight = FontWeight.Bold
+                        text = product.category,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Stock: ${product.stock}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
             }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Open product details",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -1009,8 +977,8 @@ fun EditStoreSheetContent(
     var usernameManuallyEdited by remember(initialStore) { mutableStateOf(!initialStore?.slug.isNullOrBlank()) }
     var usernameUiState by remember { mutableStateOf(StoreUsernameUiState()) }
     var bio by remember(initialStore) { mutableStateOf(initialStore?.bio ?: "") }
-    var introduction by remember(initialStore) { mutableStateOf(initialStore?.introduction ?: "") }
 
+    val preservedIntroduction = initialStore?.introduction ?: ""
     val preservedLogoPath = initialStore?.logoPath
     val preservedBannerPath = initialStore?.bannerPath
     val preservedSocialProfiles = initialStore?.socialProfiles ?: emptyList()
@@ -1018,7 +986,6 @@ fun EditStoreSheetContent(
     val nameRequester = remember { BringIntoViewRequester() }
     val slugRequester = remember { BringIntoViewRequester() }
     val bioRequester = remember { BringIntoViewRequester() }
-    val introRequester = remember { BringIntoViewRequester() }
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1106,19 +1073,6 @@ fun EditStoreSheetContent(
                         .bringIntoViewRequester(bioRequester)
                         .onFocusEvent { if (it.isFocused) scope.launch { delay(180); bioRequester.bringIntoView() } }
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = introduction,
-                    onValueChange = { introduction = it },
-                    label = { Text("About / Store Description") },
-                    minLines = 3,
-                    shape = ZulvazaFieldShape,
-                    colors = zulvazaOutlinedFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .bringIntoViewRequester(introRequester)
-                        .onFocusEvent { if (it.isFocused) scope.launch { delay(180); introRequester.bringIntoView() } }
-                )
             }
         }
 
@@ -1135,7 +1089,7 @@ fun EditStoreSheetContent(
                                 shopName = shopName.trim(),
                                 slug = slug.trim(),
                                 bio = bio.trim(),
-                                introduction = introduction.trim(),
+                                introduction = preservedIntroduction,
                                 logoPath = preservedLogoPath,
                                 bannerPath = preservedBannerPath,
                                 socialProfiles = preservedSocialProfiles

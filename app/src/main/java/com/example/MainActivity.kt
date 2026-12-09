@@ -50,10 +50,8 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,7 +66,6 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -147,7 +144,7 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val updateState by viewModel.updateState.collectAsStateWithLifecycle()
             val rootContext = LocalContext.current
-            var showNotificationRationaleDialog by remember { mutableStateOf(false) }
+            var initialPermissionRequested by remember { mutableStateOf(false) }
             var systemNotificationsReady by remember {
                 mutableStateOf(NotificationHelper.areSystemNotificationsReady(rootContext))
             }
@@ -185,10 +182,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(state.rootDestination, state.session, state.permissionsPromptCompleted) {
+            LaunchedEffect(state.rootDestination, state.permissionsPromptCompleted) {
                 if (!state.permissionsPromptCompleted &&
-                    state.rootDestination != RootDestination.SPLASH &&
-                    state.session != null
+                    !initialPermissionRequested &&
+                    state.rootDestination != RootDestination.SPLASH
                 ) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         val alreadyGranted = ContextCompat.checkSelfPermission(
@@ -199,7 +196,9 @@ class MainActivity : ComponentActivity() {
                             viewModel.markPermissionsPromptCompleted()
                             viewModel.onNotificationPermissionGranted()
                         } else {
-                            showNotificationRationaleDialog = true
+                            initialPermissionRequested = true
+                            openSettingsIfDenied = false
+                            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     } else {
                         viewModel.markPermissionsPromptCompleted()
@@ -256,48 +255,6 @@ class MainActivity : ComponentActivity() {
                                 onOverlayOpenChange = { homeLightOverlayOpen = it }
                             )
                         }
-                    }
-
-                    if (showNotificationRationaleDialog) {
-                        AlertDialog(
-                            onDismissRequest = {
-                                showNotificationRationaleDialog = false
-                                viewModel.markPermissionsPromptCompleted()
-                            },
-                            title = { Text("Enable Seller Notifications") },
-                            text = {
-                                Text(
-                                    "Allow notifications so you receive real-time alerts for KYC verification decisions, product approvals or rejections, new device logins, and Seller Center app updates. Delivery depends on internet access, Google Play Services, and device battery settings; selecting Force Stop in Android Settings stops background delivery until reopened."
-                                )
-                            },
-                            confirmButton = {
-                                Button(
-                                    onClick = {
-                                        showNotificationRationaleDialog = false
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        } else {
-                                            viewModel.markPermissionsPromptCompleted()
-                                            viewModel.onNotificationPermissionGranted()
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("enable_notifications_button")
-                                ) {
-                                    Text("Allow Notifications")
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(
-                                    onClick = {
-                                        showNotificationRationaleDialog = false
-                                        viewModel.markPermissionsPromptCompleted()
-                                    },
-                                    modifier = Modifier.testTag("skip_notifications_button")
-                                ) {
-                                    Text("Not Now")
-                                }
-                            }
-                        )
                     }
 
                     // Floating Toast Banner
@@ -420,8 +377,6 @@ private fun ZulvazaRootContent(
                 onVerifyCnicMatchWithBackend = viewModel::verifyIdentityMatchWithBackendOcr,
                 onUploadFacePhoto = viewModel::uploadFacePhoto,
                 onSaveBiometricToVault = viewModel::saveBiometricToVault,
-                onRunFaceMatch = viewModel::runFaceMatchingIfReady,
-                onResetFaceMatch = viewModel::resetFaceMatchState,
                 onSecureDeleteBiometrics = viewModel::secureDeleteLocalBiometrics,
                 onUploadStoreMediaBytes = viewModel::uploadStoreMediaBytes,
                 onCheckStoreUsername = viewModel::checkStoreUsername,

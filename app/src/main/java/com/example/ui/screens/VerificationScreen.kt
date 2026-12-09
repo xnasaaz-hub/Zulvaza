@@ -111,8 +111,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.FaceLivenessCaptureResult
-import com.example.data.model.FaceMatchReport
-import com.example.data.model.FaceMatchVerdict
 import com.example.data.model.SellerIdentityDetails
 import com.example.data.model.SellerStore
 import com.example.data.model.SellerVerification
@@ -143,7 +141,6 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -162,8 +159,6 @@ fun VerificationScreen(
     onVerifyCnicMatchWithBackend: suspend (String, String, String, String, String, String) -> CnicMatchValidationResult,
     onUploadFacePhoto: suspend (ByteArray) -> String,
     onSaveBiometricToVault: (String, ByteArray) -> Unit = { _, _ -> },
-    onRunFaceMatch: (ByteArray?, ByteArray?, String, String) -> Unit = { _, _, _, _ -> },
-    onResetFaceMatch: () -> Unit = {},
     onSecureDeleteBiometrics: () -> Unit = {},
     onUploadStoreMediaBytes: suspend (ByteArray, String, String, String?, (Float) -> Unit) -> String,
     onCheckStoreUsername: suspend (String) -> String,
@@ -228,21 +223,6 @@ fun VerificationScreen(
     var userEditedIssue by remember(verification) { mutableStateOf(false) }
     var userEditedExpiry by remember(verification) { mutableStateOf(false) }
     var userEditedGender by remember(verification) { mutableStateOf(false) }
-
-    LaunchedEffect(step, cnicFrontPath, facePhotoPath, localFrontOriginalBytes, localSelfieOriginalBytes) {
-        val hasFrontSource = localFrontOriginalBytes != null || localFrontBytes != null || cnicFrontPath.isNotBlank()
-        val hasFaceSource = localSelfieOriginalBytes != null || localFaceBytes != null || facePhotoPath.isNotBlank()
-        if (step == 2 && !vaultWipedManually && hasFrontSource && hasFaceSource &&
-            cnicOcrState.faceMatchReport == null && !cnicOcrState.isMatchingFaces
-        ) {
-            onRunFaceMatch(
-                localFrontOriginalBytes ?: localFrontBytes,
-                localSelfieOriginalBytes ?: localFaceBytes,
-                cnicFrontPath,
-                facePhotoPath
-            )
-        }
-    }
 
     // Apply OCR extraction automatically as soon as available without locking out partial side updates
     LaunchedEffect(cnicOcrState.status, cnicOcrState.extracted, cnicOcrState.frontText, cnicOcrState.backText) {
@@ -326,7 +306,6 @@ fun VerificationScreen(
                 userEditedExpiry = false
                 userEditedGender = false
                 scanMismatches = emptyList()
-                onResetFaceMatch()
                 onSaveBiometricToVault(BiometricCryptoVault.SLOT_CNIC_FRONT_ORIGINAL, dual.front.originalJpegBytes)
                 onSaveBiometricToVault(BiometricCryptoVault.SLOT_CNIC_BACK_ORIGINAL, dual.back.originalJpegBytes)
 
@@ -344,14 +323,6 @@ fun VerificationScreen(
                             frontPath,
                             backPath
                         )
-                        if (facePhotoPath.isNotBlank() || localSelfieOriginalBytes != null || localFaceBytes != null) {
-                            onRunFaceMatch(
-                                dual.front.originalJpegBytes,
-                                localSelfieOriginalBytes ?: localFaceBytes,
-                                frontPath,
-                                facePhotoPath
-                            )
-                        }
                         onToast("CNIC scan encrypted & uploaded", false)
                     } catch (e: Exception) {
                         onToast(e.message ?: "Failed to upload CNIC images", true)
@@ -376,7 +347,6 @@ fun VerificationScreen(
                     userEditedIssue = false
                     userEditedExpiry = false
                     userEditedGender = false
-                    onResetFaceMatch()
                     onSaveBiometricToVault(BiometricCryptoVault.SLOT_CNIC_FRONT_ORIGINAL, captured.originalJpegBytes)
                 } else {
                     localBackBytes = captured.jpegBytes
@@ -400,14 +370,6 @@ fun VerificationScreen(
                                 frontPath,
                                 cnicBackPath
                             )
-                            if (facePhotoPath.isNotBlank() || localSelfieOriginalBytes != null || localFaceBytes != null) {
-                                onRunFaceMatch(
-                                    captured.originalJpegBytes,
-                                    localSelfieOriginalBytes ?: localFaceBytes,
-                                    frontPath,
-                                    facePhotoPath
-                                )
-                            }
                         } else {
                             val backPath = onUploadCnic(captured.jpegBytes, "back")
                             cnicBackPath = backPath
@@ -449,13 +411,7 @@ fun VerificationScreen(
                     try {
                         val uploadedFacePath = onUploadFacePhoto(capture.portraitJpegBytes)
                         facePhotoPath = uploadedFacePath
-                        onRunFaceMatch(
-                            localFrontOriginalBytes ?: localFrontBytes,
-                            capture.originalSelfieBytes,
-                            cnicFrontPath,
-                            uploadedFacePath
-                        )
-                        onToast("Live face verified & matched with CNIC", false)
+                        onToast("Face photo uploaded", false)
                     } catch (e: Exception) {
                         onToast(e.message ?: "Failed to upload face photo", true)
                     } finally {
@@ -998,28 +954,7 @@ fun VerificationScreen(
                         }
                     }
 
-                    // Biometric CNIC <-> Live Selfie Face Match Card
-                    if (hasFaceCaptured || cnicOcrState.isMatchingFaces) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        FaceMatchReportCard(
-                            report = cnicOcrState.faceMatchReport,
-                            isComparing = cnicOcrState.isMatchingFaces,
-                            selfieBytes = localFaceBytes,
-                            selfieUrl = resolveFaceUrl(facePhotoPath),
-                            onCompareNow = {
-                                onRunFaceMatch(
-                                    localFrontOriginalBytes ?: localFrontBytes,
-                                    localSelfieOriginalBytes ?: localFaceBytes,
-                                    cnicFrontPath,
-                                    facePhotoPath
-                                )
-                            }
-                        )
-                    }
-
-                    val faceReadyToContinue = facePhotoPath.isNotBlank() &&
-                        !isUploadingFace &&
-                        !cnicOcrState.isMatchingFaces
+                    val faceReadyToContinue = facePhotoPath.isNotBlank() && !isUploadingFace
 
                     Spacer(modifier = Modifier.height(18.dp))
 
@@ -1034,7 +969,7 @@ fun VerificationScreen(
                                 .defaultMinSize(minHeight = 52.dp)
                                 .testTag("step2_next_button")
                         ) {
-                            if (isUploadingFace || cnicOcrState.isMatchingFaces) {
+                            if (isUploadingFace) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp,
@@ -1042,7 +977,7 @@ fun VerificationScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Verifying...",
+                                    text = "Uploading...",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
@@ -1920,14 +1855,8 @@ fun VerificationScreen(
                                             validation = finalValidation,
                                             faceDetectedOnFront = cnicOcrState.frontFaceDetected
                                         )
-                                        val fmReport = cnicOcrState.faceMatchReport
-                                        val resolvedScore = fmReport?.scorePercent ?: initial.faceMatchScore
-                                        val resolvedVerdict = fmReport?.verdict?.label ?: initial.faceMatchVerdict
                                         val enrichedSummary = buildString {
                                             append(baseSummary)
-                                            if (resolvedScore != null && resolvedVerdict.isNotBlank()) {
-                                                append("|face_match=${resolvedScore.roundToInt()}%:${resolvedVerdict}")
-                                            }
                                             append("|consent=true")
                                         }
                                         val finalDetails = SellerIdentityDetails(
@@ -1955,8 +1884,8 @@ fun VerificationScreen(
                                             ocrMatchPassed = finalValidation.isMatch,
                                             ocrMatchSummary = enrichedSummary,
                                             cnicFaceDetected = cnicOcrState.frontFaceDetected,
-                                            faceMatchScore = resolvedScore,
-                                            faceMatchVerdict = resolvedVerdict,
+                                            faceMatchScore = null,
+                                            faceMatchVerdict = "",
                                             biometricConsentAccepted = true
                                         )
                                         val finalStore = SellerStore(
@@ -2070,191 +1999,6 @@ private fun DateSelectorField(
     }
 }
 
-
-@Composable
-private fun FaceMatchReportCard(
-    report: FaceMatchReport?,
-    isComparing: Boolean,
-    selfieBytes: ByteArray?,
-    selfieUrl: String?,
-    onCompareNow: () -> Unit
-) {
-    val verdictColor = when (report?.verdict) {
-        FaceMatchVerdict.MATCH -> SuccessGreen
-        FaceMatchVerdict.REVIEW -> Color(0xFFD97706)
-        FaceMatchVerdict.NO_MATCH -> ErrorRed
-        null -> MaterialTheme.colorScheme.outline
-    }
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.2.dp, verdictColor.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("face_match_result_card")
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "CNIC ↔ Selfie Face Match",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                if (report != null && !isComparing) {
-                    Surface(
-                        color = verdictColor.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, verdictColor.copy(alpha = 0.45f))
-                    ) {
-                        Text(
-                            text = "${report.verdict.label} • ${report.scorePercent.roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = verdictColor,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (isComparing) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = ZulvazaOrange)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Extracting CNIC portrait & comparing biometric geometry...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else if (report != null) {
-                val cnicPortraitBmp = remember(report.cnicPortraitBytes) {
-                    report.cnicPortraitBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                }
-                val selfieBmp = remember(selfieBytes) {
-                    selfieBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(1.5.dp, verdictColor, RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (cnicPortraitBmp != null) {
-                                Image(
-                                    bitmap = cnicPortraitBmp.asImageBitmap(),
-                                    contentDescription = "Extracted CNIC portrait",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("CNIC Portrait", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = when (report.verdict) {
-                                FaceMatchVerdict.MATCH -> Icons.Default.CheckCircle
-                                FaceMatchVerdict.REVIEW -> Icons.Default.Warning
-                                FaceMatchVerdict.NO_MATCH -> Icons.Default.Error
-                            },
-                            contentDescription = report.verdict.label,
-                            tint = verdictColor,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${report.scorePercent.roundToInt()}%",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = verdictColor
-                        )
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(1.5.dp, verdictColor, RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            when {
-                                selfieBmp != null -> Image(
-                                    bitmap = selfieBmp.asImageBitmap(),
-                                    contentDescription = "Captured live selfie",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                !selfieUrl.isNullOrBlank() -> SignedRemoteImage(
-                                    url = selfieUrl,
-                                    contentDescription = "Captured live selfie",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                else -> Icon(Icons.Default.Face, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("Live Selfie", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onCompareNow,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
-                        .testTag("rerun_face_match_button")
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Re-run Biometric Match", style = MaterialTheme.typography.labelMedium)
-                }
-            } else {
-                Text(
-                    text = "Compare the portrait on your CNIC Front with your live selfie.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = onCompareNow,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.testTag("rerun_face_match_button")
-                ) {
-                    Text("Run Face Match Now")
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun CnicStepPreviewTile(

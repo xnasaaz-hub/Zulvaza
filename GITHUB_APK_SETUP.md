@@ -1,6 +1,6 @@
 # GitHub APK Build & Signing Setup — Seller Center
 
-This project includes a GitHub Actions workflow at `.github/workflows/build-apk.yml` that runs unit tests, builds, signs, and publishes a single universal APK release on GitHub on every push to `main`.
+This project includes a GitHub Actions workflow at `.github/workflows/build-apk.yml` that runs unit tests, builds, and signs a single universal APK artifact on every push to `main` (GitHub Releases disabled).
 
 ## 1. Current Signing Status
 - **Debug Fallback APK (`debug.keystore`)**: Built (`*-debug.apk`) using `debug.keystore.base64` only when release secrets are not configured.
@@ -33,6 +33,6 @@ Open your GitHub repository → **Settings → Secrets and variables → Actions
 2. `STORE_PASSWORD` — your keystore password
 3. `KEY_PASSWORD` — your `upload` key password
 
-## 4. Automatic Versioning & Releases
-1. Every push to `main` (or manual **Run workflow** in **Actions**) automatically increments `versionCode` and `versionName` (`1.3.<run_number>`) and creates a **Latest** GitHub Release (`v1.3.<run_number>`) with the signed APK.
+## 4. Automatic Versioning & Signed APK Artifacts
+1. Every push to `main` (or manual **Run workflow** in **Actions**) automatically increments `versionCode` and `versionName` (`1.3.<run_number>`) and uploads the signed universal APK as a workflow artifact (`zulvaza-seller-apk`). GitHub Releases are disabled.
 2. Firebase & ProGuard keep rules (`app/src/main/res/raw/keep.xml` and `app/proguard-rules.pro`) ensure Google Services configuration is preserved in shrunk release builds.

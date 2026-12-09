@@ -16,7 +16,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.SessionStore
 import com.example.data.model.ActiveDeviceSession
 import com.example.data.model.DeepLinkDestination
-import com.example.data.model.FaceMatchReport
 import com.example.data.model.MfaFactor
 import com.example.data.model.MfaTotpEnrollment
 import com.example.data.model.ProductDraft
@@ -43,7 +42,6 @@ import com.example.util.BiometricCryptoVault
 import com.example.util.CnicMatchValidationResult
 import com.example.util.CnicMatchValidator
 import com.example.util.ExtractedCnicDetails
-import com.example.util.FaceVerificationEngine
 import com.example.util.Formatters
 import com.example.util.NetworkMonitor
 import com.example.util.NotificationHelper
@@ -121,8 +119,6 @@ data class CnicOcrBackgroundState(
     val frontFaceDetected: Boolean = false,
     val isVerifyingMatch: Boolean = false,
     val matchResult: CnicMatchValidationResult? = null,
-    val faceMatchReport: FaceMatchReport? = null,
-    val isMatchingFaces: Boolean = false,
     val encryptedVaultCount: Int = 0,
     val errorMessage: String? = null
 )
@@ -2022,12 +2018,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun resetFaceMatchState() {
-        _uiState.update { st ->
-            st.copy(cnicOcrState = st.cnicOcrState.copy(faceMatchReport = null, isMatchingFaces = false))
-        }
-    }
-
     fun secureDeleteLocalBiometrics() {
         viewModelScope.launch {
             val ctx = getApplication<Application>().applicationContext
@@ -2041,94 +2031,10 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 st.copy(
                     localPreviewUrls = filteredLocalPreviews,
-                    cnicOcrState = st.cnicOcrState.copy(
-                        faceMatchReport = null,
-                        isMatchingFaces = false,
-                        encryptedVaultCount = 0
-                    )
+                    cnicOcrState = st.cnicOcrState.copy(encryptedVaultCount = 0)
                 )
             }
             showToast("Encrypted biometric files securely wiped from device")
-        }
-    }
-
-    fun runFaceMatchingIfReady(
-        cnicFrontBytes: ByteArray?,
-        selfieOriginalBytes: ByteArray?,
-        cnicFrontPath: String = "",
-        facePhotoPath: String = ""
-    ) {
-        viewModelScope.launch {
-            val ctx = getApplication<Application>().applicationContext
-            _uiState.update { st ->
-                st.copy(cnicOcrState = st.cnicOcrState.copy(isMatchingFaces = true))
-            }
-            try {
-                val resolvedFront = cnicFrontBytes
-                    ?: withContext(Dispatchers.IO) {
-                        BiometricCryptoVault.readDecrypted(ctx, BiometricCryptoVault.SLOT_CNIC_FRONT_ORIGINAL)
-                    }
-                    ?: if (cnicFrontPath.isNotBlank()) {
-                        runCatching {
-                            withValidSession { session ->
-                                supabase.downloadAuthenticatedStorageBytes(
-                                    session = session,
-                                    bucket = SupabaseConfig.BUCKET_SELLER_KYC,
-                                    objectPath = cnicFrontPath
-                                )
-                            }
-                        }.getOrNull()
-                    } else null
-
-                val resolvedSelfie = selfieOriginalBytes
-                    ?: withContext(Dispatchers.IO) {
-                        BiometricCryptoVault.readDecrypted(ctx, BiometricCryptoVault.SLOT_SELFIE_ORIGINAL)
-                    }
-                    ?: if (facePhotoPath.isNotBlank()) {
-                        runCatching {
-                            withValidSession { session ->
-                                supabase.downloadAuthenticatedStorageBytes(
-                                    session = session,
-                                    bucket = SupabaseConfig.BUCKET_SELLER_FACES,
-                                    objectPath = facePhotoPath
-                                )
-                            }
-                        }.getOrNull()
-                    } else null
-
-                if (resolvedFront == null || resolvedSelfie == null) {
-                    _uiState.update { st ->
-                        st.copy(cnicOcrState = st.cnicOcrState.copy(isMatchingFaces = false))
-                    }
-                    return@launch
-                }
-
-                val report = FaceVerificationEngine.verifyCnicAgainstSelfie(resolvedFront, resolvedSelfie)
-                val count = withContext(Dispatchers.IO) {
-                    report.cnicPortraitBytes?.let {
-                        BiometricCryptoVault.saveEncrypted(ctx, BiometricCryptoVault.SLOT_CNIC_PORTRAIT, it)
-                    }
-                    BiometricCryptoVault.storedSlotCount(ctx)
-                }
-                _uiState.update { st ->
-                    st.copy(
-                        cnicOcrState = st.cnicOcrState.copy(
-                            faceMatchReport = report,
-                            isMatchingFaces = false,
-                            encryptedVaultCount = count
-                        )
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.update { st ->
-                    st.copy(
-                        cnicOcrState = st.cnicOcrState.copy(
-                            isMatchingFaces = false,
-                            errorMessage = e.message
-                        )
-                    )
-                }
-            }
         }
     }
 
@@ -2149,8 +2055,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         frontText = if (frontBytes == null) prevState.frontText else "",
                         backText = if (backBytes == null) prevState.backText else "",
                         frontFaceDetected = frontHasFace || prevState.frontFaceDetected,
-                        faceMatchReport = if (frontBytes == null) prevState.faceMatchReport else null,
-                        isMatchingFaces = prevState.isMatchingFaces,
                         encryptedVaultCount = prevState.encryptedVaultCount
                     )
                 )
@@ -2190,8 +2094,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 val cur = st.cnicOcrState
                 st.copy(
                     cnicOcrState = resultState.copy(
-                        faceMatchReport = cur.faceMatchReport,
-                        isMatchingFaces = cur.isMatchingFaces,
                         encryptedVaultCount = cur.encryptedVaultCount
                     )
                 )
@@ -2257,8 +2159,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     cnicOcrState = ocrState.copy(
                         isVerifyingMatch = false,
                         matchResult = validation,
-                        faceMatchReport = cur.faceMatchReport,
-                        isMatchingFaces = cur.isMatchingFaces,
                         encryptedVaultCount = cur.encryptedVaultCount
                     )
                 )
