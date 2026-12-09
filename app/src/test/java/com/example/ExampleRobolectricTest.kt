@@ -158,4 +158,69 @@ class ExampleRobolectricTest {
       com.example.util.Formatters.parseDeepLink(android.net.Uri.parse("zulvazaseller://products"))
     )
   }
+
+  @Test
+  fun `unread server notifications dispatch system notifications with icon, permission gate, and dedupe`() = runBlocking {
+    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    val shadowNm = org.robolectric.Shadows.shadowOf(nm)
+    val shadowApp = org.robolectric.Shadows.shadowOf(app)
+    val store = SessionStore(app)
+
+    val nowIso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+      timeZone = java.util.TimeZone.getTimeZone("UTC")
+    }.format(java.util.Date())
+
+    val unreadItem = com.example.data.model.SellerNotificationItem(
+      id = "notif-unread-1",
+      eventKey = com.example.data.model.NotificationEventKey.PRODUCT_APPROVED,
+      heading = "Product Approved",
+      message = "Your AirPods listing is now live.",
+      path = "/products",
+      createdAt = nowIso,
+      readAt = null
+    )
+    val readItem = unreadItem.copy(
+      id = "notif-read-2",
+      heading = "Already Read",
+      readAt = nowIso
+    )
+
+    // When POST_NOTIFICATIONS is denied, nothing is posted and dedupe is NOT consumed
+    shadowApp.denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    val blockedCount = com.example.util.NotificationHelper.dispatchUnreadServerNotifications(
+      context = app,
+      sessionStore = store,
+      userId = "seller-123",
+      items = listOf(unreadItem, readItem),
+      fetchImages = false
+    )
+    assertEquals(0, blockedCount)
+    assertEquals(0, shadowNm.allNotifications.size)
+
+    // Once POST_NOTIFICATIONS is granted, unread recent item posts with ic_notification_zulvaza
+    shadowApp.grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    val postedCount = com.example.util.NotificationHelper.dispatchUnreadServerNotifications(
+      context = app,
+      sessionStore = store,
+      userId = "seller-123",
+      items = listOf(unreadItem, readItem),
+      fetchImages = false
+    )
+    assertEquals(1, postedCount)
+    assertEquals(1, shadowNm.allNotifications.size)
+    val postedNotif = shadowNm.allNotifications.first()
+    assertEquals(R.drawable.ic_notification_zulvaza, postedNotif.smallIcon.resId)
+
+    // Repeating sync does NOT duplicate the same notification
+    val secondCount = com.example.util.NotificationHelper.dispatchUnreadServerNotifications(
+      context = app,
+      sessionStore = store,
+      userId = "seller-123",
+      items = listOf(unreadItem, readItem),
+      fetchImages = false
+    )
+    assertEquals(0, secondCount)
+    assertEquals(1, shadowNm.allNotifications.size)
+  }
 }

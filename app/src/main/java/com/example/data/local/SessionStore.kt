@@ -186,6 +186,49 @@ class SessionStore(private val context: Context) {
     }
 
     /**
+     * Checks whether any of [keys] has already been recorded for [userId].
+     */
+    suspend fun hasAnyPushDedupe(userId: String, keys: Collection<String>): Boolean {
+        val cleanKeys = keys.map { it.trim() }.filter { it.isNotBlank() }
+        if (userId.isBlank() || cleanKeys.isEmpty()) return false
+        val raw = readPrefsSafely()[pushDedupeKey(userId)] ?: return false
+        val existing = hashSetOf<String>()
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i)
+                if (item.isNotBlank()) existing.add(item)
+            }
+        }
+        return cleanKeys.any { it in existing }
+    }
+
+    /**
+     * Records [keys] in the dedupe history scoped to [userId].
+     */
+    suspend fun recordPushDedupeKeys(userId: String, keys: Collection<String>) {
+        val cleanKeys = keys.map { it.trim() }.filter { it.isNotBlank() }
+        if (userId.isBlank() || cleanKeys.isEmpty()) return
+        val prefKey = pushDedupeKey(userId)
+        safeEdit { prefs ->
+            val raw = prefs[prefKey]
+            val existing = linkedSetOf<String>()
+            if (!raw.isNullOrBlank()) {
+                runCatching {
+                    val arr = JSONArray(raw)
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i)
+                        if (item.isNotBlank()) existing.add(item)
+                    }
+                }
+            }
+            existing.addAll(cleanKeys)
+            val trimmed = if (existing.size > 160) existing.toList().takeLast(160) else existing.toList()
+            prefs[prefKey] = JSONArray(trimmed).toString()
+        }
+    }
+
+    /**
      * Records a notification dedupe key scoped to [userId].
      * Returns true if this key was already recorded (duplicate), false if newly recorded.
      */
@@ -209,7 +252,7 @@ class SessionStore(private val context: Context) {
                 alreadySeen = true
             } else {
                 existing.add(dedupeKey)
-                val trimmed = if (existing.size > 120) existing.toList().takeLast(120) else existing.toList()
+                val trimmed = if (existing.size > 160) existing.toList().takeLast(160) else existing.toList()
                 prefs[prefKey] = JSONArray(trimmed).toString()
             }
         }

@@ -207,6 +207,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     private var cnicOcrJob: Job? = null
     private var heartbeatJob: Job? = null
     @Volatile private var isAppInForeground: Boolean = true
+    @Volatile private var lastSyncedPushKey: String? = null
     private val refreshResumeMutex = Mutex()
     private val sessionRevokeMutex = Mutex()
     private val backgroundExceptionHandler = CoroutineExceptionHandler { _, throwable ->
@@ -217,7 +218,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     )
     private val realtimeSessions = com.example.data.remote.SupabaseRealtimeSessions(
         onSessionsChanged = { refreshActiveDevicesSilent() },
-        onCurrentDeviceRevoked = { handleRemoteDeviceRevoked() }
+        onCurrentDeviceRevoked = { handleRemoteDeviceRevoked() },
+        onNotificationsChanged = { refreshServerNotifications(silent = true) }
     )
 
     init {
@@ -319,10 +321,24 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             NotificationHelper.ensureChannel(getApplication())
             val active = _uiState.value.session ?: return@launch
+            lastSyncedPushKey = null
+            val deviceId = sessionStore.getOrCreateDeviceId()
             if (sessionStore.isDeviceRegisteredForPush()) {
-                val deviceId = sessionStore.getOrCreateDeviceId()
                 syncFcmRegistration(active, deviceId)
             }
+            val currentItems = _uiState.value.notifications
+            if (currentItems.isNotEmpty()) {
+                backgroundSyncScope.launch {
+                    NotificationHelper.dispatchUnreadServerNotifications(
+                        context = getApplication(),
+                        sessionStore = sessionStore,
+                        userId = active.userId,
+                        items = currentItems,
+                        fetchImages = true
+                    )
+                }
+            }
+            refreshServerNotifications(silent = true)
         }
     }
 
@@ -691,20 +707,26 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     private fun syncFcmRegistration(session: UserSession, deviceId: String) {
         backgroundSyncScope.launch {
             if (!ensureFirebaseInitialized(getApplication())) return@launch
-            val token = runCatching {
-                Tasks.await(FirebaseMessaging.getInstance().token, 8L, TimeUnit.SECONDS)
-            }.getOrNull()?.trim()
+            val freshToken = runCatching {
+                Tasks.await(FirebaseMessaging.getInstance().token, 15L, TimeUnit.SECONDS)
+            }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
+
+            val token = freshToken ?: sessionStore.loadPendingFcmToken()
 
             if (!token.isNullOrBlank()) {
                 sessionStore.savePendingFcmToken(token)
-                if (sessionStore.isDeviceRegisteredForPush()) {
+                val expectedSyncKey = "${session.userId}:$deviceId:$token"
+                if (sessionStore.isDeviceRegisteredForPush() && lastSyncedPushKey != expectedSyncKey) {
                     runCatching {
-                        val (updatedSession, _) = dashboardApi.registerSellerPushToken(
+                        val (updatedSession, registered) = dashboardApi.registerSellerPushToken(
                             session = session,
                             deviceId = deviceId,
                             fcmToken = token,
                             refreshSession = ::refreshSessionForApi
                         )
+                        if (registered) {
+                            lastSyncedPushKey = expectedSyncKey
+                        }
                         if (updatedSession != session) {
                             sessionStore.saveSession(updatedSession)
                             _uiState.update { it.copy(session = updatedSession) }
@@ -716,7 +738,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching {
                 Tasks.await(
                     FirebaseMessaging.getInstance().subscribeToTopic(NotificationHelper.TOPIC_SELLER_CENTER),
-                    8L,
+                    15L,
                     TimeUnit.SECONDS
                 )
             }
@@ -1415,6 +1437,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             BiometricCryptoVault.secureDeleteAll(getApplication())
         }
         pendingNotificationPath = null
+        lastSyncedPushKey = null
         sessionStore.clearSession()
         val pinExists = sessionStore.hasAppPin()
         val pinEnabled = sessionStore.isAppPinEnabled()
@@ -1437,9 +1460,11 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         realtimeSessions.connect(session.userId, session.accessToken, deviceId)
         heartbeatJob?.cancel()
         heartbeatJob = viewModelScope.launch {
+            var tickCount = 0
             while (isAppInForeground && _uiState.value.session != null) {
                 kotlinx.coroutines.delay(20_000L)
                 if (!isAppInForeground || _uiState.value.session == null) break
+                tickCount++
                 runCatching {
                     withValidSession { valid ->
                         val dId = sessionStore.getOrCreateDeviceId()
@@ -1465,18 +1490,23 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
                     }
                 }
+                if (tickCount % 2 == 0 && isAppInForeground && _uiState.value.session != null) {
+                    refreshServerNotifications(silent = true)
+                }
             }
         }
     }
 
     fun onAppForegrounded() {
         isAppInForeground = true
+        runCatching { NotificationHelper.ensureChannel(getApplication()) }
         runCatching { apkUpdateManager.refreshInstallPermissionState() }
         val activeSession = _uiState.value.session ?: return
         viewModelScope.launch {
             runCatching {
                 val deviceId = sessionStore.getOrCreateDeviceId()
                 startForegroundSessionSync(activeSession, deviceId)
+                syncFcmRegistration(activeSession, deviceId)
                 withValidSession { valid ->
                     val desc = currentDeviceDescriptor()
                     val (updatedValid, res) = dashboardApi.registerSellerDevice(
@@ -1662,6 +1692,15 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                             notifications = items,
                             isNotificationsLoading = false,
                             notificationsError = null
+                        )
+                    }
+                    backgroundSyncScope.launch {
+                        NotificationHelper.dispatchUnreadServerNotifications(
+                            context = getApplication(),
+                            sessionStore = sessionStore,
+                            userId = updatedSession.userId,
+                            items = items,
+                            fetchImages = true
                         )
                     }
                 }

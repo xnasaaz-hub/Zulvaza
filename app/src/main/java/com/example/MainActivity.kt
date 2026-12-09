@@ -89,6 +89,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -147,13 +148,40 @@ class MainActivity : ComponentActivity() {
             val updateState by viewModel.updateState.collectAsStateWithLifecycle()
             val rootContext = LocalContext.current
             var showNotificationRationaleDialog by remember { mutableStateOf(false) }
+            var systemNotificationsReady by remember {
+                mutableStateOf(NotificationHelper.areSystemNotificationsReady(rootContext))
+            }
+            var openSettingsIfDenied by remember { mutableStateOf(false) }
 
             val notificationPermLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { granted ->
                 viewModel.markPermissionsPromptCompleted()
+                systemNotificationsReady = NotificationHelper.areSystemNotificationsReady(rootContext)
                 if (granted) {
+                    openSettingsIfDenied = false
                     viewModel.onNotificationPermissionGranted()
+                } else if (openSettingsIfDenied) {
+                    openSettingsIfDenied = false
+                    val canAskAgain = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ActivityCompat.shouldShowRequestPermissionRationale(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        )
+                    if (!canAskAgain) {
+                        NotificationHelper.openAppNotificationSettings(rootContext)
+                    }
+                }
+            }
+
+            val requestEnableSystemNotifications: () -> Unit = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !NotificationHelper.hasNotificationPermission(rootContext)
+                ) {
+                    openSettingsIfDenied = true
+                    notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    NotificationHelper.openAppNotificationSettings(rootContext)
                 }
             }
 
@@ -188,7 +216,13 @@ class MainActivity : ComponentActivity() {
             }
 
             LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                val prevReady = systemNotificationsReady
+                val nowReady = NotificationHelper.areSystemNotificationsReady(rootContext)
+                systemNotificationsReady = nowReady
                 viewModel.onAppForegrounded()
+                if (!prevReady && nowReady && state.session != null) {
+                    viewModel.onNotificationPermissionGranted()
+                }
             }
 
             LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
@@ -217,6 +251,8 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 updateState = updateState,
                                 viewModel = viewModel,
+                                systemNotificationsReady = systemNotificationsReady,
+                                onEnableSystemNotifications = requestEnableSystemNotifications,
                                 onOverlayOpenChange = { homeLightOverlayOpen = it }
                             )
                         }
@@ -319,6 +355,8 @@ private fun ZulvazaRootContent(
     state: SellerUiState,
     updateState: ApkUpdateUiState,
     viewModel: SellerViewModel,
+    systemNotificationsReady: Boolean,
+    onEnableSystemNotifications: () -> Unit,
     onOverlayOpenChange: (Boolean) -> Unit
 ) {
     when (state.rootDestination) {
@@ -398,6 +436,8 @@ private fun ZulvazaRootContent(
                 state = state,
                 updateState = updateState,
                 viewModel = viewModel,
+                systemNotificationsReady = systemNotificationsReady,
+                onEnableSystemNotifications = onEnableSystemNotifications,
                 onOverlayOpenChange = onOverlayOpenChange
             )
         }
@@ -410,6 +450,8 @@ private fun MainSellerShell(
     state: SellerUiState,
     updateState: ApkUpdateUiState,
     viewModel: SellerViewModel,
+    systemNotificationsReady: Boolean = true,
+    onEnableSystemNotifications: () -> Unit = {},
     onOverlayOpenChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -554,6 +596,8 @@ private fun MainSellerShell(
                 notifications = state.notifications,
                 isLoading = state.isNotificationsLoading,
                 errorMessage = state.notificationsError,
+                systemNotificationsReady = systemNotificationsReady,
+                onEnableSystemNotifications = onEnableSystemNotifications,
                 onRefresh = { viewModel.refreshServerNotifications(silent = false) },
                 onNotificationClick = { item ->
                     viewModel.markServerNotificationRead(item.id)

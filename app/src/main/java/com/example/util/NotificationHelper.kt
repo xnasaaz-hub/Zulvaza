@@ -1,6 +1,7 @@
 package com.example.util
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,18 +10,23 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.SessionStore
+import com.example.data.model.SellerNotificationItem
 import com.example.data.remote.ZulvazaHttpClientFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -44,6 +50,8 @@ object NotificationHelper {
     private const val LEGACY_CHANNEL_ID = "zulvaza_seller_alerts"
     private const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
     private const val MAX_IMAGE_DIMENSION_PX = 1024
+    private const val MAX_SERVER_SYNC_AGE_SEC = 7L * 24L * 3600L
+    private const val MAX_SERVER_SYNC_BURST = 5
 
     val ALLOWLISTED_PATHS: Set<String> = setOf(
         "/products",
@@ -76,6 +84,7 @@ object NotificationHelper {
                         description = CHANNEL_DESC
                         enableLights(true)
                         enableVibration(true)
+                        setShowBadge(true)
                     }
                     manager.createNotificationChannel(channel)
                 }
@@ -91,6 +100,53 @@ object NotificationHelper {
             ) == PackageManager.PERMISSION_GRANTED
         } else {
             true
+        }
+    }
+
+    fun areSystemNotificationsReady(context: Context): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        val appEnabled = runCatching {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }.getOrDefault(true)
+        if (!appEnabled) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ensureChannel(context)
+            val channelBlocked = runCatching {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val channel = manager?.getNotificationChannel(CHANNEL_ID)
+                channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE
+            }.getOrDefault(false)
+            if (channelBlocked) return false
+        }
+        return true
+    }
+
+    fun openAppNotificationSettings(context: Context) {
+        runCatching {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                }
+            }
+            if (context !is Activity) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            runCatching {
+                val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                    if (context !is Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                context.startActivity(fallback)
+            }
         }
     }
 
@@ -185,10 +241,12 @@ object NotificationHelper {
         body: String,
         routePath: String?,
         productBitmap: Bitmap? = null
-    ) {
+    ): Boolean {
         ensureChannel(context)
-        if (!hasNotificationPermission(context)) return
+        if (!areSystemNotificationsReady(context)) return false
 
+        val safeTitle = title.trim().ifBlank { "Seller Center" }
+        val safeBody = body.trim()
         val safePath = sanitizeAllowlistedPath(routePath) ?: "/notifications"
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -211,20 +269,21 @@ object NotificationHelper {
         val style: NotificationCompat.Style = if (productBitmap != null) {
             NotificationCompat.BigPictureStyle()
                 .bigPicture(productBitmap)
-                .setBigContentTitle(title)
-                .setSummaryText(body)
+                .setBigContentTitle(safeTitle)
+                .setSummaryText(safeBody)
                 .bigLargeIcon(null as Bitmap?)
         } else {
-            NotificationCompat.BigTextStyle().bigText(body)
+            NotificationCompat.BigTextStyle().bigText(safeBody)
         }
 
-        runCatching {
+        return runCatching {
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_zulvaza)
                 .setColor(0xFFFF5A1F.toInt())
-                .setContentTitle(title)
-                .setContentText(body)
+                .setContentTitle(safeTitle)
+                .setContentText(safeBody)
                 .setStyle(style)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setOnlyAlertOnce(true)
@@ -234,6 +293,95 @@ object NotificationHelper {
                 .setContentIntent(pendingIntent)
 
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Fallback dispatcher: converts unread recent server inbox notifications into native Android
+     * status-bar/shade notifications when they haven't already been shown on this device (for
+     * example if FCM was delayed/throttled by OEM battery rules or token sync lagged).
+     */
+    suspend fun dispatchUnreadServerNotifications(
+        context: Context,
+        sessionStore: SessionStore,
+        userId: String,
+        items: List<SellerNotificationItem>,
+        fetchImages: Boolean = true
+    ): Int {
+        if (userId.isBlank() || items.isEmpty()) return 0
+        if (!areSystemNotificationsReady(context)) return 0
+
+        val nowEpochSec = System.currentTimeMillis() / 1000L
+        var unparsedCount = 0
+        val recentUnread = items
+            .asSequence()
+            .filter { !it.isRead && (it.heading.isNotBlank() || it.message.isNotBlank()) }
+            .filter { item ->
+                val createdEpoch = Formatters.parseIsoEpochSec(item.createdAt)
+                if (createdEpoch > 0L) {
+                    (nowEpochSec - createdEpoch) <= MAX_SERVER_SYNC_AGE_SEC
+                } else {
+                    unparsedCount++
+                    unparsedCount <= 3
+                }
+            }
+            .take(MAX_SERVER_SYNC_BURST)
+            .toList()
+            .asReversed()
+
+        var postedCount = 0
+        for (item in recentUnread) {
+            val eventKey = item.eventKey.raw
+            val explicitEventId = item.extraData["event_id"]?.trim()?.takeIf { it.isNotBlank() }
+            val versionCode = item.extraData["version_code"]?.trim()?.takeIf { it.isNotBlank() }
+            val title = item.heading.trim().ifBlank { "Seller Center" }
+            val body = item.message.trim()
+            val primaryKey = buildNotificationDedupeKey(
+                eventKey = eventKey,
+                eventId = explicitEventId ?: item.id,
+                versionCode = versionCode,
+                title = title,
+                body = body
+            )
+            val fallbackContentKey = if (explicitEventId == null) {
+                buildNotificationDedupeKey(
+                    eventKey = eventKey,
+                    eventId = null,
+                    versionCode = versionCode,
+                    title = title,
+                    body = body
+                )
+            } else {
+                null
+            }
+
+            if (sessionStore.hasAnyPushDedupe(userId, listOfNotNull(primaryKey, fallbackContentKey))) {
+                continue
+            }
+
+            val bitmap = if (fetchImages && !item.imageUrl.isNullOrBlank()) {
+                withTimeoutOrNull(3_500L) {
+                    fetchBoundedImageBitmap(item.imageUrl)
+                }
+            } else {
+                null
+            }
+
+            val notificationId = "$userId:$primaryKey".hashCode()
+            val posted = postPushNotification(
+                context = context,
+                notificationId = notificationId,
+                title = title,
+                body = body,
+                routePath = item.path ?: "/notifications",
+                productBitmap = bitmap
+            )
+            if (posted) {
+                sessionStore.recordPushDedupeKeys(userId, listOf(primaryKey))
+                postedCount++
+            }
         }
+        return postedCount
     }
 }

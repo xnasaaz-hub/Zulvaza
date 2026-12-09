@@ -25,7 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class SupabaseRealtimeSessions(
     private val onSessionsChanged: () -> Unit,
-    private val onCurrentDeviceRevoked: () -> Unit
+    private val onCurrentDeviceRevoked: () -> Unit,
+    private val onNotificationsChanged: () -> Unit = {}
 ) {
     private val client = OkHttpClient.Builder()
         .dns(Ipv4FirstDns)
@@ -139,6 +140,12 @@ class SupabaseRealtimeSessions(
                                     put("table", "seller_sessions")
                                     put("filter", "seller_id=eq.$userId")
                                 })
+                                put(JSONObject().apply {
+                                    put("event", "*")
+                                    put("schema", "public")
+                                    put("table", "seller_notifications")
+                                    put("filter", "seller_id=eq.$userId")
+                                })
                             })
                         })
                         put("access_token", accessToken)
@@ -213,6 +220,15 @@ class SupabaseRealtimeSessions(
 
         val payload = root.optJSONObject("payload")
         val dataObj = payload?.optJSONObject("data") ?: payload
+        val table = dataObj?.optString("table")?.takeIf { it.isNotBlank() }
+            ?: payload?.optString("table")?.takeIf { it.isNotBlank() }
+            ?: ""
+
+        if (table.equals("seller_notifications", ignoreCase = true)) {
+            onNotificationsChanged()
+            return
+        }
+
         val record = dataObj?.optJSONObject("record")
             ?: dataObj?.optJSONObject("new")
             ?: payload?.optJSONObject("new")

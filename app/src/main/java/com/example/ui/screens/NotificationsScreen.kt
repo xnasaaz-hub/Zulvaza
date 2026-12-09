@@ -75,6 +75,8 @@ fun NotificationsScreen(
     notifications: List<SellerNotificationItem>,
     isLoading: Boolean,
     errorMessage: String?,
+    systemNotificationsReady: Boolean = true,
+    onEnableSystemNotifications: () -> Unit = {},
     onRefresh: () -> Unit,
     onNotificationClick: (SellerNotificationItem) -> Unit,
     onBack: () -> Unit
@@ -263,6 +265,10 @@ fun NotificationsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
+                        if (!systemNotificationsReady) {
+                            Spacer(modifier = Modifier.height(18.dp))
+                            SystemNotificationsDisabledBanner(onEnableClick = onEnableSystemNotifications)
+                        }
                         Spacer(modifier = Modifier.height(22.dp))
                         DeliveryLimitsNoticeCard()
                     }
@@ -276,6 +282,12 @@ fun NotificationsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        if (!systemNotificationsReady) {
+                            item {
+                                SystemNotificationsDisabledBanner(onEnableClick = onEnableSystemNotifications)
+                            }
+                        }
+
                         if (!errorMessage.isNullOrBlank()) {
                             item {
                                 Surface(
@@ -445,6 +457,60 @@ private fun NotificationItemCard(
                         .size(60.dp)
                         .clip(RoundedCornerShape(12.dp))
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemNotificationsDisabledBanner(
+    onEnableClick: () -> Unit
+) {
+    Surface(
+        color = WarningAmber.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("system_notifications_disabled_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = "Phone notifications turned off",
+                tint = ZulvazaOrange,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Phone notifications are off",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Allow notifications so status-bar alerts appear outside Seller Center.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Button(
+                onClick = onEnableClick,
+                colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("enable_system_notifications_button")
+            ) {
+                Text("Enable", maxLines = 1)
             }
         }
     }
