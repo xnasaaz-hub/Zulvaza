@@ -50,8 +50,10 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,6 +68,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -122,7 +125,9 @@ import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.ZulvazaOrange
 import com.example.ui.theme.ZulvazaSellerTheme
+import com.example.util.ApkUpdateUiState
 import com.example.util.Formatters
+import com.example.util.NotificationHelper
 import com.example.util.configureAppCheck
 import kotlinx.coroutines.delay
 
@@ -135,10 +140,14 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         viewModel.handleDeepLink(Formatters.parseDeepLink(intent?.data))
+        viewModel.handleNotificationPath(intent?.getStringExtra(NotificationHelper.EXTRA_NOTIFICATION_PATH))
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val updateState by viewModel.updateState.collectAsStateWithLifecycle()
             val rootContext = LocalContext.current
+            var showNotificationRationaleDialog by remember { mutableStateOf(false) }
+
             val notificationPermLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { granted ->
@@ -148,9 +157,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(state.rootDestination, state.permissionsPromptCompleted) {
+            LaunchedEffect(state.rootDestination, state.session, state.permissionsPromptCompleted) {
                 if (!state.permissionsPromptCompleted &&
-                    state.rootDestination != RootDestination.SPLASH
+                    state.rootDestination != RootDestination.SPLASH &&
+                    state.session != null
                 ) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         val alreadyGranted = ContextCompat.checkSelfPermission(
@@ -159,11 +169,13 @@ class MainActivity : ComponentActivity() {
                         ) == PackageManager.PERMISSION_GRANTED
                         if (alreadyGranted) {
                             viewModel.markPermissionsPromptCompleted()
+                            viewModel.onNotificationPermissionGranted()
                         } else {
-                            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            showNotificationRationaleDialog = true
                         }
                     } else {
                         viewModel.markPermissionsPromptCompleted()
+                        viewModel.onNotificationPermissionGranted()
                     }
                 }
             }
@@ -203,10 +215,53 @@ class MainActivity : ComponentActivity() {
                         Box(modifier = Modifier.weight(1f)) {
                             ZulvazaRootContent(
                                 state = state,
+                                updateState = updateState,
                                 viewModel = viewModel,
                                 onOverlayOpenChange = { homeLightOverlayOpen = it }
                             )
                         }
+                    }
+
+                    if (showNotificationRationaleDialog) {
+                        AlertDialog(
+                            onDismissRequest = {
+                                showNotificationRationaleDialog = false
+                                viewModel.markPermissionsPromptCompleted()
+                            },
+                            title = { Text("Enable Seller Notifications") },
+                            text = {
+                                Text(
+                                    "Allow notifications so you receive real-time alerts for KYC verification decisions, product approvals or rejections, new device logins, and Seller Center app updates. Delivery depends on internet access, Google Play Services, and device battery settings; selecting Force Stop in Android Settings stops background delivery until reopened."
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        showNotificationRationaleDialog = false
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            viewModel.markPermissionsPromptCompleted()
+                                            viewModel.onNotificationPermissionGranted()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("enable_notifications_button")
+                                ) {
+                                    Text("Allow Notifications")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        showNotificationRationaleDialog = false
+                                        viewModel.markPermissionsPromptCompleted()
+                                    },
+                                    modifier = Modifier.testTag("skip_notifications_button")
+                                ) {
+                                    Text("Not Now")
+                                }
+                            }
+                        )
                     }
 
                     // Floating Toast Banner
@@ -255,12 +310,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         viewModel.handleDeepLink(Formatters.parseDeepLink(intent.data))
+        viewModel.handleNotificationPath(intent.getStringExtra(NotificationHelper.EXTRA_NOTIFICATION_PATH))
     }
 }
 
 @Composable
 private fun ZulvazaRootContent(
     state: SellerUiState,
+    updateState: ApkUpdateUiState,
     viewModel: SellerViewModel,
     onOverlayOpenChange: (Boolean) -> Unit
 ) {
@@ -339,6 +396,7 @@ private fun ZulvazaRootContent(
         RootDestination.MAIN -> {
             MainSellerShell(
                 state = state,
+                updateState = updateState,
                 viewModel = viewModel,
                 onOverlayOpenChange = onOverlayOpenChange
             )
@@ -350,6 +408,7 @@ private fun ZulvazaRootContent(
 @Composable
 private fun MainSellerShell(
     state: SellerUiState,
+    updateState: ApkUpdateUiState,
     viewModel: SellerViewModel,
     onOverlayOpenChange: (Boolean) -> Unit = {}
 ) {
@@ -384,6 +443,37 @@ private fun MainSellerShell(
         if (state.openStoreProfileRequest) {
             viewModel.selectTab(MainTab.MY_STORE)
             viewModel.consumeStoreProfileRequest()
+        }
+    }
+
+    LaunchedEffect(state.openNotificationsRequest) {
+        if (state.openNotificationsRequest) {
+            showSettings = false
+            showNotifications = true
+            viewModel.consumeOpenNotificationsRequest()
+        }
+    }
+
+    LaunchedEffect(state.openSettingsRouteRequest) {
+        when (state.openSettingsRouteRequest) {
+            "verification" -> {
+                showNotifications = false
+                settingsInitialSubScreen = AccountSubScreen.VERIFICATION
+                showSettings = true
+                viewModel.consumeOpenSettingsRouteRequest()
+            }
+            "devices" -> {
+                showNotifications = false
+                settingsInitialSubScreen = AccountSubScreen.SECURITY_DEVICES
+                showSettings = true
+                viewModel.consumeOpenSettingsRouteRequest()
+            }
+            "app_update" -> {
+                showNotifications = false
+                settingsInitialSubScreen = AccountSubScreen.APP_UPDATE
+                showSettings = true
+                viewModel.consumeOpenSettingsRouteRequest()
+            }
         }
     }
 
@@ -461,21 +551,32 @@ private fun MainSellerShell(
         ) {
             NotificationsScreen(
                 notifications = state.notifications,
-                onMarkAllRead = viewModel::markAllNotificationsRead,
-                onDeleteSelected = viewModel::deleteNotifications,
+                isLoading = state.isNotificationsLoading,
+                errorMessage = state.notificationsError,
+                onRefresh = { viewModel.refreshServerNotifications(silent = false) },
                 onNotificationClick = { item ->
-                    viewModel.markNotificationRead(item.id)
-                    when (item.targetRoute) {
-                        "devices" -> {
+                    viewModel.markServerNotificationRead(item.id)
+                    val safePath = NotificationHelper.sanitizeAllowlistedPath(item.path)
+                    when (safePath) {
+                        "/products" -> {
                             showNotifications = false
-                            settingsInitialSubScreen = AccountSubScreen.SECURITY_DEVICES
-                            showSettings = true
+                            viewModel.selectTab(MainTab.PRODUCTS)
                         }
-                        "verification" -> {
+                        "/settings/verification" -> {
                             showNotifications = false
                             settingsInitialSubScreen = AccountSubScreen.VERIFICATION
                             showSettings = true
                         }
+                        "/settings/devices" -> {
+                            showNotifications = false
+                            settingsInitialSubScreen = AccountSubScreen.SECURITY_DEVICES
+                            showSettings = true
+                        }
+                        "/app-update" -> {
+                            showNotifications = false
+                            viewModel.handleNotificationPath("/app-update")
+                        }
+                        else -> Unit
                     }
                 },
                 onBack = { showNotifications = false }
@@ -523,6 +624,13 @@ private fun MainSellerShell(
                 onDisableTotp = viewModel::disableTotpWithCode,
                 onRefreshDevices = viewModel::refreshActiveDevices,
                 onRemoveDevice = viewModel::removeDeviceSession,
+                updateState = updateState,
+                onCheckForUpdate = viewModel::checkForAppUpdate,
+                onDownloadUpdate = viewModel::startAppUpdateDownload,
+                onCancelUpdateDownload = viewModel::cancelAppUpdateDownload,
+                onRetryUpdateDownload = viewModel::retryAppUpdateDownload,
+                onInstallUpdate = { viewModel.installDownloadedAppUpdate(context) },
+                onToggleAutoDownloadUpdates = viewModel::setAutoDownloadUpdates,
                 onSignOut = viewModel::signOut,
                 onToast = viewModel::showToast,
                 onBack = {
@@ -715,6 +823,12 @@ private fun MainSellerShell(
                             onOpenSettings = {
                                 settingsInitialSubScreen = AccountSubScreen.MENU
                                 showSettings = true
+                            },
+                            updateState = updateState,
+                            onOpenAppUpdates = {
+                                settingsInitialSubScreen = AccountSubScreen.APP_UPDATE
+                                showSettings = true
+                                viewModel.checkForAppUpdate()
                             }
                         )
                         MainTab.PRODUCTS -> ProductsScreen(

@@ -5,14 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.data.model.NotificationType
 import com.example.data.model.ProductItem
 import com.example.data.model.ProductStatus
 import com.example.data.model.SellerIdentityDetails
-import com.example.data.model.SellerNotificationItem
 import com.example.data.model.SellerStore
 import com.example.data.model.SellerVerification
 import com.example.data.model.SocialProfile
@@ -46,18 +45,18 @@ class SessionStore(private val context: Context) {
         val CACHE_VERIFICATION = stringPreferencesKey("cache_verification")
         val CACHE_STORE = stringPreferencesKey("cache_store")
         val CACHE_PRODUCTS = stringPreferencesKey("cache_products")
-        val NOTIFICATIONS_JSON = stringPreferencesKey("notifications_json")
-        val KNOWN_DEVICE_IDS = stringPreferencesKey("known_device_ids")
-        val LAST_VERIFICATION_STATUS = stringPreferencesKey("last_verification_status")
         val PERMISSIONS_PROMPT_DONE = booleanPreferencesKey("permissions_prompt_done")
         val APP_PIN_HASH = stringPreferencesKey("app_pin_hash")
         val APP_PIN_ENABLED = booleanPreferencesKey("app_pin_enabled")
+        val PENDING_FCM_TOKEN = stringPreferencesKey("pending_fcm_token")
+        val DEVICE_REGISTERED_FOR_PUSH = booleanPreferencesKey("device_registered_for_push")
+        val AUTO_DOWNLOAD_UPDATES = booleanPreferencesKey("auto_download_updates")
+        val ACTIVE_UPDATE_DOWNLOAD_ID = longPreferencesKey("active_update_download_id")
+        val ACTIVE_UPDATE_VERSION_CODE = intPreferencesKey("active_update_version_code")
     }
 
-    private fun scopedKey(base: String, userId: String?): Preferences.Key<String> {
-        val clean = userId?.trim().orEmpty()
-        return if (clean.isNotBlank()) stringPreferencesKey("${base}_$clean") else stringPreferencesKey(base)
-    }
+    private fun pushDedupeKey(userId: String): Preferences.Key<String> =
+        stringPreferencesKey("push_dedupe_v4_${userId.trim()}")
 
     private fun pinOfferedKey(userId: String): Preferences.Key<Boolean> =
         booleanPreferencesKey("pin_setup_offered_${userId.trim()}")
@@ -74,11 +73,14 @@ class SessionStore(private val context: Context) {
 
     val themeModeFlow: Flow<ThemeMode> = context.sellerDataStore.data.map { ThemeMode.LIGHT }
 
+    val autoDownloadUpdatesFlow: Flow<Boolean> = context.sellerDataStore.data.map {
+        it[Keys.AUTO_DOWNLOAD_UPDATES] ?: false
+    }
+
     suspend fun getOrCreateDeviceId(): String {
         val persisted = devicePrefs.getString("zulvaza-seller-device", null)?.trim()
         if (!persisted.isNullOrBlank()) return persisted
 
-        // Migrate any existing DataStore device_id once so installs keep stable identity
         val prefs = context.sellerDataStore.data.first()
         val legacy = prefs[Keys.DEVICE_ID]?.trim()?.takeIf { it.isNotBlank() }
         val resolved = legacy ?: java.util.UUID.randomUUID().toString()
@@ -123,6 +125,91 @@ class SessionStore(private val context: Context) {
             prefs.remove(Keys.CACHE_VERIFICATION)
             prefs.remove(Keys.CACHE_STORE)
             prefs.remove(Keys.CACHE_PRODUCTS)
+            prefs.remove(Keys.PENDING_FCM_TOKEN)
+            prefs[Keys.DEVICE_REGISTERED_FOR_PUSH] = false
+        }
+    }
+
+    suspend fun savePendingFcmToken(token: String) {
+        if (token.isBlank()) return
+        context.sellerDataStore.edit { prefs ->
+            prefs[Keys.PENDING_FCM_TOKEN] = token
+        }
+    }
+
+    suspend fun loadPendingFcmToken(): String? {
+        return context.sellerDataStore.data.first()[Keys.PENDING_FCM_TOKEN]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun setDeviceRegisteredForPush(registered: Boolean) {
+        context.sellerDataStore.edit { prefs ->
+            prefs[Keys.DEVICE_REGISTERED_FOR_PUSH] = registered
+        }
+    }
+
+    suspend fun isDeviceRegisteredForPush(): Boolean {
+        return context.sellerDataStore.data.first()[Keys.DEVICE_REGISTERED_FOR_PUSH] ?: false
+    }
+
+    /**
+     * Records a notification dedupe key scoped to [userId].
+     * Returns true if this key was already recorded (duplicate), false if newly recorded.
+     */
+    suspend fun checkAndRecordPushDedupe(userId: String, dedupeKey: String): Boolean {
+        if (userId.isBlank() || dedupeKey.isBlank()) return false
+        var alreadySeen = false
+        val prefKey = pushDedupeKey(userId)
+        context.sellerDataStore.edit { prefs ->
+            val raw = prefs[prefKey]
+            val existing = linkedSetOf<String>()
+            if (!raw.isNullOrBlank()) {
+                runCatching {
+                    val arr = JSONArray(raw)
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i)
+                        if (item.isNotBlank()) existing.add(item)
+                    }
+                }
+            }
+            if (dedupeKey in existing) {
+                alreadySeen = true
+            } else {
+                existing.add(dedupeKey)
+                val trimmed = if (existing.size > 120) existing.toList().takeLast(120) else existing.toList()
+                prefs[prefKey] = JSONArray(trimmed).toString()
+            }
+        }
+        return alreadySeen
+    }
+
+    suspend fun setAutoDownloadUpdates(enabled: Boolean) {
+        context.sellerDataStore.edit { prefs ->
+            prefs[Keys.AUTO_DOWNLOAD_UPDATES] = enabled
+        }
+    }
+
+    suspend fun isAutoDownloadUpdatesEnabled(): Boolean {
+        return context.sellerDataStore.data.first()[Keys.AUTO_DOWNLOAD_UPDATES] ?: false
+    }
+
+    suspend fun saveActiveUpdateDownload(downloadId: Long, versionCode: Int) {
+        context.sellerDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_UPDATE_DOWNLOAD_ID] = downloadId
+            prefs[Keys.ACTIVE_UPDATE_VERSION_CODE] = versionCode
+        }
+    }
+
+    suspend fun loadActiveUpdateDownload(): Pair<Long, Int>? {
+        val prefs = context.sellerDataStore.data.first()
+        val id = prefs[Keys.ACTIVE_UPDATE_DOWNLOAD_ID] ?: -1L
+        val versionCode = prefs[Keys.ACTIVE_UPDATE_VERSION_CODE] ?: 0
+        return if (id > 0L && versionCode > 0) id to versionCode else null
+    }
+
+    suspend fun clearActiveUpdateDownload() {
+        context.sellerDataStore.edit { prefs ->
+            prefs.remove(Keys.ACTIVE_UPDATE_DOWNLOAD_ID)
+            prefs.remove(Keys.ACTIVE_UPDATE_VERSION_CODE)
         }
     }
 
@@ -187,96 +274,6 @@ class SessionStore(private val context: Context) {
     suspend fun markPinSetupOffered(userId: String) {
         if (userId.isBlank()) return
         context.sellerDataStore.edit { it[pinOfferedKey(userId)] = true }
-    }
-
-    suspend fun loadNotifications(userId: String? = null): List<SellerNotificationItem> {
-        val prefs = context.sellerDataStore.data.first()
-        val uid = userId ?: prefs[Keys.USER_ID]
-        val raw = prefs[scopedKey("notifications_json", uid)]
-            ?: prefs[Keys.NOTIFICATIONS_JSON]
-            ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    add(
-                        SellerNotificationItem(
-                            id = obj.optString("id"),
-                            title = obj.optString("title"),
-                            message = obj.optString("message"),
-                            type = NotificationType.fromRaw(obj.optString("type")),
-                            createdAtEpochMs = obj.optLong("createdAtEpochMs", System.currentTimeMillis()),
-                            isRead = obj.optBoolean("isRead", false),
-                            targetRoute = obj.optString("targetRoute").takeIf { it.isNotBlank() }
-                        )
-                    )
-                }
-            }.sortedByDescending { it.createdAtEpochMs }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    suspend fun saveNotifications(items: List<SellerNotificationItem>, userId: String? = null) {
-        val arr = JSONArray().apply {
-            items.take(100).forEach { n ->
-                put(JSONObject().apply {
-                    put("id", n.id)
-                    put("title", n.title)
-                    put("message", n.message)
-                    put("type", n.type.raw)
-                    put("createdAtEpochMs", n.createdAtEpochMs)
-                    put("isRead", n.isRead)
-                    put("targetRoute", n.targetRoute ?: "")
-                })
-            }
-        }
-        context.sellerDataStore.edit { prefs ->
-            val uid = userId ?: prefs[Keys.USER_ID]
-            prefs[scopedKey("notifications_json", uid)] = arr.toString()
-        }
-    }
-
-    suspend fun loadKnownDeviceIds(userId: String? = null): Set<String>? {
-        val prefs = context.sellerDataStore.data.first()
-        val uid = userId ?: prefs[Keys.USER_ID]
-        val raw = prefs[scopedKey("known_device_ids", uid)]
-            ?: prefs[Keys.KNOWN_DEVICE_IDS]
-            ?: return null
-        return try {
-            val arr = JSONArray(raw)
-            buildSet {
-                for (i in 0 until arr.length()) {
-                    val id = arr.optString(i)
-                    if (id.isNotBlank()) add(id)
-                }
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    suspend fun saveKnownDeviceIds(ids: Set<String>, userId: String? = null) {
-        val arr = JSONArray().apply { ids.forEach { put(it) } }
-        context.sellerDataStore.edit { prefs ->
-            val uid = userId ?: prefs[Keys.USER_ID]
-            prefs[scopedKey("known_device_ids", uid)] = arr.toString()
-        }
-    }
-
-    suspend fun getLastKnownVerificationStatus(userId: String? = null): String? {
-        val prefs = context.sellerDataStore.data.first()
-        val uid = userId ?: prefs[Keys.USER_ID]
-        return prefs[scopedKey("last_verification_status", uid)]
-            ?: prefs[Keys.LAST_VERIFICATION_STATUS]
-    }
-
-    suspend fun setLastKnownVerificationStatus(rawStatus: String, userId: String? = null) {
-        context.sellerDataStore.edit { prefs ->
-            val uid = userId ?: prefs[Keys.USER_ID]
-            prefs[scopedKey("last_verification_status", uid)] = rawStatus
-        }
     }
 
     suspend fun saveWorkspaceCache(

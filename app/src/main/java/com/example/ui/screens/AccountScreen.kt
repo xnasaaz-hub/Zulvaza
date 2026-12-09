@@ -55,10 +55,13 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TabletAndroid
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +72,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -129,13 +133,19 @@ import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberSoft
 import com.example.ui.theme.ZulvazaNavy
 import com.example.ui.theme.ZulvazaOrange
+import com.example.util.ApkDownloadStatus
+import com.example.util.ApkUpdateUiState
 import com.example.util.Formatters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class AccountSubScreen {
     MENU,
     VERIFICATION,
+    APP_UPDATE,
     SECURITY_HUB,
     SECURITY_PIN,
     SECURITY_TWO_FACTOR,
@@ -171,6 +181,13 @@ fun AccountScreen(
     onDisableTotp: (String, String, () -> Unit) -> Unit,
     onRefreshDevices: () -> Unit,
     onRemoveDevice: (String, String) -> Unit,
+    updateState: ApkUpdateUiState = ApkUpdateUiState(),
+    onCheckForUpdate: () -> Unit = {},
+    onDownloadUpdate: () -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onRetryUpdateDownload: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
+    onToggleAutoDownloadUpdates: (Boolean) -> Unit = {},
     onSignOut: () -> Unit,
     onToast: (String, Boolean) -> Unit,
     onBack: () -> Unit
@@ -210,6 +227,17 @@ fun AccountScreen(
             resolveDocUrl = resolveDocUrl,
             resolveFaceUrl = resolveFaceUrl,
             onOpenEditor = onOpenVerificationEditor,
+            onBack = { subScreen = AccountSubScreen.MENU }
+        )
+
+        AccountSubScreen.APP_UPDATE -> AppUpdatePage(
+            updateState = updateState,
+            onCheckForUpdate = onCheckForUpdate,
+            onDownloadUpdate = onDownloadUpdate,
+            onCancelDownload = onCancelUpdateDownload,
+            onRetryDownload = onRetryUpdateDownload,
+            onInstallUpdate = onInstallUpdate,
+            onToggleAutoDownload = onToggleAutoDownloadUpdates,
             onBack = { subScreen = AccountSubScreen.MENU }
         )
 
@@ -379,6 +407,20 @@ fun AccountScreen(
                         subtitle = "App Lock PIN, Two-Factor, Password & Device logins",
                         onClick = { subScreen = AccountSubScreen.SECURITY_HUB },
                         testTag = "account_security"
+                    )
+                }
+
+                // App Updates Entry
+                item {
+                    SettingsMenuNavigationCard(
+                        icon = Icons.Default.SystemUpdate,
+                        iconTint = ZulvazaNavy,
+                        title = "App Updates",
+                        subtitle = "Check Seller Center releases & manage APK downloads",
+                        badgeText = if (updateState.updateAvailable) "Update Ready" else "Up to date",
+                        badgePositive = updateState.updateAvailable,
+                        onClick = { subScreen = AccountSubScreen.APP_UPDATE },
+                        testTag = "account_app_updates"
                     )
                 }
 
@@ -2225,5 +2267,470 @@ private fun VerificationDetailRow(label: String, value: String) {
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(0.58f)
         )
+    }
+}
+
+@Composable
+private fun AppUpdatePage(
+    updateState: ApkUpdateUiState,
+    onCheckForUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onRetryDownload: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onToggleAutoDownload: (Boolean) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler { onBack() }
+
+    LaunchedEffect(Unit) {
+        onCheckForUpdate()
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("app_update_back_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "App Updates",
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onCheckForUpdate,
+                    enabled = !updateState.isChecking,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("check_app_update_button")
+                ) {
+                    if (updateState.isChecking) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Checking...")
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Check Now")
+                    }
+                }
+            }
+
+            // Installed Version & Last Check Card
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = ZulvazaNavy.copy(alpha = 0.12f),
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = ZulvazaNavy
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Installed Version",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Seller Center v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (updateState.lastCheckedAtMs > 0L) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val formattedTime = remember(updateState.lastCheckedAtMs) {
+                            SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+                                .format(Date(updateState.lastCheckedAtMs))
+                        }
+                        Text(
+                            text = "Last checked: $formattedTime",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (!updateState.checkError.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            color = ErrorRedSoft,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = ErrorRed,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = updateState.checkError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ErrorRed
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Auto-download Opt-In Card
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-download updates",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Automatically download signed HTTPS APK releases when a newer version is detected.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = updateState.autoDownloadEnabled,
+                        onCheckedChange = onToggleAutoDownload,
+                        modifier = Modifier.testTag("auto_download_updates_switch")
+                    )
+                }
+            }
+
+            // Release / Download Status Card
+            val release = updateState.release
+            if (updateState.updateAvailable && release != null) {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.5.dp, ZulvazaOrange.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "v${release.versionName} (${release.versionCode})",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            StatusPill(
+                                text = if (release.mandatory) "Required Update" else "Optional Update",
+                                bg = if (release.mandatory) WarningAmberSoft else SuccessGreenSoft,
+                                fg = if (release.mandatory) WarningAmber else SuccessGreen
+                            )
+                        }
+
+                        if (release.releaseNotes.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Release Notes",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ZulvazaOrange,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = release.releaseNotes,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        when (updateState.downloadStatus) {
+                            ApkDownloadStatus.IDLE -> {
+                                Button(
+                                    onClick = onDownloadUpdate,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 50.dp)
+                                        .testTag("download_app_update_button")
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Download Update")
+                                }
+                            }
+
+                            ApkDownloadStatus.DOWNLOADING,
+                            ApkDownloadStatus.PAUSED -> {
+                                val progressFraction = (updateState.progressPercent.coerceIn(0, 100)) / 100f
+                                LinearProgressIndicator(
+                                    progress = { progressFraction },
+                                    color = ZulvazaOrange,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                val dlMb = updateState.downloadedBytes / (1024.0 * 1024.0)
+                                val totalMb = updateState.totalBytes / (1024.0 * 1024.0)
+                                val sizeLabel = if (updateState.totalBytes > 0L) {
+                                    String.format(Locale.US, "%.1f / %.1f MB (%d%%)", dlMb, totalMb, updateState.progressPercent)
+                                } else {
+                                    "Downloading... ${updateState.progressPercent}%"
+                                }
+                                Text(
+                                    text = if (updateState.downloadStatus == ApkDownloadStatus.PAUSED) {
+                                        "Paused — $sizeLabel"
+                                    } else {
+                                        sizeLabel
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                OutlinedButton(
+                                    onClick = onCancelDownload,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("cancel_app_update_button")
+                                ) {
+                                    Text("Cancel Download")
+                                }
+                            }
+
+                            ApkDownloadStatus.VERIFYING -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = ZulvazaOrange
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Verifying APK package ID, version & SHA-256 signature...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            ApkDownloadStatus.READY_TO_INSTALL -> {
+                                if (updateState.needsUnknownSourcesPermission) {
+                                    Surface(
+                                        color = WarningAmberSoft,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Warning,
+                                                contentDescription = null,
+                                                tint = WarningAmber,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Android \"Install unknown apps\" permission is required to finish installing.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF78350F)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                }
+
+                                Button(
+                                    onClick = onInstallUpdate,
+                                    colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 50.dp)
+                                        .testTag("install_app_update_button")
+                                ) {
+                                    Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        if (updateState.needsUnknownSourcesPermission) {
+                                            "Allow & Install Update"
+                                        } else {
+                                            "Install Update"
+                                        }
+                                    )
+                                }
+                            }
+
+                            ApkDownloadStatus.FAILED -> {
+                                if (!updateState.errorMessage.isNullOrBlank()) {
+                                    Surface(
+                                        color = ErrorRedSoft,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Default.ErrorOutline,
+                                                contentDescription = null,
+                                                tint = ErrorRed,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = updateState.errorMessage,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = ErrorRed
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                }
+                                Button(
+                                    onClick = onRetryDownload,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 50.dp)
+                                        .testTag("retry_app_update_button")
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Retry Download")
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (!updateState.isChecking && updateState.checkError == null) {
+                Surface(
+                    color = SuccessGreenSoft,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = SuccessGreen,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "You are on the latest verified Seller Center release.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SuccessGreen,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            // Honest background check limits notice
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = "Background update check details",
+                        tint = ZulvazaNavy,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Background checks run periodically via Android WorkManager (~every 12 hours when connected) and may be deferred by Doze or OEM battery restrictions. Updates are verified against this app's package ID, higher version code, and SHA-256 signing certificate before installation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
     }
 }

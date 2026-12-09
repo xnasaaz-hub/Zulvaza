@@ -220,25 +220,55 @@ enum class DeepLinkDestination {
     ONBOARDING
 }
 
-enum class NotificationType(val raw: String) {
-    DEVICE_LOGIN("device_login"),
-    VERIFICATION("verification"),
+enum class NotificationEventKey(val raw: String) {
+    VERIFICATION_SUBMITTED("verification_submitted"),
+    VERIFICATION_APPROVED("verification_approved"),
+    VERIFICATION_REJECTED("verification_rejected"),
+    VERIFICATION_SUSPENDED("verification_suspended"),
+    PRODUCT_APPROVED("product_approved"),
+    PRODUCT_REJECTED("product_rejected"),
+    PRODUCT_SUSPENDED("product_suspended"),
+    NEW_DEVICE_LOGIN("new_device_login"),
+    APP_UPDATE_AVAILABLE("app_update_available"),
     GENERAL("general");
 
     companion object {
-        fun fromRaw(raw: String?): NotificationType =
-            entries.firstOrNull { it.raw.equals(raw, ignoreCase = true) } ?: GENERAL
+        fun fromRaw(raw: String?): NotificationEventKey =
+            entries.firstOrNull { it.raw.equals(raw?.trim(), ignoreCase = true) } ?: GENERAL
     }
 }
 
 data class SellerNotificationItem(
     val id: String,
-    val title: String,
+    val eventKey: NotificationEventKey,
+    val heading: String,
     val message: String,
-    val type: NotificationType,
-    val createdAtEpochMs: Long = System.currentTimeMillis(),
-    val isRead: Boolean = false,
-    val targetRoute: String? = null
+    val imageUrl: String? = null,
+    val path: String? = null,
+    val createdAt: String? = null,
+    val readAt: String? = null,
+    val extraData: Map<String, String> = emptyMap()
+) {
+    val isRead: Boolean
+        get() = !readAt.isNullOrBlank()
+}
+
+data class AppUpdateReleaseInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val apkUrl: String,
+    val releaseNotes: String,
+    val mandatory: Boolean = false
+)
+
+data class AppUpdateCheckResponse(
+    val updateAvailable: Boolean,
+    val release: AppUpdateReleaseInfo? = null
+)
+
+data class SellerDeviceRegistrationResult(
+    val recorded: Boolean,
+    val revoked: Boolean
 )
 
 enum class FaceMatchVerdict(val label: String) {

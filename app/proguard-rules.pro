@@ -33,3 +33,8 @@
 }
 -dontwarn com.google.firebase.**
 
+# WorkManager & Messaging Service
+-keep class * extends androidx.work.CoroutineWorker { *; }
+-keep class com.example.service.** { *; }
+
+

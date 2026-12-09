@@ -1,6 +1,9 @@
 package com.example.util
 
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.min
 
 data class CnicMatchValidationResult(
@@ -101,6 +104,57 @@ object CnicMatchValidator {
         if (digits.first() !in '1'..'9') return false
         if (digits.toSet().size <= 1) return false
         return true
+    }
+
+    private val ISO_DATE_EXACT_REGEX = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
+
+    /**
+     * Exact calendar-date age verification: returns true only when [dobIso] (YYYY-MM-DD) is a valid
+     * calendar date and at least 18 full calendar years have elapsed on [todayIso] (or device today).
+     */
+    fun isAtLeast18YearsOld(dobIso: String, todayIso: String? = null): Boolean {
+        val dobParts = parseStrictIsoYmd(dobIso.trim()) ?: return false
+        val todayParts = if (!todayIso.isNullOrBlank()) {
+            parseStrictIsoYmd(todayIso.trim()) ?: return false
+        } else {
+            val cal = Calendar.getInstance()
+            Triple(
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.MONTH) + 1,
+                cal.get(Calendar.DAY_OF_MONTH)
+            )
+        }
+
+        val (dobYear, dobMonth, dobDay) = dobParts
+        val (todayYear, todayMonth, todayDay) = todayParts
+        if (dobYear > todayYear) return false
+
+        val yearDiff = todayYear - dobYear
+        return when {
+            yearDiff > 18 -> true
+            yearDiff < 18 -> false
+            todayMonth > dobMonth -> true
+            todayMonth < dobMonth -> false
+            else -> todayDay >= dobDay
+        }
+    }
+
+    private fun parseStrictIsoYmd(raw: String): Triple<Int, Int, Int>? {
+        val match = ISO_DATE_EXACT_REGEX.matchEntire(raw) ?: return null
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            isLenient = false
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val parsed = runCatching { sdf.parse(raw) }.getOrNull() ?: return null
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { time = parsed }
+        val y = cal.get(Calendar.YEAR)
+        val m = cal.get(Calendar.MONTH) + 1
+        val d = cal.get(Calendar.DAY_OF_MONTH)
+        val rawY = match.groupValues[1].toIntOrNull() ?: return null
+        val rawM = match.groupValues[2].toIntOrNull() ?: return null
+        val rawD = match.groupValues[3].toIntOrNull() ?: return null
+        if (y != rawY || m != rawM || d != rawD) return null
+        return Triple(y, m, d)
     }
 
     fun extractAllCnicDigits(rawText: String): List<String> {

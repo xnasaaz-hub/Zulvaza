@@ -491,4 +491,163 @@ class ExampleUnitTest {
         val shortCnic = """{"cnicDigits": "352021234567"}"""
         assertEquals("", com.example.data.remote.GeminiAiService.parseCnicAiJson(shortCnic).cnicDigits)
     }
+
+    @Test
+    fun cnicAgeValidation_checksExactCalendarDate18PlusAndLeapYears() {
+        assertTrue(CnicMatchValidator.isAtLeast18YearsOld("2008-12-09", todayIso = "2026-12-09"))
+        assertFalse(CnicMatchValidator.isAtLeast18YearsOld("2008-12-10", todayIso = "2026-12-09"))
+        assertTrue(CnicMatchValidator.isAtLeast18YearsOld("2000-01-01", todayIso = "2026-12-09"))
+        assertFalse(CnicMatchValidator.isAtLeast18YearsOld("2008-02-29", todayIso = "2026-02-28"))
+        assertTrue(CnicMatchValidator.isAtLeast18YearsOld("2008-02-29", todayIso = "2026-03-01"))
+        assertFalse(CnicMatchValidator.isAtLeast18YearsOld("2008-02-30", todayIso = "2026-12-09"))
+        assertFalse(CnicMatchValidator.isAtLeast18YearsOld("", todayIso = "2026-12-09"))
+    }
+
+    @Test
+    fun notificationAllowlistAndDedupeKeys_sanitizeAndScopeProperly() {
+        assertEquals("/products", com.example.util.NotificationHelper.sanitizeAllowlistedPath("/products"))
+        assertEquals("/settings/verification", com.example.util.NotificationHelper.sanitizeAllowlistedPath("/settings/verification/"))
+        assertEquals("/settings/devices", com.example.util.NotificationHelper.sanitizeAllowlistedPath("/settings/devices?tab=active"))
+        assertEquals("/notifications", com.example.util.NotificationHelper.sanitizeAllowlistedPath("/notifications"))
+        assertEquals("/app-update", com.example.util.NotificationHelper.sanitizeAllowlistedPath("/app-update"))
+
+        assertEquals(null, com.example.util.NotificationHelper.sanitizeAllowlistedPath("https://evil.example.com/products"))
+        assertEquals(null, com.example.util.NotificationHelper.sanitizeAllowlistedPath("/admin"))
+        assertEquals(null, com.example.util.NotificationHelper.sanitizeAllowlistedPath(""))
+        assertEquals(null, com.example.util.NotificationHelper.sanitizeAllowlistedPath(null))
+
+        assertEquals(
+            "app_update_available:12",
+            com.example.util.NotificationHelper.buildNotificationDedupeKey(
+                eventKey = "app_update_available",
+                eventId = "evt-99",
+                versionCode = "12",
+                title = "Update",
+                body = "New version"
+            )
+        )
+        assertEquals(
+            "product_approved:evt-42",
+            com.example.util.NotificationHelper.buildNotificationDedupeKey(
+                eventKey = "product_approved",
+                eventId = "evt-42",
+                versionCode = null,
+                title = "Approved",
+                body = "Live now"
+            )
+        )
+    }
+
+    @Test
+    fun dashboardApiParsers_handleNotificationsUpdatesDevicesAndVerificationErrors() {
+        val notificationsJson = """
+            {
+              "notifications": [
+                {
+                  "id": "notif-1",
+                  "event_key": "product_approved",
+                  "heading": "Product Approved",
+                  "message": "Wireless Earbuds is now live.",
+                  "image_url": "https://cdn.zulvaza.com/earbuds.jpg",
+                  "created_at": "2026-12-09T10:15:00Z",
+                  "read_at": null,
+                  "data": { "path": "/products", "product_id": "p-1" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedList = com.example.data.remote.DashboardApiClient.parseNotificationsResponse(notificationsJson)
+        assertEquals(1, parsedList.size)
+        val item = parsedList.first()
+        assertEquals("notif-1", item.id)
+        assertEquals(com.example.data.model.NotificationEventKey.PRODUCT_APPROVED, item.eventKey)
+        assertEquals("Product Approved", item.heading)
+        assertEquals("https://cdn.zulvaza.com/earbuds.jpg", item.imageUrl)
+        assertEquals("/products", item.path)
+        assertFalse(item.isRead)
+
+        val updateJson = """
+            {
+              "update_available": true,
+              "release": {
+                "version_code": 8,
+                "version_name": "1.4.0",
+                "apk_url": "https://cdn.zulvaza.com/releases/seller-1.4.0.apk",
+                "release_notes": "Faster uploads and push alerts.",
+                "mandatory": true
+              }
+            }
+        """.trimIndent()
+        val parsedUpdate = com.example.data.remote.DashboardApiClient.parseAppUpdateResponse(updateJson)
+        assertTrue(parsedUpdate.updateAvailable)
+        assertEquals(8, parsedUpdate.release?.versionCode)
+        assertEquals("1.4.0", parsedUpdate.release?.versionName)
+        assertTrue(parsedUpdate.release?.mandatory == true)
+
+        val devRes = com.example.data.remote.DashboardApiClient.parseDeviceRegistrationResponse(
+            """{"recorded":true,"revoked":true}"""
+        )
+        assertTrue(devRes.recorded)
+        assertTrue(devRes.revoked)
+
+        val dupErr = com.example.data.remote.DashboardApiClient.mapVerificationErrorMessage(
+            statusCode = 409,
+            body = """{"error":"Duplicate CNIC already registered"}"""
+        )
+        assertTrue(dupErr.contains("CNIC", ignoreCase = true))
+        val ageErr = com.example.data.remote.DashboardApiClient.mapVerificationErrorMessage(
+            statusCode = 400,
+            body = """{"error":"Seller must be at least 18 years old"}"""
+        )
+        assertTrue(ageErr.contains("18"))
+    }
+
+    @Test
+    fun apkUpdateValidator_enforcesPackageVersionAndSigningSha256Match() {
+        val validCerts = setOf("a1b2c3d4e5f6")
+        assertEquals(
+            null,
+            com.example.util.ApkUpdateManager.validateApkArchiveMetadata(
+                archivePackageName = "com.aistudio.zulvazaseller.zkpk",
+                expectedPackageName = "com.aistudio.zulvazaseller.zkpk",
+                archiveVersionCode = 5L,
+                installedVersionCode = 4L,
+                archiveCertDigests = validCerts,
+                installedCertDigests = validCerts
+            )
+        )
+
+        assertFalse(
+            com.example.util.ApkUpdateManager.validateApkArchiveMetadata(
+                archivePackageName = "com.other.app",
+                expectedPackageName = "com.aistudio.zulvazaseller.zkpk",
+                archiveVersionCode = 5L,
+                installedVersionCode = 4L,
+                archiveCertDigests = validCerts,
+                installedCertDigests = validCerts
+            ) == null
+        )
+
+        assertFalse(
+            com.example.util.ApkUpdateManager.validateApkArchiveMetadata(
+                archivePackageName = "com.aistudio.zulvazaseller.zkpk",
+                expectedPackageName = "com.aistudio.zulvazaseller.zkpk",
+                archiveVersionCode = 4L,
+                installedVersionCode = 4L,
+                archiveCertDigests = validCerts,
+                installedCertDigests = validCerts
+            ) == null
+        )
+
+        assertFalse(
+            com.example.util.ApkUpdateManager.validateApkArchiveMetadata(
+                archivePackageName = "com.aistudio.zulvazaseller.zkpk",
+                expectedPackageName = "com.aistudio.zulvazaseller.zkpk",
+                archiveVersionCode = 5L,
+                installedVersionCode = 4L,
+                archiveCertDigests = setOf("different"),
+                installedCertDigests = validCerts
+            ) == null
+        )
+    }
 }

@@ -3,8 +3,6 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SessionStore
-import com.example.data.model.NotificationType
-import com.example.data.model.SellerNotificationItem
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,27 +48,23 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `notifications are scoped per user account`() = runBlocking {
+  fun `push notification dedupe is scoped per user account and session clear resets push state`() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val store = SessionStore(context)
 
-    val userANotification = SellerNotificationItem(
-      id = "notif_a_1",
-      title = "Verification Approved",
-      message = "Seller store verified",
-      type = NotificationType.VERIFICATION,
-      createdAtEpochMs = 1000L,
-      isRead = false,
-      targetRoute = "verification"
-    )
-    store.saveNotifications(listOf(userANotification), userId = "user-alpha")
+    assertFalse(store.checkAndRecordPushDedupe(userId = "user-alpha", dedupeKey = "product_approved:evt-1"))
+    assertTrue(store.checkAndRecordPushDedupe(userId = "user-alpha", dedupeKey = "product_approved:evt-1"))
+    // Same event key for another seller account is independent
+    assertFalse(store.checkAndRecordPushDedupe(userId = "user-beta", dedupeKey = "product_approved:evt-1"))
 
-    val alphaLoaded = store.loadNotifications(userId = "user-alpha")
-    val betaLoaded = store.loadNotifications(userId = "user-beta")
+    store.savePendingFcmToken("fcm-token-123")
+    store.setDeviceRegisteredForPush(true)
+    assertEquals("fcm-token-123", store.loadPendingFcmToken())
+    assertTrue(store.isDeviceRegisteredForPush())
 
-    assertEquals(1, alphaLoaded.size)
-    assertEquals("notif_a_1", alphaLoaded.first().id)
-    assertTrue(betaLoaded.isEmpty())
+    store.clearSession()
+    assertEquals(null, store.loadPendingFcmToken())
+    assertFalse(store.isDeviceRegisteredForPush())
   }
 
   @Test

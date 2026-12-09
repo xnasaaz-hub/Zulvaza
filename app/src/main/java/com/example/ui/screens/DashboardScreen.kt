@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,7 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberSoft
 import com.example.ui.theme.ZulvazaNavy
+import com.example.util.ApkUpdateUiState
 import com.example.util.Formatters
 
 private val DashboardHairlineBorder = Color(0xFFE5E7EB)
@@ -90,7 +92,9 @@ fun DashboardScreen(
     onOpenProductDetail: (ProductItem) -> Unit,
     onQuickRestock: (ProductItem, Int) -> Unit,
     onOpenStore: () -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    updateState: ApkUpdateUiState = ApkUpdateUiState(),
+    onOpenAppUpdates: () -> Unit = {}
 ) {
     val totalProducts = products.size
     val approvedCount = products.count { it.status == ProductStatus.APPROVED }
@@ -228,6 +232,62 @@ fun DashboardScreen(
                                 ) {
                                     Text("Update & Resubmit KYC", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val pendingRelease = updateState.release
+            if (updateState.updateAvailable && pendingRelease != null) {
+                item {
+                    Surface(
+                        color = DashboardOrangePrimary.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, DashboardOrangePrimary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenAppUpdates)
+                            .testTag("dashboard_app_update_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = DashboardOrangePrimary.copy(alpha = 0.14f),
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.SystemUpdate,
+                                        contentDescription = "App update available",
+                                        tint = DashboardOrangePrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "App Update Available (v${pendingRelease.versionName})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DashboardHeadingDark
+                                )
+                                Text(
+                                    text = if (pendingRelease.mandatory) {
+                                        "Required release — tap to download and install safely."
+                                    } else {
+                                        "New Seller Center version is ready to download."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = DashboardMutedText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

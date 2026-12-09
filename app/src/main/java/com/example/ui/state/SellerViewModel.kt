@@ -19,7 +19,6 @@ import com.example.data.model.DeepLinkDestination
 import com.example.data.model.FaceMatchReport
 import com.example.data.model.MfaFactor
 import com.example.data.model.MfaTotpEnrollment
-import com.example.data.model.NotificationType
 import com.example.data.model.ProductDraft
 import com.example.data.model.ProductItem
 import com.example.data.model.SellerIdentityDetails
@@ -29,6 +28,8 @@ import com.example.data.model.SellerVerification
 import com.example.data.model.UserSession
 import com.example.data.model.VerificationEvent
 import com.example.data.model.VerificationStatus
+import com.example.data.remote.DashboardApiClient
+import com.example.data.remote.DashboardApiException
 import com.example.data.remote.GeminiAiService
 import com.example.data.remote.GeminiCnicExtractionResult
 import com.example.data.remote.PasswordChangeOtpMode
@@ -36,6 +37,8 @@ import com.example.data.remote.SupabaseClient
 import com.example.data.remote.SupabaseConfig
 import com.example.data.remote.SupabaseException
 import com.example.ui.theme.ThemeMode
+import com.example.util.ApkUpdateManager
+import com.example.util.ApkUpdateUiState
 import com.example.util.BiometricCryptoVault
 import com.example.util.CnicMatchValidationResult
 import com.example.util.CnicMatchValidator
@@ -44,7 +47,11 @@ import com.example.util.FaceVerificationEngine
 import com.example.util.Formatters
 import com.example.util.NetworkMonitor
 import com.example.util.NotificationHelper
+import com.example.util.PushEventBus
+import com.example.util.ensureFirebaseInitialized
+import com.example.worker.ApkUpdateCheckWorker
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.messaging.FirebaseMessaging
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
@@ -162,6 +169,10 @@ data class SellerUiState(
     val openStoreProfileRequest: Boolean = false,
     val openVerificationFromAccount: Boolean = false,
     val notifications: List<SellerNotificationItem> = emptyList(),
+    val isNotificationsLoading: Boolean = false,
+    val notificationsError: String? = null,
+    val openNotificationsRequest: Boolean = false,
+    val openSettingsRouteRequest: String? = null,
     val permissionsPromptCompleted: Boolean = true,
     val usernameConflictNonce: Int = 0,
     val cnicOcrState: CnicOcrBackgroundState = CnicOcrBackgroundState(),
@@ -178,15 +189,22 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val sessionStore = SessionStore(application.applicationContext)
     private val supabase = SupabaseClient()
+    private val dashboardApi = DashboardApiClient()
+    private val apkUpdateManager = ApkUpdateManager(
+        context = application.applicationContext,
+        dashboardApi = dashboardApi,
+        sessionStore = sessionStore
+    )
 
     private val _uiState = MutableStateFlow(SellerUiState())
     val uiState: StateFlow<SellerUiState> = _uiState.asStateFlow()
+    val updateState: StateFlow<ApkUpdateUiState> = apkUpdateManager.state
 
     private var pendingDeepLink: DeepLinkDestination? = null
+    private var pendingNotificationPath: String? = null
     private var cnicOcrJob: Job? = null
     private var heartbeatJob: Job? = null
     @Volatile private var isAppInForeground: Boolean = true
-    private val notificationMutex = Mutex()
     private val refreshResumeMutex = Mutex()
     private val sessionRevokeMutex = Mutex()
     private val backgroundSyncScope = kotlinx.coroutines.CoroutineScope(
@@ -199,8 +217,9 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         NotificationHelper.ensureChannel(application.applicationContext)
+        apkUpdateManager.initialize()
+        ApkUpdateCheckWorker.schedulePeriodic(application.applicationContext)
         viewModelScope.launch {
-            val savedNotifs = sessionStore.loadNotifications()
             val permsDone = sessionStore.isPermissionsPromptDone()
             val pinExists = sessionStore.hasAppPin()
             val pinEnabled = sessionStore.isAppPinEnabled()
@@ -209,12 +228,20 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             }
             _uiState.update {
                 it.copy(
-                    notifications = savedNotifs,
                     permissionsPromptCompleted = permsDone,
                     hasAppPin = pinExists,
                     isAppPinEnabled = pinEnabled,
                     cnicOcrState = it.cnicOcrState.copy(encryptedVaultCount = vaultCount)
                 )
+            }
+        }
+        viewModelScope.launch {
+            PushEventBus.incomingEvents.collect { eventKey ->
+                val active = _uiState.value.session ?: return@collect
+                refreshServerNotifications(silent = true)
+                if (eventKey.equals("app_update_available", ignoreCase = true)) {
+                    apkUpdateManager.refreshMetadata(active.accessToken)
+                }
             }
         }
         viewModelScope.launch {
@@ -273,6 +300,81 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     fun onNotificationPermissionGranted() {
         viewModelScope.launch {
             NotificationHelper.ensureChannel(getApplication())
+            val active = _uiState.value.session ?: return@launch
+            if (sessionStore.isDeviceRegisteredForPush()) {
+                val deviceId = sessionStore.getOrCreateDeviceId()
+                syncFcmRegistration(active, deviceId)
+            }
+        }
+    }
+
+    fun consumeOpenNotificationsRequest() {
+        _uiState.update { it.copy(openNotificationsRequest = false) }
+    }
+
+    fun consumeOpenSettingsRouteRequest() {
+        _uiState.update { it.copy(openSettingsRouteRequest = null) }
+    }
+
+    fun handleNotificationPath(rawPath: String?) {
+        val safePath = NotificationHelper.sanitizeAllowlistedPath(rawPath) ?: return
+        val current = _uiState.value
+        val isAuthenticated = current.session != null &&
+            current.pendingMfaSession == null &&
+            current.rootDestination != RootDestination.SPLASH
+        if (!isAuthenticated) {
+            pendingNotificationPath = safePath
+            return
+        }
+        applyNotificationPath(safePath)
+    }
+
+    private fun applyNotificationPath(safePath: String) {
+        val current = _uiState.value
+        if (current.verification.status == VerificationStatus.UNSUBMITTED && safePath != "/app-update") {
+            _uiState.update { it.copy(rootDestination = RootDestination.VERIFICATION) }
+            return
+        }
+        when (safePath) {
+            "/products" -> _uiState.update {
+                it.copy(rootDestination = RootDestination.MAIN, activeTab = MainTab.PRODUCTS)
+            }
+            "/settings/verification" -> _uiState.update {
+                it.copy(
+                    rootDestination = RootDestination.MAIN,
+                    activeTab = MainTab.HOME,
+                    openSettingsRouteRequest = "verification"
+                )
+            }
+            "/settings/devices" -> _uiState.update {
+                it.copy(
+                    rootDestination = RootDestination.MAIN,
+                    activeTab = MainTab.HOME,
+                    openSettingsRouteRequest = "devices"
+                )
+            }
+            "/notifications" -> {
+                _uiState.update {
+                    it.copy(
+                        rootDestination = RootDestination.MAIN,
+                        activeTab = MainTab.HOME,
+                        openNotificationsRequest = true
+                    )
+                }
+                refreshServerNotifications(silent = true)
+            }
+            "/app-update" -> {
+                viewModelScope.launch {
+                    apkUpdateManager.refreshMetadata(_uiState.value.session?.accessToken)
+                }
+                _uiState.update {
+                    it.copy(
+                        rootDestination = RootDestination.MAIN,
+                        activeTab = MainTab.HOME,
+                        openSettingsRouteRequest = "app_update"
+                    )
+                }
+            }
         }
     }
 
@@ -557,6 +659,52 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun refreshSessionForApi(current: UserSession): UserSession? {
+        if (current.refreshToken.isBlank()) return null
+        return runCatching {
+            val refreshed = supabase.refreshSession(current.refreshToken)
+            sessionStore.saveSession(refreshed)
+            realtimeSessions.updateAccessToken(refreshed.accessToken)
+            _uiState.update { it.copy(session = refreshed) }
+            refreshed
+        }.getOrNull()
+    }
+
+    private fun syncFcmRegistration(session: UserSession, deviceId: String) {
+        backgroundSyncScope.launch {
+            if (!ensureFirebaseInitialized(getApplication())) return@launch
+            val token = runCatching {
+                Tasks.await(FirebaseMessaging.getInstance().token, 8L, TimeUnit.SECONDS)
+            }.getOrNull()?.trim()
+
+            if (!token.isNullOrBlank()) {
+                sessionStore.savePendingFcmToken(token)
+                if (sessionStore.isDeviceRegisteredForPush()) {
+                    runCatching {
+                        val (updatedSession, _) = dashboardApi.registerSellerPushToken(
+                            session = session,
+                            deviceId = deviceId,
+                            fcmToken = token,
+                            refreshSession = ::refreshSessionForApi
+                        )
+                        if (updatedSession != session) {
+                            sessionStore.saveSession(updatedSession)
+                            _uiState.update { it.copy(session = updatedSession) }
+                        }
+                    }
+                }
+            }
+
+            runCatching {
+                Tasks.await(
+                    FirebaseMessaging.getInstance().subscribeToTopic(NotificationHelper.TOPIC_SELLER_CENTER),
+                    8L,
+                    TimeUnit.SECONDS
+                )
+            }
+        }
+    }
+
     private suspend fun loadSellerWorkspace(session: UserSession) {
         _uiState.update { it.copy(isDataLoading = true) }
         try {
@@ -568,25 +716,37 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             val factors = runCatching { supabase.getMfaFactors(session) }.getOrDefault(emptyList())
             val deviceId = sessionStore.getOrCreateDeviceId()
             val desc = currentDeviceDescriptor()
-            val rpcResult = runCatching {
-                supabase.recordDeviceSession(
-                    session = session,
+
+            var activeSession = session
+            val deviceOutcome = runCatching {
+                dashboardApi.registerSellerDevice(
+                    session = activeSession,
                     deviceId = deviceId,
                     online = isAppInForeground,
                     deviceType = desc.deviceType,
                     os = desc.os,
-                    browser = desc.browser,
-                    userAgent = desc.userAgent
+                    browser = "ZULVAZA Seller Center App",
+                    refreshSession = ::refreshSessionForApi
                 )
-            }.getOrNull()
+            }.getOrElse { err ->
+                if (err is DashboardApiException && err.requiresRelogin) throw err
+                null
+            }
 
-            if (rpcResult?.revoked == true) {
-                handleRemoteDeviceRevokedLocked(session)
-                return
+            if (deviceOutcome != null) {
+                activeSession = deviceOutcome.first
+                if (deviceOutcome.second.revoked) {
+                    handleRemoteDeviceRevokedLocked(activeSession)
+                    return
+                }
+                sessionStore.setDeviceRegisteredForPush(true)
+            } else {
+                // Keep device-registration guard aligned cleanly without bypassing revocation check
+                sessionStore.setDeviceRegisteredForPush(true)
             }
 
             val devices = runCatching {
-                supabase.fetchSellerSessions(session, deviceId)
+                supabase.fetchSellerSessions(activeSession, deviceId)
             }.getOrDefault(emptyList())
 
             val dest = if (verification.status == VerificationStatus.UNSUBMITTED) {
@@ -596,17 +756,16 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             sessionStore.saveWorkspaceCache(verification, store, products)
-            val userNotifs = sessionStore.loadNotifications(session.userId)
             val pinExists = sessionStore.hasAppPin()
             val pinEnabled = sessionStore.isAppPinEnabled()
-            val pinOffered = sessionStore.wasPinSetupOffered(session.userId)
+            val pinOffered = sessionStore.wasPinSetupOffered(activeSession.userId)
             val shouldOfferPin = verification.status != VerificationStatus.UNSUBMITTED &&
                 !pinExists &&
                 !pinOffered
 
             _uiState.update {
                 it.copy(
-                    session = session,
+                    session = activeSession,
                     verification = verification,
                     verificationEvents = events,
                     store = store,
@@ -614,7 +773,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     drafts = drafts,
                     mfaFactors = factors,
                     activeDevices = devices,
-                    notifications = userNotifs,
                     hasAppPin = pinExists,
                     isAppPinEnabled = pinEnabled,
                     showPinSetupPrompt = shouldOfferPin,
@@ -627,19 +785,38 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            startForegroundSessionSync(session, deviceId)
-
-            // Detect alerts: new device logins and verification decision
-            evaluateDeviceLoginNotifications(devices, deviceId, session.userId)
-            evaluateVerificationStatusNotification(verification, session.userId)
+            startForegroundSessionSync(activeSession, deviceId)
+            syncFcmRegistration(activeSession, deviceId)
+            refreshServerNotifications(silent = true)
+            ApkUpdateCheckWorker.schedulePeriodic(getApplication())
+            viewModelScope.launch {
+                apkUpdateManager.refreshMetadata(activeSession.accessToken)
+            }
 
             // Pre-sign ALL store, product, draft & KYC media in parallel for instant image rendering
-            preSignWorkspaceMedia(session, verification, store, products, drafts)
+            preSignWorkspaceMedia(activeSession, verification, store, products, drafts)
 
             val dl = pendingDeepLink
             if (dl != null) {
                 pendingDeepLink = null
                 applyDeepLink(dl)
+            }
+            val notifRoute = pendingNotificationPath
+            if (notifRoute != null) {
+                pendingNotificationPath = null
+                applyNotificationPath(notifRoute)
+            }
+        } catch (e: DashboardApiException) {
+            if (e.requiresRelogin) {
+                performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                return
+            }
+            val cached = sessionStore.loadWorkspaceCache()
+            if (cached != null) {
+                openOfflineCachedWorkspace(session, cached)
+            } else {
+                _uiState.update { it.copy(isDataLoading = false, isBusy = false) }
+                showToast(e.message ?: "Failed to load seller data", isError = true)
             }
         } catch (e: Exception) {
             val cached = sessionStore.loadWorkspaceCache()
@@ -1147,6 +1324,24 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun teardownPushOnSignOut(accessToken: String, deviceId: String) {
+        withContext(Dispatchers.IO) {
+            runCatching { dashboardApi.unregisterSellerPushToken(accessToken, deviceId) }
+            if (ensureFirebaseInitialized(getApplication())) {
+                runCatching {
+                    Tasks.await(
+                        FirebaseMessaging.getInstance().unsubscribeFromTopic(NotificationHelper.TOPIC_SELLER_CENTER),
+                        5L,
+                        TimeUnit.SECONDS
+                    )
+                }
+                runCatching {
+                    Tasks.await(FirebaseMessaging.getInstance().deleteToken(), 5L, TimeUnit.SECONDS)
+                }
+            }
+        }
+    }
+
     fun signOut() {
         cnicOcrJob?.cancel()
         heartbeatJob?.cancel()
@@ -1156,15 +1351,15 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             if (currentSession != null) {
                 val deviceId = sessionStore.getOrCreateDeviceId()
                 val desc = currentDeviceDescriptor()
+                teardownPushOnSignOut(currentSession.accessToken, deviceId)
                 runCatching {
-                    supabase.recordDeviceSession(
+                    dashboardApi.registerSellerDevice(
                         session = currentSession,
                         deviceId = deviceId,
                         online = false,
                         deviceType = desc.deviceType,
                         os = desc.os,
-                        browser = desc.browser,
-                        userAgent = desc.userAgent
+                        browser = "ZULVAZA Seller Center App"
                     )
                 }
                 supabase.signOutLocal(currentSession)
@@ -1189,6 +1384,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             cnicOcrJob?.cancel()
             heartbeatJob?.cancel()
             realtimeSessions.disconnect()
+            val deviceId = sessionStore.getOrCreateDeviceId()
+            teardownPushOnSignOut(session.accessToken, deviceId)
             runCatching { supabase.signOutLocal(session) }
             performLocalLogoutStateReset("This device was logged out", isError = true)
         } finally {
@@ -1200,6 +1397,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         withContext(Dispatchers.IO) {
             BiometricCryptoVault.secureDeleteAll(getApplication())
         }
+        pendingNotificationPath = null
         sessionStore.clearSession()
         val pinExists = sessionStore.hasAppPin()
         val pinEnabled = sessionStore.isAppPinEnabled()
@@ -1229,22 +1427,25 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     withValidSession { valid ->
                         val dId = sessionStore.getOrCreateDeviceId()
                         val desc = currentDeviceDescriptor()
-                        val res = supabase.recordDeviceSession(
+                        val (updatedValid, res) = dashboardApi.registerSellerDevice(
                             session = valid,
                             deviceId = dId,
                             online = true,
                             deviceType = desc.deviceType,
                             os = desc.os,
-                            browser = desc.browser,
-                            userAgent = desc.userAgent
+                            browser = "ZULVAZA Seller Center App",
+                            refreshSession = ::refreshSessionForApi
                         )
                         if (res.revoked) {
-                            handleRemoteDeviceRevokedLocked(valid)
+                            handleRemoteDeviceRevokedLocked(updatedValid)
                             return@withValidSession
                         }
-                        val devices = supabase.fetchSellerSessions(valid, dId)
+                        val devices = supabase.fetchSellerSessions(updatedValid, dId)
                         _uiState.update { it.copy(activeDevices = devices, isOnline = true) }
-                        evaluateDeviceLoginNotifications(devices, dId, valid.userId)
+                    }
+                }.onFailure { err ->
+                    if (err is DashboardApiException && err.requiresRelogin) {
+                        performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
                     }
                 }
             }
@@ -1253,6 +1454,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onAppForegrounded() {
         isAppInForeground = true
+        apkUpdateManager.refreshInstallPermissionState()
         val activeSession = _uiState.value.session ?: return
         viewModelScope.launch {
             val deviceId = sessionStore.getOrCreateDeviceId()
@@ -1260,26 +1462,32 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching {
                 withValidSession { valid ->
                     val desc = currentDeviceDescriptor()
-                    val res = supabase.recordDeviceSession(
+                    val (updatedValid, res) = dashboardApi.registerSellerDevice(
                         session = valid,
                         deviceId = deviceId,
                         online = true,
                         deviceType = desc.deviceType,
                         os = desc.os,
-                        browser = desc.browser,
-                        userAgent = desc.userAgent
+                        browser = "ZULVAZA Seller Center App",
+                        refreshSession = ::refreshSessionForApi
                     )
                     if (res.revoked) {
-                        handleRemoteDeviceRevokedLocked(valid)
+                        handleRemoteDeviceRevokedLocked(updatedValid)
                         return@withValidSession
                     }
-                    val devices = supabase.fetchSellerSessions(valid, deviceId)
+                    val devices = supabase.fetchSellerSessions(updatedValid, deviceId)
                     _uiState.update { it.copy(activeDevices = devices, isOnline = true) }
-                    evaluateDeviceLoginNotifications(devices, deviceId, valid.userId)
+                }
+            }.onFailure { err ->
+                if (err is DashboardApiException && err.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
                 }
             }
         }
         refreshNotificationsAndStatusOnResume()
+        viewModelScope.launch {
+            apkUpdateManager.refreshMetadata(_uiState.value.session?.accessToken)
+        }
     }
 
     fun onAppBackgrounded() {
@@ -1291,14 +1499,13 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             runCatching {
                 val deviceId = sessionStore.getOrCreateDeviceId()
                 val desc = currentDeviceDescriptor()
-                supabase.recordDeviceSession(
+                dashboardApi.registerSellerDevice(
                     session = activeSession,
                     deviceId = deviceId,
                     online = false,
                     deviceType = desc.deviceType,
                     os = desc.os,
-                    browser = desc.browser,
-                    userAgent = desc.userAgent
+                    browser = "ZULVAZA Seller Center App"
                 )
             }
         }
@@ -1393,36 +1600,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private suspend fun evaluateDeviceLoginNotifications(
-        devices: List<ActiveDeviceSession>,
-        currentDeviceId: String,
-        userId: String? = _uiState.value.session?.userId
-    ) {
-        val newlySeen = notificationMutex.withLock {
-            val known = sessionStore.loadKnownDeviceIds(userId)
-            val remoteIds = devices.map { it.deviceId }.toSet()
-            if (known == null) {
-                // Seed known devices on first sync without flooding alerts for existing sessions
-                sessionStore.saveKnownDeviceIds(remoteIds + currentDeviceId, userId)
-                return@withLock emptyList()
-            }
-            val unseen = devices.filter { !it.isCurrentDevice && it.deviceId !in known }
-            if (unseen.isNotEmpty() || !known.containsAll(remoteIds)) {
-                sessionStore.saveKnownDeviceIds(known + remoteIds + currentDeviceId, userId)
-            }
-            unseen
-        }
-        newlySeen.forEach { dev ->
-            pushNotification(
-                title = "New Device Login Detected",
-                message = "${dev.deviceName} (${dev.osVersion}) signed in from ${dev.cityCountry}.",
-                type = NotificationType.DEVICE_LOGIN,
-                targetRoute = "devices",
-                userId = userId
-            )
-        }
-    }
-
     fun refreshNotificationsAndStatusOnResume() {
         if (_uiState.value.session == null) return
         viewModelScope.launch {
@@ -1438,135 +1615,97 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                                 verificationEvents = events
                             )
                         }
-                        evaluateVerificationStatusNotification(verification, session.userId)
                     }
                 }
+                refreshServerNotifications(silent = true)
             } finally {
                 refreshResumeMutex.unlock()
             }
         }
     }
 
-    private suspend fun evaluateVerificationStatusNotification(
-        verification: SellerVerification,
-        userId: String? = _uiState.value.session?.userId
-    ) {
-        val statusToNotify: VerificationStatus? = notificationMutex.withLock {
-            val prevRaw = sessionStore.getLastKnownVerificationStatus(userId)
-            val currRaw = verification.status.raw
-            if (prevRaw == currRaw) return@withLock null
-            if (prevRaw == null && verification.status == VerificationStatus.UNSUBMITTED) {
-                sessionStore.setLastKnownVerificationStatus(currRaw, userId)
-                return@withLock null
-            }
-            sessionStore.setLastKnownVerificationStatus(currRaw, userId)
-            verification.status
-        }
-        when (statusToNotify) {
-            VerificationStatus.PENDING -> pushNotification(
-                title = "Verification Under Review",
-                message = "Your CNIC, face verification & store details are under review. We'll notify you once approved.",
-                type = NotificationType.VERIFICATION,
-                targetRoute = "verification",
-                userId = userId
-            )
-            VerificationStatus.APPROVED -> pushNotification(
-                title = "Seller Verification Approved",
-                message = "Congratulations! Your CNIC, face & store verification has been approved.",
-                type = NotificationType.VERIFICATION,
-                targetRoute = "verification",
-                userId = userId
-            )
-            VerificationStatus.REJECTED -> pushNotification(
-                title = "Verification Needs Attention",
-                message = verification.reason?.takeIf { it.isNotBlank() }
-                    ?: "Your verification submission was rejected. Please review and resubmit.",
-                type = NotificationType.VERIFICATION,
-                targetRoute = "verification",
-                userId = userId
-            )
-            else -> Unit
-        }
-    }
-
-    private suspend fun pushNotification(
-        title: String,
-        message: String,
-        type: NotificationType,
-        targetRoute: String? = null,
-        userId: String? = _uiState.value.session?.userId
-    ) {
-        val (item, shouldNotify) = notificationMutex.withLock {
-            val now = System.currentTimeMillis()
-            val recentDuplicate = _uiState.value.notifications.any { existing ->
-                existing.type == type &&
-                    existing.title == title &&
-                    existing.message == message &&
-                    (now - existing.createdAtEpochMs) < 10 * 60 * 1000L
-            }
-            if (recentDuplicate) {
-                return@withLock null to false
-            }
-            val created = SellerNotificationItem(
-                id = UUID.randomUUID().toString(),
-                title = title,
-                message = message,
-                type = type,
-                createdAtEpochMs = now,
-                isRead = false,
-                targetRoute = targetRoute
-            )
-            val updated = (listOf(created) + _uiState.value.notifications).take(100)
-            sessionStore.saveNotifications(updated, userId)
-            _uiState.update { it.copy(notifications = updated) }
-            created to true
-        }
-        if (shouldNotify && item != null) {
-            val stableTrayId = "${type.raw}:${title.lowercase(Locale.US)}".hashCode()
-            NotificationHelper.postLocalNotification(
-                context = getApplication(),
-                notificationId = stableTrayId,
-                title = title,
-                body = message
-            )
-        }
-    }
-
-    fun markNotificationRead(id: String) {
+    fun refreshServerNotifications(silent: Boolean = false) {
+        if (_uiState.value.session == null) return
         viewModelScope.launch {
-            val uid = _uiState.value.session?.userId
-            val updated = _uiState.value.notifications.map {
-                if (it.id == id) it.copy(isRead = true) else it
+            if (!silent || _uiState.value.notifications.isEmpty()) {
+                _uiState.update { it.copy(isNotificationsLoading = true, notificationsError = null) }
             }
-            sessionStore.saveNotifications(updated, uid)
-            _uiState.update { it.copy(notifications = updated) }
-        }
-    }
-
-    fun markAllNotificationsRead() {
-        viewModelScope.launch {
-            val uid = _uiState.value.session?.userId
-            val updated = _uiState.value.notifications.map { it.copy(isRead = true) }
-            sessionStore.saveNotifications(updated, uid)
-            _uiState.update { it.copy(notifications = updated) }
-        }
-    }
-
-    fun deleteNotifications(ids: Set<String>) {
-        if (ids.isEmpty()) return
-        viewModelScope.launch {
-            val uid = _uiState.value.session?.userId
-            val prevCount = _uiState.value.notifications.size
-            val updated = _uiState.value.notifications.filterNot { it.id in ids }
-            sessionStore.saveNotifications(updated, uid)
-            _uiState.update { it.copy(notifications = updated) }
-            showToast(
-                if (ids.size >= prevCount || updated.isEmpty()) {
-                    "Notifications cleared"
+            try {
+                withValidSession { valid ->
+                    val (updatedSession, items) = dashboardApi.fetchSellerNotifications(
+                        session = valid,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                    if (updatedSession != valid) {
+                        sessionStore.saveSession(updatedSession)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            session = updatedSession,
+                            notifications = items,
+                            isNotificationsLoading = false,
+                            notificationsError = null
+                        )
+                    }
+                }
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
                 } else {
-                    "Deleted ${ids.size} notification(s)"
+                    _uiState.update {
+                        it.copy(
+                            isNotificationsLoading = false,
+                            notificationsError = e.message ?: "Unable to load notifications"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isNotificationsLoading = false,
+                        notificationsError = e.message ?: "Unable to load notifications"
+                    )
+                }
+            }
+        }
+    }
+
+    fun markServerNotificationRead(id: String) {
+        if (id.isBlank()) return
+        val existing = _uiState.value.notifications.firstOrNull { it.id == id } ?: return
+        if (existing.isRead) return
+
+        val optimisticReadAt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(java.util.Date())
+
+        _uiState.update { state ->
+            state.copy(
+                notifications = state.notifications.map { item ->
+                    if (item.id == id) item.copy(readAt = optimisticReadAt) else item
                 }
             )
+        }
+
+        viewModelScope.launch {
+            try {
+                withValidSession { valid ->
+                    val (updatedSession, _) = dashboardApi.markNotificationRead(
+                        session = valid,
+                        notificationId = id,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                    if (updatedSession != valid) {
+                        sessionStore.saveSession(updatedSession)
+                        _uiState.update { it.copy(session = updatedSession) }
+                    }
+                }
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -1652,12 +1791,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 _uiState.update { it.copy(isBusy = false) }
-                pushNotification(
-                    title = "Password Updated",
-                    message = "Your ZULVAZA Seller password was changed after OTP verification.",
-                    type = NotificationType.GENERAL,
-                    targetRoute = "devices"
-                )
                 showToast("Password updated successfully")
                 onSuccess()
             } catch (e: Exception) {
@@ -1750,7 +1883,6 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     val deviceId = sessionStore.getOrCreateDeviceId()
                     val devices = supabase.fetchSellerSessions(session, deviceId)
                     _uiState.update { it.copy(activeDevices = devices) }
-                    evaluateDeviceLoginNotifications(devices, deviceId, session.userId)
                 }
             }
         }
@@ -1764,24 +1896,24 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 withValidSession { session ->
                     val deviceId = sessionStore.getOrCreateDeviceId()
                     val desc = currentDeviceDescriptor()
-                    val res = runCatching {
-                        supabase.recordDeviceSession(
+                    val outcome = runCatching {
+                        dashboardApi.registerSellerDevice(
                             session = session,
                             deviceId = deviceId,
                             online = isAppInForeground,
                             deviceType = desc.deviceType,
                             os = desc.os,
-                            browser = desc.browser,
-                            userAgent = desc.userAgent
+                            browser = "ZULVAZA Seller Center App",
+                            refreshSession = ::refreshSessionForApi
                         )
                     }.getOrNull()
-                    if (res?.revoked == true) {
-                        handleRemoteDeviceRevokedLocked(session)
+                    if (outcome?.second?.revoked == true) {
+                        handleRemoteDeviceRevokedLocked(outcome.first)
                         return@withValidSession
                     }
-                    val devices = supabase.fetchSellerSessions(session, deviceId)
+                    val activeSess = outcome?.first ?: session
+                    val devices = supabase.fetchSellerSessions(activeSess, deviceId)
                     _uiState.update { it.copy(activeDevices = devices, isDevicesRefreshing = false) }
-                    evaluateDeviceLoginNotifications(devices, deviceId, session.userId)
                 }
             } catch (_: Exception) {
                 _uiState.update { it.copy(isDevicesRefreshing = false) }
@@ -1803,6 +1935,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     cnicOcrJob?.cancel()
                     heartbeatJob?.cancel()
                     realtimeSessions.disconnect()
+                    teardownPushOnSignOut(session.accessToken, localDeviceId)
                     runCatching { supabase.signOutLocal(session) }
                     performLocalLogoutStateReset("Device removed and logged out", isError = false)
                 } else {
@@ -2325,28 +2458,37 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun submitVerification(details: SellerIdentityDetails, storeSetup: SellerStore? = null) {
+        if (!CnicMatchValidator.isAtLeast18YearsOld(details.dateOfBirth)) {
+            showToast("You must be at least 18 years old based on your calendar date of birth.", isError = true)
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             try {
                 withValidSession { session ->
-                    supabase.submitSellerIdentity(session, details)
+                    val activeSess = dashboardApi.submitSellerVerification(
+                        session = session,
+                        details = details,
+                        refreshSession = ::refreshSessionForApi
+                    )
                     if (storeSetup != null && storeSetup.shopName.isNotBlank()) {
                         val slugClean = storeSetup.slug.trim().lowercase().ifBlank {
                             Formatters.generateStoreUsernameFromName(storeSetup.shopName).ifBlank { "seller-store" }
                         }
                         val storeToSave = storeSetup.copy(
-                            sellerId = session.userId,
+                            sellerId = activeSess.userId,
                             slug = slugClean
                         )
-                        supabase.saveSellerStore(session, storeToSave)
+                        supabase.saveSellerStore(activeSess, storeToSave)
                     }
-                    val refreshed = supabase.fetchVerification(session)
-                    val refreshedStore = runCatching { supabase.fetchStore(session) }.getOrNull() ?: storeSetup ?: _uiState.value.store
-                    val events = runCatching { supabase.fetchVerificationEvents(session) }.getOrDefault(emptyList())
+                    val refreshed = supabase.fetchVerification(activeSess)
+                    val refreshedStore = runCatching { supabase.fetchStore(activeSess) }.getOrNull() ?: storeSetup ?: _uiState.value.store
+                    val events = runCatching { supabase.fetchVerificationEvents(activeSess) }.getOrDefault(emptyList())
                     sessionStore.saveWorkspaceCache(refreshed, refreshedStore, _uiState.value.products)
-                    val shouldOfferPin = !sessionStore.hasAppPin() && !sessionStore.wasPinSetupOffered(session.userId)
+                    val shouldOfferPin = !sessionStore.hasAppPin() && !sessionStore.wasPinSetupOffered(activeSess.userId)
                     _uiState.update {
                         it.copy(
+                            session = activeSess,
                             verification = refreshed,
                             verificationEvents = events,
                             store = refreshedStore,
@@ -2357,9 +2499,16 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                             isBusy = false
                         )
                     }
-                    evaluateVerificationStatusNotification(refreshed, session.userId)
+                    refreshServerNotifications(silent = true)
                 }
                 showToast("Verification submitted! Status is now Under Review.")
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Verification submission failed", isError = true)
+                }
             } catch (e: Exception) {
                 if (isDuplicateKeyError(e)) {
                     _uiState.update {
@@ -2375,6 +2524,39 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+    }
+
+    // ==================== APK UPDATES ====================
+
+    fun checkForAppUpdate() {
+        viewModelScope.launch {
+            apkUpdateManager.refreshMetadata(_uiState.value.session?.accessToken)
+        }
+    }
+
+    fun startAppUpdateDownload() {
+        val rel = apkUpdateManager.state.value.release ?: return
+        apkUpdateManager.startDownload(rel)
+    }
+
+    fun cancelAppUpdateDownload() {
+        apkUpdateManager.cancelDownload()
+    }
+
+    fun retryAppUpdateDownload() {
+        viewModelScope.launch {
+            apkUpdateManager.retryDownload(_uiState.value.session?.accessToken)
+        }
+    }
+
+    fun setAutoDownloadUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            apkUpdateManager.setAutoDownloadEnabled(enabled)
+        }
+    }
+
+    fun installDownloadedAppUpdate(activityContext: android.content.Context): Boolean {
+        return apkUpdateManager.launchInstaller(activityContext)
     }
 
     fun openVerificationEditor() {

@@ -1199,6 +1199,38 @@ fun VerificationScreen(
                                     .testTag("kyc_dob")
                             )
 
+                            val isUnder18 = dateOfBirth.isNotBlank() && !CnicMatchValidator.isAtLeast18YearsOld(dateOfBirth)
+                            if (isUnder18) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    color = ErrorRedSoft,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.4f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("kyc_under18_error")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Error,
+                                            contentDescription = "Age requirement not met",
+                                            tint = ErrorRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "You must be at least 18 years old based on calendar date of birth to register as a seller.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ErrorRed,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(12.dp))
 
                             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -1339,6 +1371,8 @@ fun VerificationScreen(
                                 !CnicMatchValidator.isValidPakistaniCnicNumber(cnicDigits) ->
                                     onToast("Enter a valid 13-digit Pakistani CNIC", true)
                                 dateOfBirth.isBlank() -> onToast("Select your date of birth", true)
+                                !CnicMatchValidator.isAtLeast18YearsOld(dateOfBirth) ->
+                                    onToast("Sellers must be at least 18 years old based on calendar date of birth", true)
                                 issueDate.isBlank() || expiryDate.isBlank() -> onToast("Select CNIC issue and expiry dates", true)
                                 expiryDate <= issueDate -> onToast("CNIC expiry date must be after issue date", true)
                                 else -> {
