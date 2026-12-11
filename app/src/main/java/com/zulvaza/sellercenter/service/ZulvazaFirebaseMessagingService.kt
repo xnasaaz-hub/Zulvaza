@@ -1,0 +1,141 @@
+package com.zulvaza.sellercenter.service
+
+import android.util.Log
+import com.zulvaza.sellercenter.data.local.SessionStore
+import com.zulvaza.sellercenter.data.remote.DashboardApiClient
+import com.zulvaza.sellercenter.data.remote.SupabaseClient
+import com.zulvaza.sellercenter.util.NotificationHelper
+import com.zulvaza.sellercenter.util.PushEventBus
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+
+class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+        if (token.isBlank()) return
+        runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(12_000L) {
+                runCatching {
+                    val sessionStore = SessionStore(applicationContext)
+                    sessionStore.savePendingFcmToken(token)
+                    val session = sessionStore.loadSession() ?: return@runCatching
+                    if (!sessionStore.isDeviceRegisteredForPush()) return@runCatching
+                    val deviceId = sessionStore.getOrCreateDeviceId()
+                    val supabase = SupabaseClient()
+                    val api = DashboardApiClient()
+                    val (updatedSession, _) = api.registerSellerPushToken(
+                        session = session,
+                        deviceId = deviceId,
+                        fcmToken = token,
+                        refreshSession = { current ->
+                            runCatching {
+                                val refreshed = supabase.refreshSession(current.refreshToken)
+                                sessionStore.saveSession(refreshed)
+                                refreshed
+                            }.getOrNull()
+                        }
+                    )
+                    if (updatedSession != session) {
+                        sessionStore.saveSession(updatedSession)
+                    }
+                }.onFailure { err ->
+                    Log.w("ZulvazaFcmService", "Failed syncing refreshed FCM token", err)
+                }
+            }
+        }
+    }
+
+    override fun onMessageReceived(remoteMessage: RemoteMessage) {
+        super.onMessageReceived(remoteMessage)
+        val data = remoteMessage.data
+        val eventKey = data["event_key"]?.trim().orEmpty()
+        val eventId = data["event_id"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: data["notification_id"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: data["id"]?.trim()?.takeIf { it.isNotBlank() }
+        val versionCode = data["version_code"]?.trim()?.takeIf { it.isNotBlank() }
+        val title = remoteMessage.notification?.title
+            ?: data["title"]?.takeIf { it.isNotBlank() }
+            ?: data["heading"]?.takeIf { it.isNotBlank() }
+        val body = remoteMessage.notification?.body
+            ?: data["body"]?.takeIf { it.isNotBlank() }
+            ?: data["message"]?.takeIf { it.isNotBlank() }
+
+        if (title.isNullOrBlank() && body.isNullOrBlank()) return
+
+        runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(12_000L) {
+                runCatching {
+                    val sessionStore = SessionStore(applicationContext)
+                    val session = sessionStore.loadSession() ?: return@runCatching
+
+                    val safeTitle = title?.trim().orEmpty().ifBlank { "ZULVAZA Seller Center" }
+                    val safeBody = body?.trim().orEmpty()
+                    val dedupeKey = NotificationHelper.buildNotificationDedupeKey(
+                        eventKey = eventKey,
+                        eventId = eventId,
+                        versionCode = versionCode,
+                        title = safeTitle,
+                        body = safeBody
+                    )
+                    val contentKey = if (eventId != null) {
+                        NotificationHelper.buildNotificationDedupeKey(
+                            eventKey = eventKey,
+                            eventId = null,
+                            versionCode = versionCode,
+                            title = safeTitle,
+                            body = safeBody
+                        )
+                    } else {
+                        null
+                    }
+
+                    val alreadyPosted = sessionStore.hasAnyPushDedupe(
+                        session.userId,
+                        listOfNotNull(dedupeKey, contentKey)
+                    )
+                    if (alreadyPosted) {
+                        PushEventBus.emitEvent(eventKey.ifBlank { "general" })
+                        return@runCatching
+                    }
+
+                    val rawImageUrl = remoteMessage.notification?.imageUrl?.toString()
+                        ?: data["image_url"]
+                        ?: data["image"]
+                    val productBitmap = withTimeoutOrNull(4_000L) {
+                        NotificationHelper.fetchBoundedImageBitmap(rawImageUrl)
+                    }
+
+                    val routePath = data["path"]
+                        ?: data["route"]
+                        ?: data["link"]
+
+                    val notificationId = "${session.userId}:$dedupeKey".hashCode()
+                    val posted = NotificationHelper.postPushNotification(
+                        context = applicationContext,
+                        notificationId = notificationId,
+                        title = safeTitle,
+                        body = safeBody,
+                        routePath = routePath,
+                        productBitmap = productBitmap
+                    )
+
+                    if (posted) {
+                        sessionStore.recordPushDedupeKeys(
+                            session.userId,
+                            listOfNotNull(dedupeKey, contentKey)
+                        )
+                    }
+
+                    PushEventBus.emitEvent(eventKey.ifBlank { "general" })
+                }.onFailure { err ->
+                    Log.w("ZulvazaFcmService", "Error processing incoming FCM message", err)
+                }
+            }
+        }
+    }
+}

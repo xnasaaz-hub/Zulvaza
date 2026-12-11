@@ -74,7 +74,7 @@
                 <data android:scheme="zulvazaseller" />
             </intent-filter>
 
-            <!-- Android App Links: https://sellercenter.zulvaza.com/* -->
+            <!-- Android App Links: Strictly Seller Auth Routes Only -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -82,7 +82,15 @@
                 <data
                     android:scheme="https"
                     android:host="sellercenter.zulvaza.com"
-                    android:pathPrefix="/" />
+                    android:path="/seller/login" />
+                <data
+                    android:scheme="https"
+                    android:host="sellercenter.zulvaza.com"
+                    android:path="/seller/signup" />
+                <data
+                    android:scheme="https"
+                    android:host="sellercenter.zulvaza.com"
+                    android:path="/seller/forgot-password" />
             </intent-filter>
         </activity>
     </application>

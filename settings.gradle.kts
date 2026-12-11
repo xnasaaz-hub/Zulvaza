@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Seller Center"
+rootProject.name = "ZULVAZA Seller Center"
 
 include(":app")

@@ -36,7 +36,7 @@
     var path = (window.location.pathname || '/dashboard').replace(/^\/+/, '');
     if (isAndroid) {
       var fallback = encodeURIComponent(window.location.href);
-      window.location.href = 'intent://' + path + '#Intent;scheme=zulvazaseller;package=com.aistudio.zulvazaseller.zkpk;S.browser_fallback_url=' + fallback + ';end';
+      window.location.href = 'intent://' + path + '#Intent;scheme=zulvazaseller;package=com.zulvaza.sellercenter;S.browser_fallback_url=' + fallback + ';end';
     } else if (isIOS) {
       window.location.href = 'zulvazaseller://' + path;
       setTimeout(function () {

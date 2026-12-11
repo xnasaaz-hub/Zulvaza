@@ -3,8 +3,8 @@
 -keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations
 
 # Keep Application, MainActivity, and ViewModels (instantiated via reflection)
--keep class com.example.ZulvazaApplication { *; }
--keep class com.example.MainActivity { *; }
+-keep class com.zulvaza.sellercenter.ZulvazaApplication { *; }
+-keep class com.zulvaza.sellercenter.MainActivity { *; }
 -keep class * extends androidx.lifecycle.ViewModel {
     <init>(...);
 }
@@ -27,10 +27,10 @@
 -keep class * extends androidx.work.CoroutineWorker { *; }
 
 # Keep app data models, remote payloads, workers, and services
--keep class com.example.data.model.** { *; }
--keep class com.example.data.remote.** { *; }
--keep class com.example.service.** { *; }
--keep class com.example.worker.** { *; }
+-keep class com.zulvaza.sellercenter.data.model.** { *; }
+-keep class com.zulvaza.sellercenter.data.remote.** { *; }
+-keep class com.zulvaza.sellercenter.service.** { *; }
+-keep class com.zulvaza.sellercenter.worker.** { *; }
 -keep class org.json.** { *; }
 
 # Keep OkHttp / Conscrypt / Coroutines optional annotations quiet

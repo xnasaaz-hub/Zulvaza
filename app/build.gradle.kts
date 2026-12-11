@@ -9,18 +9,18 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.zulvaza.sellercenter"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
     val ciVersionCode = project.findProperty("overrideVersionCode")?.toString()?.toIntOrNull()
     val ciVersionName = project.findProperty("overrideVersionName")?.toString()?.takeIf { it.isNotBlank() }
 
-    applicationId = "com.aistudio.zulvazaseller.zkpk"
+    applicationId = "com.zulvaza.sellercenter"
     minSdk = 24
     targetSdk = 36
-    versionCode = ciVersionCode ?: 4
-    versionName = ciVersionName ?: "1.3.0"
+    versionCode = ciVersionCode ?: 29
+    versionName = ciVersionName ?: "1.4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
