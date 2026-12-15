@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LaptopMac
@@ -134,6 +135,8 @@ import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
 import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
 import com.zulvaza.sellercenter.util.ApkDownloadStatus
 import com.zulvaza.sellercenter.util.ApkUpdateUiState
+import com.zulvaza.sellercenter.util.BiometricAuthHelper
+import com.zulvaza.sellercenter.util.BiometricAvailability
 import com.zulvaza.sellercenter.util.Formatters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -162,6 +165,8 @@ fun AccountScreen(
     activeDevices: List<ActiveDeviceSession>,
     hasAppPin: Boolean,
     isAppPinEnabled: Boolean,
+    isAppBiometricEnabled: Boolean = false,
+    biometricAvailability: BiometricAvailability = BiometricAvailability.UNAVAILABLE,
     isBusy: Boolean,
     isDevicesRefreshing: Boolean = false,
     initialSubScreen: AccountSubScreen = AccountSubScreen.MENU,
@@ -169,8 +174,9 @@ fun AccountScreen(
     resolveDocUrl: (String) -> String?,
     resolveFaceUrl: (String) -> String?,
     onOpenVerificationEditor: () -> Unit,
-    onSetupAppPin: (String, () -> Unit) -> Unit,
+    onSetupAppPin: (String, Boolean, () -> Unit) -> Unit,
     onToggleAppPinWithCurrentPin: (String, Boolean, (Boolean) -> Unit) -> Unit,
+    onToggleAppBiometric: (Boolean) -> Unit = {},
     onDeleteAppPinWithCurrentPin: (String, (Boolean) -> Unit) -> Unit,
     onRequestPasswordOtp: (String, (PasswordChangeOtpMode, String) -> Unit) -> Unit,
     onConfirmPasswordChange: (String, String, PasswordChangeOtpMode, String, () -> Unit) -> Unit,
@@ -181,7 +187,7 @@ fun AccountScreen(
     onRefreshDevices: () -> Unit,
     onRemoveDevice: (String, String) -> Unit,
     updateState: ApkUpdateUiState = ApkUpdateUiState(),
-    onCheckForUpdate: () -> Unit = {},
+    onCheckForUpdate: (Boolean) -> Unit = {},
     onDownloadUpdate: () -> Unit = {},
     onCancelUpdateDownload: () -> Unit = {},
     onRetryUpdateDownload: () -> Unit = {},
@@ -255,8 +261,11 @@ fun AccountScreen(
         AccountSubScreen.SECURITY_PIN -> AppLockPinPage(
             hasAppPin = hasAppPin,
             isAppPinEnabled = isAppPinEnabled,
+            isAppBiometricEnabled = isAppBiometricEnabled,
+            biometricAvailability = biometricAvailability,
             onSetupAppPin = onSetupAppPin,
             onToggleAppPinWithCurrentPin = onToggleAppPinWithCurrentPin,
+            onToggleAppBiometric = onToggleAppBiometric,
             onDeleteAppPinWithCurrentPin = onDeleteAppPinWithCurrentPin,
             onBack = { subScreen = AccountSubScreen.SECURITY_HUB }
         )
@@ -698,13 +707,17 @@ private fun SecurityHubSubScreen(
 private fun AppLockPinPage(
     hasAppPin: Boolean,
     isAppPinEnabled: Boolean,
-    onSetupAppPin: (String, () -> Unit) -> Unit,
+    isAppBiometricEnabled: Boolean,
+    biometricAvailability: BiometricAvailability,
+    onSetupAppPin: (String, Boolean, () -> Unit) -> Unit,
     onToggleAppPinWithCurrentPin: (String, Boolean, (Boolean) -> Unit) -> Unit,
+    onToggleAppBiometric: (Boolean) -> Unit,
     onDeleteAppPinWithCurrentPin: (String, (Boolean) -> Unit) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
 
+    val context = LocalContext.current
     var showSetupPinModal by remember { mutableStateOf(false) }
     var pendingToggleTarget by remember { mutableStateOf<Boolean?>(null) }
     var showVerifyForChangePin by remember { mutableStateOf(false) }
@@ -715,8 +728,11 @@ private fun AppLockPinPage(
             title = if (hasAppPin) "Set New 5-Digit PIN" else "Set 5-Digit Security PIN",
             subtitle = "Enter a 5-digit PIN to lock ZULVAZA Seller Center on launch.",
             allowSkip = false,
-            onCompleted = { newPin ->
-                onSetupAppPin(newPin) {
+            biometricAvailability = biometricAvailability,
+            initialBiometricEnabled = isAppBiometricEnabled || biometricAvailability == BiometricAvailability.READY,
+            onOpenBiometricSettings = { BiometricAuthHelper.openBiometricEnrollSettings(context) },
+            onCompleted = { newPin, bioEnabled ->
+                onSetupAppPin(newPin, bioEnabled) {
                     showSetupPinModal = false
                 }
             },
@@ -903,6 +919,96 @@ private fun AppLockPinPage(
                             Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Delete PIN", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (biometricAvailability != BiometricAvailability.UNAVAILABLE) {
+            val bioActive = hasAppPin && isAppPinEnabled && isAppBiometricEnabled &&
+                biometricAvailability == BiometricAvailability.READY
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = (if (bioActive) SuccessGreen else ZulvazaOrange).copy(alpha = 0.12f),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Fingerprint,
+                                        contentDescription = null,
+                                        tint = if (bioActive) SuccessGreen else ZulvazaOrange
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Fingerprint & Biometrics",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = when {
+                                        biometricAvailability == BiometricAvailability.NOT_ENROLLED ->
+                                            "No fingerprint enrolled on this device"
+                                        !hasAppPin ->
+                                            "Set a 5-digit PIN first to enable"
+                                        !isAppPinEnabled ->
+                                            "Turn on 5-Digit PIN above to activate"
+                                        bioActive ->
+                                            "Auto-prompts on app open (PIN on cancel)"
+                                        else ->
+                                            "Off — use 5-digit PIN only"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (bioActive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (biometricAvailability == BiometricAvailability.READY) {
+                            Switch(
+                                checked = bioActive,
+                                enabled = hasAppPin && isAppPinEnabled,
+                                onCheckedChange = onToggleAppBiometric,
+                                modifier = Modifier.testTag("app_biometric_toggle_switch")
+                            )
+                        }
+                    }
+
+                    if (biometricAvailability == BiometricAvailability.NOT_ENROLLED) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedButton(
+                            onClick = { BiometricAuthHelper.openBiometricEnrollSettings(context) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("enroll_biometric_settings_button")
+                        ) {
+                            Icon(
+                                Icons.Default.Fingerprint,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Add Fingerprint in Phone Settings")
                         }
                     }
                 }
@@ -2275,7 +2381,7 @@ private fun VerificationDetailRow(label: String, value: String) {
 @Composable
 private fun AppUpdatePage(
     updateState: ApkUpdateUiState,
-    onCheckForUpdate: () -> Unit,
+    onCheckForUpdate: (Boolean) -> Unit,
     onDownloadUpdate: () -> Unit,
     onCancelDownload: () -> Unit,
     onRetryDownload: () -> Unit,
@@ -2286,7 +2392,7 @@ private fun AppUpdatePage(
     BackHandler { onBack() }
 
     LaunchedEffect(Unit) {
-        onCheckForUpdate()
+        onCheckForUpdate(false)
     }
 
     Box(
@@ -2327,7 +2433,7 @@ private fun AppUpdatePage(
                     )
                 }
                 OutlinedButton(
-                    onClick = onCheckForUpdate,
+                    onClick = { onCheckForUpdate(true) },
                     enabled = !updateState.isChecking,
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -2520,7 +2626,7 @@ private fun AppUpdatePage(
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Download Update")
+                                    Text("Download & Install")
                                 }
                             }
 
@@ -2538,10 +2644,37 @@ private fun AppUpdatePage(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 val dlMb = updateState.downloadedBytes / (1024.0 * 1024.0)
                                 val totalMb = updateState.totalBytes / (1024.0 * 1024.0)
+                                val speedLabel = when {
+                                    updateState.speedBytesPerSec >= 1024L * 1024L ->
+                                        String.format(
+                                            Locale.US,
+                                            " · %.1f MB/s",
+                                            updateState.speedBytesPerSec / (1024.0 * 1024.0)
+                                        )
+                                    updateState.speedBytesPerSec >= 1024L ->
+                                        String.format(
+                                            Locale.US,
+                                            " · %d KB/s",
+                                            updateState.speedBytesPerSec / 1024L
+                                        )
+                                    else -> ""
+                                }
                                 val sizeLabel = if (updateState.totalBytes > 0L) {
-                                    String.format(Locale.US, "%.1f / %.1f MB (%d%%)", dlMb, totalMb, updateState.progressPercent)
+                                    String.format(
+                                        Locale.US,
+                                        "%.1f / %.1f MB (%d%%)%s",
+                                        dlMb,
+                                        totalMb,
+                                        updateState.progressPercent,
+                                        speedLabel
+                                    )
                                 } else {
-                                    "Downloading... ${updateState.progressPercent}%"
+                                    String.format(
+                                        Locale.US,
+                                        "Downloading %.1f MB%s",
+                                        dlMb,
+                                        speedLabel
+                                    )
                                 }
                                 Text(
                                     text = if (updateState.downloadStatus == ApkDownloadStatus.PAUSED) {

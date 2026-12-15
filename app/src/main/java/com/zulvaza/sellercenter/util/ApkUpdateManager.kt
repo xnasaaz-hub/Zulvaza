@@ -9,6 +9,7 @@ import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -17,20 +18,27 @@ import com.zulvaza.sellercenter.data.local.SessionStore
 import com.zulvaza.sellercenter.data.model.AppUpdateCheckResponse
 import com.zulvaza.sellercenter.data.model.AppUpdateReleaseInfo
 import com.zulvaza.sellercenter.data.remote.DashboardApiClient
+import com.zulvaza.sellercenter.data.remote.ZulvazaHttpClientFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Request
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
 
 enum class ApkDownloadStatus {
     IDLE,
@@ -52,9 +60,11 @@ data class ApkUpdateUiState(
     val progressPercent: Int = 0,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
+    val speedBytesPerSec: Long = 0L,
     val verifiedApkFile: File? = null,
     val errorMessage: String? = null,
-    val needsUnknownSourcesPermission: Boolean = false
+    val needsUnknownSourcesPermission: Boolean = false,
+    val pendingAutoInstallPrompt: Boolean = false
 )
 
 class ApkUpdateManager(
@@ -66,33 +76,48 @@ class ApkUpdateManager(
         android.util.Log.w("ApkUpdateManager", "Uncaught coroutine failure in ApkUpdateManager", throwable)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
-    private val downloadManager by lazy {
-        runCatching {
-            context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-        }.getOrNull()
+
+    private val downloadHttpClient by lazy {
+        ZulvazaHttpClientFactory.create(
+            connectTimeoutSec = 15L,
+            readTimeoutSec = 35L,
+            writeTimeoutSec = 35L,
+            pingIntervalSec = 0L
+        ).newBuilder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
     }
 
     private val _state = MutableStateFlow(ApkUpdateUiState())
     val state: StateFlow<ApkUpdateUiState> = _state.asStateFlow()
 
-    private var pollJob: Job? = null
-    private var activeDownloadId: Long = -1L
+    @Volatile private var downloadJob: Job? = null
+    @Volatile private var activeHttpCall: Call? = null
+    @Volatile private var cachedInstalledIdentity: Pair<Long, Set<String>>? = null
+    @Volatile private var cachedVerifiedApkKey: String? = null
 
     fun initialize() {
         scope.launch {
             runCatching {
                 val autoDownload = sessionStore.isAutoDownloadUpdatesEnabled()
                 val needsInstallPerm = !canInstallUnknownApps()
+                // Clear any legacy DownloadManager queue entry so we only use fast OkHttp streaming
+                val legacy = sessionStore.loadActiveUpdateDownload()
+                if (legacy != null) {
+                    runCatching {
+                        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                        dm?.remove(legacy.first)
+                    }
+                    sessionStore.clearActiveUpdateDownload()
+                }
+                // Warm installed signing identity in background once
+                ensureInstalledIdentity()
                 _state.update {
                     it.copy(
                         autoDownloadEnabled = autoDownload,
                         needsUnknownSourcesPermission = needsInstallPerm
                     )
-                }
-                val active = sessionStore.loadActiveUpdateDownload()
-                if (active != null) {
-                    activeDownloadId = active.first
-                    startPollingDownload(active.first, active.second)
                 }
             }
         }
@@ -107,16 +132,34 @@ class ApkUpdateManager(
             current.release != null &&
             (current.downloadStatus == ApkDownloadStatus.IDLE || current.downloadStatus == ApkDownloadStatus.FAILED)
         ) {
-            startDownload(current.release)
+            startDownload(current.release, autoInstallWhenReady = false)
         }
     }
 
-    suspend fun refreshMetadata(accessToken: String? = null): AppUpdateCheckResponse? {
+    suspend fun refreshMetadata(
+        accessToken: String? = null,
+        force: Boolean = false
+    ): AppUpdateCheckResponse? = withContext(Dispatchers.IO) {
+        val snapshot = _state.value
+        if (snapshot.isChecking) {
+            return@withContext null
+        }
+        val elapsedSinceCheck = System.currentTimeMillis() - snapshot.lastCheckedAtMs
+        if (!force &&
+            snapshot.lastCheckedAtMs > 0L &&
+            snapshot.checkError == null &&
+            elapsedSinceCheck in 0L until CHECK_DEBOUNCE_MS
+        ) {
+            return@withContext AppUpdateCheckResponse(
+                updateAvailable = snapshot.updateAvailable,
+                release = snapshot.release
+            )
+        }
+
         _state.update { it.copy(isChecking = true, checkError = null) }
-        return try {
-            val installedInfo = getInstalledPackageInfoCompat(context.packageManager, context.packageName)
-            val installedVersionCode = installedInfo?.let { PackageInfoCompat.getLongVersionCode(it) }
-                ?: BuildConfig.VERSION_CODE.toLong()
+        try {
+            val installedIdentity = ensureInstalledIdentity()
+            val installedVersionCode = installedIdentity?.first ?: BuildConfig.VERSION_CODE.toLong()
 
             val response = dashboardApi.checkAppUpdate(
                 currentVersionCode = installedVersionCode,
@@ -132,6 +175,7 @@ class ApkUpdateManager(
 
             if (!response.updateAvailable || rel == null || !packageMatches) {
                 cleanupUnusedApks(keepVersionCode = null)
+                cachedVerifiedApkKey = null
                 _state.update {
                     it.copy(
                         isChecking = false,
@@ -139,10 +183,17 @@ class ApkUpdateManager(
                         updateAvailable = false,
                         release = null,
                         lastCheckedAtMs = nowMs,
-                        needsUnknownSourcesPermission = needsInstallPerm
+                        needsUnknownSourcesPermission = needsInstallPerm,
+                        downloadStatus = if (it.downloadStatus == ApkDownloadStatus.READY_TO_INSTALL) {
+                            ApkDownloadStatus.IDLE
+                        } else {
+                            it.downloadStatus
+                        },
+                        verifiedApkFile = null,
+                        pendingAutoInstallPrompt = false
                     )
                 }
-                return response
+                return@withContext response
             }
 
             if (!rel.apkUrl.startsWith("https://", ignoreCase = true)) {
@@ -155,12 +206,19 @@ class ApkUpdateManager(
                         lastCheckedAtMs = nowMs
                     )
                 }
-                return null
+                return@withContext null
             }
 
             val existingFile = apkTargetFile(rel.versionCode)
             val existingVerified = if (existingFile != null && existingFile.exists() && existingFile.length() > 0L) {
-                verifyArchiveFile(existingFile, rel.versionCode) == null
+                val fileKey = buildVerifiedKey(existingFile, rel.versionCode)
+                if (cachedVerifiedApkKey == fileKey) {
+                    true
+                } else {
+                    val ok = verifyArchiveFile(existingFile, rel.versionCode) == null
+                    if (ok) cachedVerifiedApkKey = fileKey
+                    ok
+                }
             } else {
                 false
             }
@@ -175,7 +233,9 @@ class ApkUpdateManager(
                     needsUnknownSourcesPermission = needsInstallPerm,
                     downloadStatus = if (existingVerified) ApkDownloadStatus.READY_TO_INSTALL else it.downloadStatus,
                     verifiedApkFile = if (existingVerified) existingFile else null,
-                    progressPercent = if (existingVerified) 100 else it.progressPercent
+                    progressPercent = if (existingVerified) 100 else it.progressPercent,
+                    downloadedBytes = if (existingVerified && existingFile != null) existingFile.length() else it.downloadedBytes,
+                    totalBytes = if (existingVerified && existingFile != null) existingFile.length() else it.totalBytes
                 )
             }
 
@@ -184,7 +244,7 @@ class ApkUpdateManager(
                 latestState.autoDownloadEnabled &&
                 latestState.downloadStatus in setOf(ApkDownloadStatus.IDLE, ApkDownloadStatus.FAILED)
             ) {
-                startDownload(rel)
+                startDownload(rel, autoInstallWhenReady = false)
             }
             response
         } catch (e: Exception) {
@@ -198,7 +258,10 @@ class ApkUpdateManager(
         }
     }
 
-    fun startDownload(release: AppUpdateReleaseInfo) {
+    fun startDownload(
+        release: AppUpdateReleaseInfo,
+        autoInstallWhenReady: Boolean = true
+    ) {
         if (!release.packageName.isNullOrBlank() && release.packageName != context.packageName) {
             _state.update {
                 it.copy(
@@ -217,20 +280,36 @@ class ApkUpdateManager(
             }
             return
         }
-        val dm = downloadManager
-        if (dm == null) {
-            _state.update {
-                it.copy(
-                    downloadStatus = ApkDownloadStatus.FAILED,
-                    errorMessage = "Android DownloadManager service is unavailable."
-                )
+
+        // If already downloaded & verified on disk for this release, trigger verify/install immediately!
+        val existingTarget = apkTargetFile(release.versionCode)
+        if (existingTarget != null && existingTarget.exists() && existingTarget.length() > 0L) {
+            val fileKey = buildVerifiedKey(existingTarget, release.versionCode)
+            if (cachedVerifiedApkKey == fileKey) {
+                _state.update {
+                    it.copy(
+                        downloadStatus = ApkDownloadStatus.READY_TO_INSTALL,
+                        verifiedApkFile = existingTarget,
+                        progressPercent = 100,
+                        downloadedBytes = existingTarget.length(),
+                        totalBytes = existingTarget.length(),
+                        speedBytesPerSec = 0L,
+                        errorMessage = null,
+                        needsUnknownSourcesPermission = !canInstallUnknownApps(),
+                        pendingAutoInstallPrompt = autoInstallWhenReady
+                    )
+                }
+                return
             }
-            return
         }
 
-        scope.launch {
+        downloadJob?.cancel()
+        runCatching { activeHttpCall?.cancel() }
+
+        downloadJob = scope.launch {
             val targetFile = apkTargetFile(release.versionCode)
-            if (targetFile == null) {
+            val partFile = apkPartFile(release.versionCode)
+            if (targetFile == null || partFile == null) {
                 _state.update {
                     it.copy(
                         downloadStatus = ApkDownloadStatus.FAILED,
@@ -240,86 +319,183 @@ class ApkUpdateManager(
                 return@launch
             }
 
-            cleanupUnusedApks(keepVersionCode = null)
-            if (targetFile.exists()) {
-                runCatching { targetFile.delete() }
-            }
+            cleanupUnusedApks(keepVersionCode = release.versionCode)
 
-            val existing = sessionStore.loadActiveUpdateDownload()
-            if (existing != null) {
-                runCatching { dm.remove(existing.first) }
-                sessionStore.clearActiveUpdateDownload()
-            }
-
-            val request = try {
-                DownloadManager.Request(Uri.parse(release.apkUrl))
-                    .setTitle("ZULVAZA Seller Center v${release.versionName}")
-                    .setDescription("Downloading ZULVAZA Seller Center app update")
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                    .setMimeType("application/vnd.android.package-archive")
-                    .setAllowedOverMetered(true)
-                    .setAllowedOverRoaming(true)
-                    .setDestinationInExternalFilesDir(
-                        context,
-                        Environment.DIRECTORY_DOWNLOADS,
-                        apkFileName(release.versionCode)
-                    )
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        downloadStatus = ApkDownloadStatus.FAILED,
-                        errorMessage = e.message ?: "Invalid download URL"
-                    )
-                }
-                return@launch
-            }
-
-            val downloadId = runCatching { dm.enqueue(request) }.getOrElse { err ->
-                _state.update {
-                    it.copy(
-                        downloadStatus = ApkDownloadStatus.FAILED,
-                        errorMessage = err.message ?: "Unable to start download"
-                    )
-                }
-                return@launch
-            }
-
-            activeDownloadId = downloadId
-            sessionStore.saveActiveUpdateDownload(downloadId, release.versionCode)
+            val existingPartBytes = if (partFile.exists()) partFile.length().coerceAtLeast(0L) else 0L
             _state.update {
                 it.copy(
                     downloadStatus = ApkDownloadStatus.DOWNLOADING,
                     progressPercent = 0,
-                    downloadedBytes = 0L,
+                    downloadedBytes = existingPartBytes,
                     totalBytes = 0L,
+                    speedBytesPerSec = 0L,
                     verifiedApkFile = null,
-                    errorMessage = null
+                    errorMessage = null,
+                    pendingAutoInstallPrompt = false
                 )
             }
-            startPollingDownload(downloadId, release.versionCode)
+
+            try {
+                streamApkWithResume(
+                    url = release.apkUrl,
+                    partFile = partFile,
+                    targetFile = targetFile,
+                    existingPartBytes = existingPartBytes
+                )
+                coroutineContext.ensureActive()
+                verifyApkAndPrepareInstall(
+                    file = targetFile,
+                    expectedVersionCode = release.versionCode,
+                    autoInstallWhenReady = autoInstallWhenReady
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        downloadStatus = ApkDownloadStatus.FAILED,
+                        speedBytesPerSec = 0L,
+                        errorMessage = e.message?.takeIf { msg -> msg.isNotBlank() }
+                            ?: "Update download failed. Check connection and retry.",
+                        pendingAutoInstallPrompt = false
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun streamApkWithResume(
+        url: String,
+        partFile: File,
+        targetFile: File,
+        existingPartBytes: Long
+    ) {
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*")
+        if (existingPartBytes > 0L) {
+            requestBuilder.header("Range", "bytes=$existingPartBytes-")
+        }
+
+        val call = downloadHttpClient.newCall(requestBuilder.build())
+        activeHttpCall = call
+        try {
+            call.execute().use { response ->
+                // If server does not accept resume range (416), discard partial & restart cleanly
+                if (response.code == 416 && existingPartBytes > 0L) {
+                    runCatching { partFile.delete() }
+                    response.close()
+                    streamApkWithResume(url, partFile, targetFile, existingPartBytes = 0L)
+                    return
+                }
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("Server returned HTTP ${response.code} while downloading update.")
+                }
+
+                val body = response.body
+                    ?: throw IllegalStateException("Empty download response from update server.")
+
+                val isResuming = response.code == 206 && existingPartBytes > 0L
+                val resumeOffset = if (isResuming) existingPartBytes else 0L
+                val remainingLength = body.contentLength()
+                val totalExpectedBytes = if (remainingLength > 0L) resumeOffset + remainingLength else 0L
+
+                if (!isResuming && partFile.exists()) {
+                    runCatching { partFile.delete() }
+                }
+
+                var downloaded = resumeOffset
+                val startMs = SystemClock.elapsedRealtime()
+                var lastUiUpdateMs = 0L
+                var lastUiPercent = -1
+                var bytesSinceStart = 0L
+                val buffer = ByteArray(STREAM_BUFFER_BYTES)
+
+                body.byteStream().use { input ->
+                    BufferedOutputStream(
+                        FileOutputStream(partFile, isResuming),
+                        STREAM_BUFFER_BYTES
+                    ).use { output ->
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            bytesSinceStart += read
+
+                            val nowMs = SystemClock.elapsedRealtime()
+                            val pct = if (totalExpectedBytes > 0L) {
+                                ((downloaded * 100L) / totalExpectedBytes).toInt().coerceIn(0, 99)
+                            } else {
+                                0
+                            }
+                            if (nowMs - lastUiUpdateMs >= PROGRESS_EMIT_INTERVAL_MS ||
+                                (pct > lastUiPercent && nowMs - lastUiUpdateMs >= 80L)
+                            ) {
+                                val elapsedSec = ((nowMs - startMs).coerceAtLeast(250L)) / 1000.0
+                                val speed = (bytesSinceStart / elapsedSec).toLong().coerceAtLeast(0L)
+                                lastUiUpdateMs = nowMs
+                                lastUiPercent = pct
+                                _state.update {
+                                    it.copy(
+                                        downloadStatus = ApkDownloadStatus.DOWNLOADING,
+                                        progressPercent = pct,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = totalExpectedBytes,
+                                        speedBytesPerSec = speed,
+                                        errorMessage = null
+                                    )
+                                }
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (!partFile.exists() || partFile.length() <= 0L) {
+                    throw IllegalStateException("Downloaded APK file is empty.")
+                }
+
+                if (targetFile.exists()) {
+                    runCatching { targetFile.delete() }
+                }
+                if (!partFile.renameTo(targetFile)) {
+                    partFile.copyTo(targetFile, overwrite = true)
+                    runCatching { partFile.delete() }
+                }
+            }
+        } finally {
+            activeHttpCall = null
         }
     }
 
     fun cancelDownload() {
-        pollJob?.cancel()
-        pollJob = null
+        downloadJob?.cancel()
+        downloadJob = null
+        runCatching { activeHttpCall?.cancel() }
+        activeHttpCall = null
         scope.launch {
-            val active = sessionStore.loadActiveUpdateDownload()
-            val targetId = active?.first ?: activeDownloadId
-            if (targetId > 0L) {
-                runCatching { downloadManager?.remove(targetId) }
+            val legacy = sessionStore.loadActiveUpdateDownload()
+            if (legacy != null) {
+                runCatching {
+                    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                    dm?.remove(legacy.first)
+                }
+                sessionStore.clearActiveUpdateDownload()
             }
-            activeDownloadId = -1L
-            sessionStore.clearActiveUpdateDownload()
             cleanupUnusedApks(keepVersionCode = null)
+            cachedVerifiedApkKey = null
             _state.update {
                 it.copy(
                     downloadStatus = ApkDownloadStatus.IDLE,
                     progressPercent = 0,
                     downloadedBytes = 0L,
                     totalBytes = 0L,
+                    speedBytesPerSec = 0L,
                     verifiedApkFile = null,
-                    errorMessage = null
+                    errorMessage = null,
+                    pendingAutoInstallPrompt = false
                 )
             }
         }
@@ -327,15 +503,35 @@ class ApkUpdateManager(
 
     suspend fun retryDownload(accessToken: String? = null) {
         val currentRelease = _state.value.release
-        val refreshed = refreshMetadata(accessToken)
+        val refreshed = refreshMetadata(accessToken, force = true)
         val releaseToDownload = refreshed?.release?.takeIf { refreshed.updateAvailable } ?: currentRelease
         if (releaseToDownload != null) {
-            startDownload(releaseToDownload)
+            startDownload(releaseToDownload, autoInstallWhenReady = true)
         }
     }
 
-    fun refreshInstallPermissionState() {
-        _state.update { it.copy(needsUnknownSourcesPermission = !canInstallUnknownApps()) }
+    fun refreshInstallPermissionState(activityContext: Context? = null) {
+        val canInstall = canInstallUnknownApps()
+        val prevState = _state.value
+        val shouldResumeAutoInstall = canInstall &&
+            prevState.needsUnknownSourcesPermission &&
+            prevState.downloadStatus == ApkDownloadStatus.READY_TO_INSTALL &&
+            prevState.verifiedApkFile?.exists() == true
+        _state.update {
+            it.copy(
+                needsUnknownSourcesPermission = !canInstall,
+                pendingAutoInstallPrompt = it.pendingAutoInstallPrompt || shouldResumeAutoInstall
+            )
+        }
+        if (shouldResumeAutoInstall && activityContext != null) {
+            consumeAutoInstallPrompt(activityContext)
+        }
+    }
+
+    fun consumeAutoInstallPrompt(activityContext: Context): Boolean {
+        if (!_state.value.pendingAutoInstallPrompt) return false
+        _state.update { it.copy(pendingAutoInstallPrompt = false) }
+        return launchInstaller(activityContext)
     }
 
     fun launchInstaller(activityContext: Context): Boolean {
@@ -352,7 +548,12 @@ class ApkUpdateManager(
         }
 
         if (!canInstallUnknownApps()) {
-            _state.update { it.copy(needsUnknownSourcesPermission = true) }
+            _state.update {
+                it.copy(
+                    needsUnknownSourcesPermission = true,
+                    pendingAutoInstallPrompt = true
+                )
+            }
             val permIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -365,7 +566,12 @@ class ApkUpdateManager(
             return false
         }
 
-        _state.update { it.copy(needsUnknownSourcesPermission = false) }
+        _state.update {
+            it.copy(
+                needsUnknownSourcesPermission = false,
+                pendingAutoInstallPrompt = false
+            )
+        }
         val apkUri = runCatching {
             FileProvider.getUriForFile(
                 activityContext,
@@ -399,132 +605,54 @@ class ApkUpdateManager(
             runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
     }
 
-    private fun startPollingDownload(downloadId: Long, expectedVersionCode: Int) {
-        pollJob?.cancel()
-        pollJob = scope.launch {
-            val dm = downloadManager ?: return@launch
-            while (true) {
-                val query = DownloadManager.Query().setFilterById(downloadId)
-                var status = -1
-                var reason = 0
-                var downloaded = 0L
-                var total = 0L
-                val found = runCatching {
-                    dm.query(query)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val statusCol = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                            val reasonCol = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
-                            val downloadedCol = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                            val totalCol = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                            if (statusCol >= 0) status = cursor.getInt(statusCol)
-                            if (reasonCol >= 0) reason = cursor.getInt(reasonCol)
-                            if (downloadedCol >= 0) downloaded = cursor.getLong(downloadedCol)
-                            if (totalCol >= 0) total = cursor.getLong(totalCol)
-                            true
-                        } else false
-                    } ?: false
-                }.getOrDefault(false)
-
-                if (!found) {
-                    sessionStore.clearActiveUpdateDownload()
-                    activeDownloadId = -1L
-                    _state.update {
-                        it.copy(
-                            downloadStatus = ApkDownloadStatus.IDLE,
-                            progressPercent = 0,
-                            downloadedBytes = 0L,
-                            totalBytes = 0L
-                        )
-                    }
-                    break
-                }
-
-                val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
-                when (status) {
-                    DownloadManager.STATUS_RUNNING,
-                    DownloadManager.STATUS_PENDING -> {
-                        _state.update {
-                            it.copy(
-                                downloadStatus = ApkDownloadStatus.DOWNLOADING,
-                                progressPercent = pct,
-                                downloadedBytes = downloaded,
-                                totalBytes = total,
-                                errorMessage = null
-                            )
-                        }
-                    }
-                    DownloadManager.STATUS_PAUSED -> {
-                        _state.update {
-                            it.copy(
-                                downloadStatus = ApkDownloadStatus.PAUSED,
-                                progressPercent = pct,
-                                downloadedBytes = downloaded,
-                                totalBytes = total,
-                                errorMessage = "Download paused — waiting for network"
-                            )
-                        }
-                    }
-                    DownloadManager.STATUS_SUCCESSFUL -> {
-                        sessionStore.clearActiveUpdateDownload()
-                        activeDownloadId = -1L
-                        val targetFile = apkTargetFile(expectedVersionCode)
-                        if (targetFile == null || !targetFile.exists()) {
-                            _state.update {
-                                it.copy(
-                                    downloadStatus = ApkDownloadStatus.FAILED,
-                                    errorMessage = "Downloaded APK file could not be accessed."
-                                )
-                            }
-                        } else {
-                            verifyApkAndPrepareInstall(targetFile, expectedVersionCode)
-                        }
-                        break
-                    }
-                    DownloadManager.STATUS_FAILED -> {
-                        sessionStore.clearActiveUpdateDownload()
-                        activeDownloadId = -1L
-                        _state.update {
-                            it.copy(
-                                downloadStatus = ApkDownloadStatus.FAILED,
-                                errorMessage = mapDownloadErrorReason(reason)
-                            )
-                        }
-                        break
-                    }
-                }
-                delay(450L)
-            }
-        }
-    }
-
-    private suspend fun verifyApkAndPrepareInstall(file: File, expectedVersionCode: Int) = withContext(Dispatchers.IO) {
+    private suspend fun verifyApkAndPrepareInstall(
+        file: File,
+        expectedVersionCode: Int,
+        autoInstallWhenReady: Boolean
+    ) = withContext(Dispatchers.IO) {
         _state.update {
             it.copy(
                 downloadStatus = ApkDownloadStatus.VERIFYING,
                 progressPercent = 100,
+                downloadedBytes = file.length(),
+                totalBytes = file.length(),
+                speedBytesPerSec = 0L,
                 errorMessage = null
             )
         }
         val failureReason = verifyArchiveFile(file, expectedVersionCode)
         if (failureReason != null) {
+            cachedVerifiedApkKey = null
             runCatching { file.delete() }
             _state.update {
                 it.copy(
                     downloadStatus = ApkDownloadStatus.FAILED,
                     verifiedApkFile = null,
-                    errorMessage = failureReason
+                    errorMessage = failureReason,
+                    pendingAutoInstallPrompt = false
                 )
             }
         } else {
+            cachedVerifiedApkKey = buildVerifiedKey(file, expectedVersionCode)
             _state.update {
                 it.copy(
                     downloadStatus = ApkDownloadStatus.READY_TO_INSTALL,
                     verifiedApkFile = file,
                     errorMessage = null,
-                    needsUnknownSourcesPermission = !canInstallUnknownApps()
+                    needsUnknownSourcesPermission = !canInstallUnknownApps(),
+                    pendingAutoInstallPrompt = autoInstallWhenReady
                 )
             }
         }
+    }
+
+    private fun ensureInstalledIdentity(): Pair<Long, Set<String>>? {
+        cachedInstalledIdentity?.let { return it }
+        val installedInfo = getInstalledPackageInfoCompat(context.packageManager, context.packageName)
+            ?: return null
+        val verCode = PackageInfoCompat.getLongVersionCode(installedInfo)
+        val digests = extractSigningCertSha256Digests(installedInfo)
+        return (verCode to digests).also { cachedInstalledIdentity = it }
     }
 
     private fun verifyArchiveFile(file: File, expectedVersionCode: Int): String? {
@@ -535,17 +663,17 @@ class ApkUpdateManager(
         val archiveInfo = getPackageArchiveInfoCompat(pm, file.absolutePath)
             ?: return "Downloaded file is not a valid Android APK archive."
 
-        val installedInfo = getInstalledPackageInfoCompat(pm, context.packageName)
+        val installedIdentity = ensureInstalledIdentity()
             ?: return "Unable to inspect currently installed ZULVAZA Seller Center signature."
 
         val archiveVersionCode = PackageInfoCompat.getLongVersionCode(archiveInfo)
-        val installedVersionCode = PackageInfoCompat.getLongVersionCode(installedInfo)
+        val installedVersionCode = installedIdentity.first
         if (expectedVersionCode > 0 && archiveVersionCode < expectedVersionCode.toLong()) {
             return "Downloaded APK version ($archiveVersionCode) does not match expected release ($expectedVersionCode)."
         }
 
         val archiveDigests = extractSigningCertSha256Digests(archiveInfo)
-        val installedDigests = extractSigningCertSha256Digests(installedInfo)
+        val installedDigests = installedIdentity.second
 
         return validateApkArchiveMetadata(
             archivePackageName = archiveInfo.packageName,
@@ -615,7 +743,16 @@ class ApkUpdateManager(
         }.toSet()
     }
 
+    private fun buildVerifiedKey(file: File, versionCode: Int): String =
+        "${file.absolutePath}:$versionCode:${file.length()}:${file.lastModified()}"
+
     private fun apkFileName(versionCode: Int): String = "zulvaza-seller-v$versionCode.apk"
+
+    private fun apkPartFile(versionCode: Int): File? {
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return null
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "zulvaza-seller-v$versionCode.apk.part")
+    }
 
     private fun apkTargetFile(versionCode: Int): File? {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return null
@@ -625,30 +762,25 @@ class ApkUpdateManager(
 
     private fun cleanupUnusedApks(keepVersionCode: Int?) {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
-        val keepName = keepVersionCode?.let { apkFileName(it) }
+        val keepApkName = keepVersionCode?.let { apkFileName(it) }
+        val keepPartName = keepVersionCode?.let { "zulvaza-seller-v$it.apk.part" }
         dir.listFiles()?.forEach { file ->
             if (file.isFile &&
                 file.name.startsWith("zulvaza-seller-v") &&
-                file.name.endsWith(".apk") &&
-                file.name != keepName
+                (file.name.endsWith(".apk") || file.name.endsWith(".apk.part")) &&
+                file.name != keepApkName &&
+                file.name != keepPartName
             ) {
                 runCatching { file.delete() }
             }
         }
     }
 
-    private fun mapDownloadErrorReason(reason: Int): String {
-        return when (reason) {
-            DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Not enough storage space to download update."
-            DownloadManager.ERROR_CANNOT_RESUME -> "Download interrupted and could not resume. Retry."
-            DownloadManager.ERROR_HTTP_DATA_ERROR,
-            DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Server returned an invalid update file response."
-            DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Download failed due to too many redirects."
-            else -> "Update download failed. Check connection and retry."
-        }
-    }
-
     companion object {
+        private const val STREAM_BUFFER_BYTES = 65_536
+        private const val PROGRESS_EMIT_INTERVAL_MS = 160L
+        private const val CHECK_DEBOUNCE_MS = 25_000L
+
         fun validateApkArchiveMetadata(
             archivePackageName: String?,
             expectedPackageName: String,

@@ -34,12 +34,19 @@ class ExampleRobolectricTest {
 
     assertFalse(store.hasAppPin())
     assertFalse(store.isAppPinEnabled())
+    assertFalse(store.isAppBiometricEnabled())
 
-    store.setAppPin("48291", enabled = true)
+    store.setAppPin("48291", enabled = true, biometricEnabled = true)
     assertTrue(store.hasAppPin())
     assertTrue(store.isAppPinEnabled())
+    assertTrue(store.isAppBiometricEnabled())
     assertTrue(store.verifyAppPin("48291"))
     assertFalse(store.verifyAppPin("12345"))
+
+    store.setAppBiometricEnabled(false)
+    assertFalse(store.isAppBiometricEnabled())
+    store.setAppBiometricEnabled(true)
+    assertTrue(store.isAppBiometricEnabled())
 
     store.setAppPinEnabled(false)
     assertTrue(store.hasAppPin())
@@ -48,7 +55,12 @@ class ExampleRobolectricTest {
     store.deleteAppPin()
     assertFalse(store.hasAppPin())
     assertFalse(store.isAppPinEnabled())
+    assertFalse(store.isAppBiometricEnabled())
     assertFalse(store.verifyAppPin("48291"))
+
+    // Biometric availability check never throws on Robolectric / non-biometric devices
+    val avail = com.zulvaza.sellercenter.util.BiometricAuthHelper.checkAvailability(context)
+    assertTrue(avail in com.zulvaza.sellercenter.util.BiometricAvailability.entries)
   }
 
   @Test

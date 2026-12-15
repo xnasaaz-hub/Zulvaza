@@ -55,6 +55,8 @@ import com.zulvaza.sellercenter.data.remote.SupabaseRealtimeSessions
 import com.zulvaza.sellercenter.ui.theme.ThemeMode
 import com.zulvaza.sellercenter.util.ApkUpdateManager
 import com.zulvaza.sellercenter.util.ApkUpdateUiState
+import com.zulvaza.sellercenter.util.BiometricAuthHelper
+import com.zulvaza.sellercenter.util.BiometricAvailability
 import com.zulvaza.sellercenter.util.BiometricCryptoVault
 import com.zulvaza.sellercenter.util.CnicMatchValidationResult
 import com.zulvaza.sellercenter.util.CnicMatchValidator
@@ -183,7 +185,9 @@ data class SellerUiState(
     val hasAppPin: Boolean = false,
     val isAppPinEnabled: Boolean = false,
     val isAppLocked: Boolean = false,
-    val showPinSetupPrompt: Boolean = false
+    val showPinSetupPrompt: Boolean = false,
+    val biometricAvailability: BiometricAvailability = BiometricAvailability.UNAVAILABLE,
+    val isAppBiometricEnabled: Boolean = false
 ) {
     val unreadNotificationCount: Int
         get() = notifications.count { !it.isRead }
@@ -237,6 +241,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 val permsDone = sessionStore.isPermissionsPromptDone()
                 val pinExists = sessionStore.hasAppPin()
                 val pinEnabled = sessionStore.isAppPinEnabled()
+                val bioEnabled = sessionStore.isAppBiometricEnabled()
+                val bioAvail = BiometricAuthHelper.checkAvailability(application.applicationContext)
                 val vaultCount = withContext(Dispatchers.IO) {
                     BiometricCryptoVault.storedSlotCount(application.applicationContext)
                 }
@@ -245,6 +251,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         permissionsPromptCompleted = permsDone,
                         hasAppPin = pinExists,
                         isAppPinEnabled = pinEnabled,
+                        isAppBiometricEnabled = bioEnabled,
+                        biometricAvailability = bioAvail,
                         cnicOcrState = it.cnicOcrState.copy(encryptedVaultCount = vaultCount)
                     )
                 }
@@ -569,7 +577,17 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
             val pinLocked = runCatching { sessionStore.isAppPinEnabled() }.getOrDefault(false)
             if (pinLocked) {
-                _uiState.update { it.copy(isAppLocked = true, hasAppPin = true, isAppPinEnabled = true) }
+                val bioEnabled = runCatching { sessionStore.isAppBiometricEnabled() }.getOrDefault(false)
+                val bioAvail = BiometricAuthHelper.checkAvailability(getApplication())
+                _uiState.update {
+                    it.copy(
+                        isAppLocked = true,
+                        hasAppPin = true,
+                        isAppPinEnabled = true,
+                        isAppBiometricEnabled = bioEnabled,
+                        biometricAvailability = bioAvail
+                    )
+                }
             }
 
             val cached = runCatching { sessionStore.loadWorkspaceCache() }.getOrNull()
@@ -822,6 +840,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             sessionStore.saveWorkspaceCache(verification, store, products)
             val pinExists = sessionStore.hasAppPin()
             val pinEnabled = sessionStore.isAppPinEnabled()
+            val bioEnabled = sessionStore.isAppBiometricEnabled()
+            val bioAvail = BiometricAuthHelper.checkAvailability(getApplication())
             val pinOffered = sessionStore.wasPinSetupOffered(activeSession.userId)
             val shouldOfferPin = verification.status != VerificationStatus.UNSUBMITTED &&
                 !pinExists &&
@@ -839,6 +859,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     activeDevices = devices,
                     hasAppPin = pinExists,
                     isAppPinEnabled = pinEnabled,
+                    isAppBiometricEnabled = bioEnabled,
+                    biometricAvailability = bioAvail,
                     showPinSetupPrompt = shouldOfferPin,
                     isOnline = true,
                     isOfflineMode = false,
@@ -1519,6 +1541,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         sessionStore.clearSession()
         val pinExists = sessionStore.hasAppPin()
         val pinEnabled = sessionStore.isAppPinEnabled()
+        val bioEnabled = sessionStore.isAppBiometricEnabled()
+        val bioAvail = BiometricAuthHelper.checkAvailability(getApplication())
         _uiState.update {
             SellerUiState(
                 rootDestination = RootDestination.LOGIN,
@@ -1527,6 +1551,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 permissionsPromptCompleted = it.permissionsPromptCompleted,
                 hasAppPin = pinExists,
                 isAppPinEnabled = pinEnabled,
+                isAppBiometricEnabled = bioEnabled,
+                biometricAvailability = bioAvail,
                 isAppLocked = false
             )
         }
@@ -1579,6 +1605,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         isAppInForeground = true
         runCatching { NotificationHelper.ensureChannel(getApplication()) }
         runCatching { apkUpdateManager.refreshInstallPermissionState() }
+        refreshBiometricAvailability()
         val activeSession = _uiState.value.session ?: return
         viewModelScope.launch {
             runCatching {
@@ -1636,7 +1663,12 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ==================== 5-DIGIT APP LOCK PIN ====================
+    // ==================== 5-DIGIT APP LOCK PIN & BIOMETRICS ====================
+
+    fun refreshBiometricAvailability() {
+        val bioAvail = BiometricAuthHelper.checkAvailability(getApplication())
+        _uiState.update { it.copy(biometricAvailability = bioAvail) }
+    }
 
     suspend fun verifyCurrentAppPin(pin: String): Boolean {
         return sessionStore.verifyAppPin(pin)
@@ -1653,24 +1685,69 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setupAppPin(pin: String, onDone: (() -> Unit)? = null) {
+    fun unlockAppWithBiometric() {
+        _uiState.update { it.copy(isAppLocked = false) }
+    }
+
+    fun setupAppPin(
+        pin: String,
+        enableBiometric: Boolean = true,
+        onDone: (() -> Unit)? = null
+    ) {
         viewModelScope.launch {
             runCatching {
-                sessionStore.setAppPin(pin, enabled = true)
+                val bioAvail = BiometricAuthHelper.checkAvailability(getApplication())
+                val resolvedBio = enableBiometric && bioAvail == BiometricAvailability.READY
+                sessionStore.setAppPin(pin, enabled = true, biometricEnabled = resolvedBio)
                 _uiState.value.session?.userId?.let { sessionStore.markPinSetupOffered(it) }
                 _uiState.update {
                     it.copy(
                         hasAppPin = true,
                         isAppPinEnabled = true,
+                        isAppBiometricEnabled = resolvedBio,
+                        biometricAvailability = bioAvail,
                         isAppLocked = false,
                         showPinSetupPrompt = false
                     )
                 }
-                showToast("5-digit App Lock PIN enabled")
+                showToast(
+                    if (resolvedBio) "5-digit PIN & Fingerprint Unlock enabled"
+                    else "5-digit App Lock PIN enabled"
+                )
                 onDone?.invoke()
             }.onFailure { e ->
                 showToast(e.message ?: "Unable to save PIN", isError = true)
             }
+        }
+    }
+
+    fun setAppBiometricEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val bioAvail = BiometricAuthHelper.checkAvailability(getApplication())
+            if (enabled && bioAvail != BiometricAvailability.READY) {
+                _uiState.update { it.copy(biometricAvailability = bioAvail, isAppBiometricEnabled = false) }
+                showToast(
+                    if (bioAvail == BiometricAvailability.NOT_ENROLLED) {
+                        "Enroll a fingerprint or face lock in phone settings first"
+                    } else {
+                        "Biometric hardware is unavailable on this device"
+                    },
+                    isError = true
+                )
+                return@launch
+            }
+            if (!_uiState.value.hasAppPin) {
+                showToast("Set a 5-digit PIN first", isError = true)
+                return@launch
+            }
+            sessionStore.setAppBiometricEnabled(enabled)
+            _uiState.update {
+                it.copy(
+                    biometricAvailability = bioAvail,
+                    isAppBiometricEnabled = enabled
+                )
+            }
+            showToast(if (enabled) "Fingerprint / Biometric unlock enabled" else "Fingerprint / Biometric unlock disabled")
         }
     }
 
@@ -1717,6 +1794,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(
                     hasAppPin = false,
                     isAppPinEnabled = false,
+                    isAppBiometricEnabled = false,
                     isAppLocked = false
                 )
             }
@@ -2566,15 +2644,15 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     // ==================== APK UPDATES ====================
 
-    fun checkForAppUpdate() {
+    fun checkForAppUpdate(force: Boolean = false) {
         viewModelScope.launch {
-            apkUpdateManager.refreshMetadata(_uiState.value.session?.accessToken)
+            apkUpdateManager.refreshMetadata(_uiState.value.session?.accessToken, force = force)
         }
     }
 
     fun startAppUpdateDownload() {
         val rel = apkUpdateManager.state.value.release ?: return
-        apkUpdateManager.startDownload(rel)
+        apkUpdateManager.startDownload(rel, autoInstallWhenReady = true)
     }
 
     fun cancelAppUpdateDownload() {
@@ -2591,6 +2669,14 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             apkUpdateManager.setAutoDownloadEnabled(enabled)
         }
+    }
+
+    fun refreshUpdateInstallPermission(activityContext: android.content.Context) {
+        apkUpdateManager.refreshInstallPermissionState(activityContext)
+    }
+
+    fun consumeAutoInstallPrompt(activityContext: android.content.Context): Boolean {
+        return apkUpdateManager.consumeAutoInstallPrompt(activityContext)
     }
 
     fun installDownloadedAppUpdate(activityContext: android.content.Context): Boolean {

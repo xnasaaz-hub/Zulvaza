@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -69,14 +70,19 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
+import com.zulvaza.sellercenter.util.BiometricAuthHelper
+import com.zulvaza.sellercenter.util.BiometricAvailability
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -556,6 +562,7 @@ fun ZulvazaPinKeypad(
     onDigit: (Char) -> Unit,
     onBackspace: () -> Unit,
     enabled: Boolean = true,
+    leftAccessory: (@Composable (Modifier) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val rows = listOf(
@@ -589,7 +596,11 @@ fun ZulvazaPinKeypad(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)
         ) {
-            Spacer(modifier = Modifier.weight(1f))
+            if (leftAccessory != null) {
+                leftAccessory(Modifier.weight(1f))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
             PinKeyTile(
                 label = "0",
                 enabled = enabled,
@@ -652,11 +663,49 @@ private fun PinKeyTile(
 
 @Composable
 fun AppLockPinOverlay(
+    isBiometricEnabled: Boolean = false,
+    biometricAvailability: BiometricAvailability = BiometricAvailability.UNAVAILABLE,
     onVerifyPin: (String, (Boolean) -> Unit) -> Unit,
+    onBiometricUnlock: () -> Unit = {},
     onSignOutFallback: () -> Unit
 ) {
+    val context = LocalContext.current
+    val activity = remember(context) { context as? FragmentActivity }
+    val canUseBiometric = isBiometricEnabled &&
+        biometricAvailability == BiometricAvailability.READY &&
+        activity != null
+
     var pin by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
+    var biometricNotice by remember { mutableStateOf<String?>(null) }
+    var autoPromptTriggered by remember { mutableStateOf(false) }
+
+    val triggerBiometricPrompt = {
+        val host = activity
+        if (host != null && canUseBiometric) {
+            biometricNotice = null
+            BiometricAuthHelper.showUnlockPrompt(
+                activity = host,
+                onSuccess = {
+                    biometricNotice = null
+                    onBiometricUnlock()
+                },
+                onCancelOrUsePin = {
+                    // User canceled or tapped "Use 5-Digit PIN" — stay on PIN screen seamlessly.
+                },
+                onError = { msg ->
+                    biometricNotice = msg
+                }
+            )
+        }
+    }
+
+    LaunchedEffect(canUseBiometric) {
+        if (canUseBiometric && !autoPromptTriggered) {
+            autoPromptTriggered = true
+            triggerBiometricPrompt()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -694,7 +743,11 @@ fun AppLockPinOverlay(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Enter your 5-digit PIN to unlock Seller Center",
+                text = if (canUseBiometric) {
+                    "Enter your 5-digit PIN or tap fingerprint to unlock"
+                } else {
+                    "Enter your 5-digit PIN to unlock Seller Center"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -702,15 +755,27 @@ fun AppLockPinOverlay(
             Spacer(modifier = Modifier.height(22.dp))
             PinDotsRow(enteredLength = pin.length, isError = isError)
             Spacer(modifier = Modifier.height(10.dp))
-            if (isError) {
-                Text(
-                    text = "Incorrect PIN — try again",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ErrorRed,
-                    fontWeight = FontWeight.SemiBold
-                )
-            } else {
-                Spacer(modifier = Modifier.height(16.dp))
+            when {
+                isError -> {
+                    Text(
+                        text = "Incorrect PIN — try again",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ErrorRed,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                !biometricNotice.isNullOrBlank() -> {
+                    Text(
+                        text = biometricNotice.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ErrorRed,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                else -> {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
         }
 
@@ -719,6 +784,7 @@ fun AppLockPinOverlay(
                 onDigit = { digit ->
                     if (pin.length < 5) {
                         isError = false
+                        biometricNotice = null
                         val next = pin + digit
                         pin = next
                         if (next.length == 5) {
@@ -736,6 +802,31 @@ fun AppLockPinOverlay(
                         isError = false
                         pin = pin.dropLast(1)
                     }
+                },
+                leftAccessory = if (canUseBiometric) {
+                    { tileModifier ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = ZulvazaOrange.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.45f)),
+                            modifier = tileModifier
+                                .height(60.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { triggerBiometricPrompt() }
+                                .testTag("pin_key_fingerprint")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Fingerprint,
+                                    contentDescription = "Unlock with fingerprint",
+                                    tint = ZulvazaOrange,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
                 }
             )
             Spacer(modifier = Modifier.height(16.dp))
@@ -751,7 +842,10 @@ fun PinSetupModal(
     title: String = "Set 5-Digit Security PIN",
     subtitle: String = "Protect your seller account when opening ZULVAZA Seller Center.",
     allowSkip: Boolean = true,
-    onCompleted: (String) -> Unit,
+    biometricAvailability: BiometricAvailability = BiometricAvailability.UNAVAILABLE,
+    initialBiometricEnabled: Boolean = biometricAvailability == BiometricAvailability.READY,
+    onOpenBiometricSettings: () -> Unit = {},
+    onCompleted: (String, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     BackHandler { onDismiss() }
@@ -759,6 +853,11 @@ fun PinSetupModal(
     var confirmPin by remember { mutableStateOf("") }
     var stepConfirm by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var enableBiometric by remember(biometricAvailability, initialBiometricEnabled) {
+        mutableStateOf(
+            biometricAvailability == BiometricAvailability.READY && initialBiometricEnabled
+        )
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -815,10 +914,67 @@ fun PinSetupModal(
                         fontWeight = FontWeight.SemiBold
                     )
                 } else {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                if (biometricAvailability != BiometricAvailability.UNAVAILABLE) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 310.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Fingerprint,
+                                contentDescription = null,
+                                tint = ZulvazaOrange,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Fingerprint / Biometric Unlock",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (biometricAvailability == BiometricAvailability.READY) {
+                                        "Auto-prompt when opening app"
+                                    } else {
+                                        "Add a fingerprint in phone settings"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (biometricAvailability == BiometricAvailability.READY) {
+                                Switch(
+                                    checked = enableBiometric,
+                                    onCheckedChange = { enableBiometric = it },
+                                    modifier = Modifier.testTag("pin_setup_biometric_switch")
+                                )
+                            } else {
+                                TextButton(onClick = onOpenBiometricSettings) {
+                                    Text("Enable")
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                } else {
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
                 ZulvazaPinKeypad(
                     onDigit = { digit ->
                         errorMsg = null
@@ -835,7 +991,10 @@ fun PinSetupModal(
                                 confirmPin += digit
                                 if (confirmPin.length == 5) {
                                     if (confirmPin == firstPin) {
-                                        onCompleted(firstPin)
+                                        onCompleted(
+                                            firstPin,
+                                            enableBiometric && biometricAvailability == BiometricAvailability.READY
+                                        )
                                     } else {
                                         errorMsg = "PINs did not match. Enter PIN again."
                                         firstPin = ""
@@ -855,7 +1014,7 @@ fun PinSetupModal(
                         }
                     }
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween

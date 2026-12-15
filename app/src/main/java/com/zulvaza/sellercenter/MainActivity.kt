@@ -5,13 +5,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -118,12 +118,14 @@ import com.zulvaza.sellercenter.ui.theme.SuccessGreen
 import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
 import com.zulvaza.sellercenter.ui.theme.ZulvazaSellerTheme
 import com.zulvaza.sellercenter.util.ApkUpdateUiState
+import com.zulvaza.sellercenter.util.BiometricAuthHelper
+import com.zulvaza.sellercenter.util.BiometricAvailability
 import com.zulvaza.sellercenter.util.Formatters
 import com.zulvaza.sellercenter.util.NotificationHelper
 import com.zulvaza.sellercenter.util.configureAppCheck
 import kotlinx.coroutines.delay
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val viewModel: SellerViewModel by viewModels()
 
@@ -212,6 +214,7 @@ class MainActivity : ComponentActivity() {
                 val prevReady = systemNotificationsReady
                 val nowReady = NotificationHelper.areSystemNotificationsReady(rootContext)
                 systemNotificationsReady = nowReady
+                viewModel.refreshUpdateInstallPermission(rootContext)
                 viewModel.onAppForegrounded()
                 if (!prevReady && nowReady && state.session != null) {
                     viewModel.onNotificationPermissionGranted()
@@ -470,15 +473,24 @@ private fun MainSellerShell(
         }
     }
 
+    LaunchedEffect(updateState.pendingAutoInstallPrompt) {
+        if (updateState.pendingAutoInstallPrompt) {
+            viewModel.consumeAutoInstallPrompt(context)
+        }
+    }
+
     BackHandler(enabled = state.activeTab != MainTab.HOME) {
         viewModel.selectTab(MainTab.HOME)
     }
 
     if (state.isAppLocked) {
         AppLockPinOverlay(
+            isBiometricEnabled = state.isAppBiometricEnabled,
+            biometricAvailability = state.biometricAvailability,
             onVerifyPin = { entered, onResult ->
                 viewModel.unlockAppWithPin(entered) { onResult(false) }
             },
+            onBiometricUnlock = viewModel::unlockAppWithBiometric,
             onSignOutFallback = viewModel::signOut
         )
         return
@@ -487,7 +499,10 @@ private fun MainSellerShell(
     if (state.showPinSetupPrompt) {
         PinSetupModal(
             allowSkip = true,
-            onCompleted = { pin -> viewModel.setupAppPin(pin) },
+            biometricAvailability = state.biometricAvailability,
+            initialBiometricEnabled = state.biometricAvailability == BiometricAvailability.READY,
+            onOpenBiometricSettings = { BiometricAuthHelper.openBiometricEnrollSettings(context) },
+            onCompleted = { pin, bioEnabled -> viewModel.setupAppPin(pin, enableBiometric = bioEnabled) },
             onDismiss = viewModel::dismissPinSetupPrompt
         )
     }
@@ -599,6 +614,8 @@ private fun MainSellerShell(
                 activeDevices = state.activeDevices,
                 hasAppPin = state.hasAppPin,
                 isAppPinEnabled = state.isAppPinEnabled,
+                isAppBiometricEnabled = state.isAppBiometricEnabled,
+                biometricAvailability = state.biometricAvailability,
                 isBusy = state.isBusy,
                 isDevicesRefreshing = state.isDevicesRefreshing,
                 initialSubScreen = settingsInitialSubScreen,
@@ -609,8 +626,11 @@ private fun MainSellerShell(
                     showSettings = false
                     viewModel.openVerificationEditor()
                 },
-                onSetupAppPin = { pin, onDone -> viewModel.setupAppPin(pin, onDone) },
+                onSetupAppPin = { pin, bioEnabled, onDone ->
+                    viewModel.setupAppPin(pin, enableBiometric = bioEnabled, onDone = onDone)
+                },
                 onToggleAppPinWithCurrentPin = viewModel::toggleAppPinWithCurrentPin,
+                onToggleAppBiometric = viewModel::setAppBiometricEnabled,
                 onDeleteAppPinWithCurrentPin = viewModel::deleteAppPinWithCurrentPin,
                 onRequestPasswordOtp = viewModel::requestPasswordChangeOtp,
                 onConfirmPasswordChange = viewModel::confirmPasswordChangeWithOtp,
@@ -621,7 +641,7 @@ private fun MainSellerShell(
                 onRefreshDevices = viewModel::refreshActiveDevices,
                 onRemoveDevice = viewModel::removeDeviceSession,
                 updateState = updateState,
-                onCheckForUpdate = viewModel::checkForAppUpdate,
+                onCheckForUpdate = { force -> viewModel.checkForAppUpdate(force) },
                 onDownloadUpdate = viewModel::startAppUpdateDownload,
                 onCancelUpdateDownload = viewModel::cancelAppUpdateDownload,
                 onRetryUpdateDownload = viewModel::retryAppUpdateDownload,

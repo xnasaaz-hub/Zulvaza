@@ -56,6 +56,7 @@ class SessionStore(private val context: Context) {
         val PERMISSIONS_PROMPT_DONE = booleanPreferencesKey("permissions_prompt_done")
         val APP_PIN_HASH = stringPreferencesKey("app_pin_hash")
         val APP_PIN_ENABLED = booleanPreferencesKey("app_pin_enabled")
+        val APP_BIOMETRIC_ENABLED = booleanPreferencesKey("app_biometric_enabled")
         val PENDING_FCM_TOKEN = stringPreferencesKey("pending_fcm_token")
         val DEVICE_REGISTERED_FOR_PUSH = booleanPreferencesKey("device_registered_for_push")
         val AUTO_DOWNLOAD_UPDATES = booleanPreferencesKey("auto_download_updates")
@@ -313,12 +314,26 @@ class SessionStore(private val context: Context) {
         return enabled && !hash.isNullOrBlank()
     }
 
-    suspend fun setAppPin(pin: String, enabled: Boolean = true) {
+    suspend fun isAppBiometricEnabled(): Boolean {
+        val prefs = readPrefsSafely()
+        val hash = prefs[Keys.APP_PIN_HASH]
+        val bio = prefs[Keys.APP_BIOMETRIC_ENABLED] ?: false
+        return bio && !hash.isNullOrBlank()
+    }
+
+    suspend fun setAppPin(
+        pin: String,
+        enabled: Boolean = true,
+        biometricEnabled: Boolean? = null
+    ) {
         val clean = pin.filter { it.isDigit() }
         require(clean.length == 5) { "PIN must be 5 digits" }
         context.sellerDataStore.edit { prefs ->
             prefs[Keys.APP_PIN_HASH] = hashPin(clean)
             prefs[Keys.APP_PIN_ENABLED] = enabled
+            if (biometricEnabled != null) {
+                prefs[Keys.APP_BIOMETRIC_ENABLED] = biometricEnabled && enabled
+            }
         }
     }
 
@@ -336,10 +351,18 @@ class SessionStore(private val context: Context) {
         }
     }
 
+    suspend fun setAppBiometricEnabled(enabled: Boolean) {
+        safeEdit { prefs ->
+            val hasHash = !prefs[Keys.APP_PIN_HASH].isNullOrBlank()
+            prefs[Keys.APP_BIOMETRIC_ENABLED] = enabled && hasHash
+        }
+    }
+
     suspend fun deleteAppPin() {
         safeEdit { prefs ->
             prefs.remove(Keys.APP_PIN_HASH)
             prefs[Keys.APP_PIN_ENABLED] = false
+            prefs[Keys.APP_BIOMETRIC_ENABLED] = false
         }
     }
 
