@@ -49,6 +49,9 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/zulvaza_splash_orange" />
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr,face" />
 
         <service
             android:name=".service.ZulvazaFirebaseMessagingService"

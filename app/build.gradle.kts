@@ -71,6 +71,14 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  androidResources {
+    localeFilters += listOf("en", "ur")
+  }
+  packaging {
+    resources {
+      excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin")
+    }
+  }
 
   if (project.findProperty("mobileOnlyApk")?.toString()?.toBoolean() == true) {
     defaultConfig.ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -100,7 +108,7 @@ dependencies {
   implementation(libs.androidx.camera.lifecycle)
   implementation(libs.androidx.camera.view)
   implementation(libs.androidx.compose.material.icons.core)
-  implementation(libs.androidx.compose.material.icons.extended)
+  // implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)

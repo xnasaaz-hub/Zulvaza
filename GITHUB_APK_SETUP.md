@@ -1,38 +1,45 @@
-# GitHub APK Build & Signing Setup — Seller Center
+# GitHub APK Build, Signing & ZULVAZA Release Setup — Seller Center
 
-This project includes a GitHub Actions workflow at `.github/workflows/build-apk.yml` that runs unit tests, builds, and signs a single universal APK artifact on every push to `main` (GitHub Releases disabled).
+This repository uses two GitHub Actions workflows:
+- `.github/workflows/release-app.yml`: Runs tests, builds & verifies a single signed release APK (`com.zulvaza.sellercenter`), and publishes it automatically to ZULVAZA via `scripts/zulvaza_release.py` on **published GitHub releases** or **manual workflow dispatch**.
+- `.github/workflows/build-apk.yml`: CI artifact build workflow on branch pushes/PRs (no ZULVAZA publish secrets used).
 
-## 1. Current Signing Status
-- **Debug Fallback APK (`debug.keystore`)**: Built (`*-debug.apk`) using `debug.keystore.base64` only when release secrets are not configured.
-- **Release Signed APK (`my-upload-key.jks`)**: Built (`*-release.apk`) automatically with R8 shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) once your 3 signing secrets are added to GitHub (`upload` key alias).
+## 1. Required Android Signing Secrets (Existing Release Key Only)
 
-## 2. Create Your Release Signing Key (One-Time)
+`app/build.gradle.kts` reads your existing release keystore using:
+- Keystore path: `KEYSTORE_PATH` (decoded temporarily in CI outside `app/src/`, never committed)
+- Key alias: `upload`
+- Passwords: `STORE_PASSWORD` and `KEY_PASSWORD`
 
-### Option A: Directly Inside GitHub (No PC Required)
-1. Open your GitHub repository → **Actions** tab → **Generate Signing Key & Base64 File**.
-2. Click **Run workflow**, enter your store details (`CN`, `OU`, City, Province, Country) and choose a `store_password` & `key_password` (min 6 characters).
-3. Download the **`zulvaza-signing-key-files`** ZIP artifact — it contains `my-upload-key.jks`, `RELEASE_KEYSTORE_BASE64.txt`, and `HOW_TO_ADD_SECRETS_URDU.txt`.
-4. Keep `my-upload-key.jks` backed up safely outside the repo, copy `RELEASE_KEYSTORE_BASE64.txt` for Step 3 below, and delete that workflow run after downloading.
+Add these 3 **Repository Secrets** under **GitHub -> Settings -> Secrets and variables -> Actions -> Secrets**:
+1. `RELEASE_KEYSTORE_BASE64` — single-line Base64 of your **existing** `my-upload-key.jks`
+   - Linux/macOS: `base64 -w 0 my-upload-key.jks` (macOS: `base64 -i my-upload-key.jks | tr -d '\n'`)
+   - Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("my-upload-key.jks"))`
+2. `STORE_PASSWORD` — keystore password for `my-upload-key.jks`
+3. `KEY_PASSWORD` — key password for the `upload` alias
 
-### Option B: On Your Computer (with Java JDK installed)
-```bash
-keytool -genkeypair -v -keystore my-upload-key.jks \
-  -alias upload -keyalg RSA -keysize 2048 -validity 10000 \
-  -dname "CN=ZULVAZA, OU=ZULVAZA, O=ZULVAZA, L=Quetta, ST=Balochistan, C=PK"
-```
+> **Important:** Always reuse your existing release keystore so installed users of `com.zulvaza.sellercenter` can update cleanly. Do **not** generate a new keystore per release. (`generate-signing-key.yml` is strictly a one-time helper if no release key exists yet.)
 
-Convert the `.jks` file to a single-line Base64 string:
-- **Linux / macOS**: `base64 -w 0 my-upload-key.jks` (macOS: `base64 -i my-upload-key.jks | tr -d '\n'`)
-- **Windows PowerShell**: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("my-upload-key.jks"))`
+## 2. Required ZULVAZA Release Endpoint Config
 
-> Keep `my-upload-key.jks` and your passwords backed up safely outside the repo. Never commit `.jks` files to GitHub.
+Under **GitHub -> Settings -> Secrets and variables -> Actions**:
+1. **Secrets -> New repository secret**:
+   - `RELEASE_UPLOAD_SECRET` = token generated from ZULVAZA's secure form (separate from Android signing secrets).
+2. **Variables -> New repository variable**:
+   - `ZULVAZA_RELEASE_API_URL` = `https://sellercenter.zulvaza.com/api/public/app-release-upload`
+   *(If already saved under Secrets instead of Variables, the workflow also reads `secrets.ZULVAZA_RELEASE_API_URL`.)*
 
-## 3. Add 3 Secrets in GitHub
-Open your GitHub repository → **Settings → Secrets and variables → Actions → New repository secret**, and add:
-1. `RELEASE_KEYSTORE_BASE64` — the Base64 string from Step 2
-2. `STORE_PASSWORD` — your keystore password
-3. `KEY_PASSWORD` — your `upload` key password
+## 3. Manual Test Run & Safe Rerun Guide
 
-## 4. Automatic Versioning & Signed APK Artifacts
-1. Every push to `main` (or manual **Run workflow** in **Actions**) automatically increments `versionCode` and `versionName` (`1.3.<run_number>`) and uploads the signed universal APK as a workflow artifact (`zulvaza-seller-apk`). GitHub Releases are disabled.
-2. Firebase & ProGuard keep rules (`app/src/main/res/raw/keep.xml` and `app/proguard-rules.pro`) ensure Google Services configuration is preserved in shrunk release builds.
+### Manual Test Run (`workflow_dispatch`)
+1. Open **Actions -> ZULVAZA Seller Center Release -> Run workflow**.
+2. Fill in `release_notes` (max 4000 characters) and select `mandatory` (`false` for optional update, `true` for mandatory).
+3. Ensure the computed `versionCode` is strictly higher than all previously published ZULVAZA releases (you can also enter `override_version_code` if needed).
+4. Run the workflow. If unit tests, Python helper tests, `apksigner` signature check, or `aapt2` package/version checks fail, nothing is uploaded or published.
+
+### Safe Rerun Behavior
+- **Click "Re-run all jobs" (or "Re-run failed jobs")** on the same failed workflow run:
+  - `release_id` is a deterministic **UUIDv5** derived from repository + immutable GitHub release/run identity (`github.event.release.id` + `tag_name`, or `github.run_id`).
+  - `versionCode`, `release_notes`, and `mandatory` remain identical across reruns.
+  - Step A (`prepare`) exits cleanly if already published; Step B streams the APK with `x-upsert: false` and hands off to Step C (`publish`) without overwriting if the storage object already exists; Step C treats `already_published: true` as a safe retry.
+- Do **not** edit a published GitHub release's body to re-publish with the same ID (`release` triggers only on `published`). Create a new GitHub Release / new workflow run with a higher `versionCode` for subsequent updates.

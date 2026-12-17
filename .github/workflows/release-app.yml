@@ -1,0 +1,236 @@
+name: ZULVAZA Seller Center Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "Release notes shown for this update (max 4000 characters)"
+        required: true
+        type: string
+      mandatory:
+        description: "Require sellers to install this update (mandatory=true)"
+        required: false
+        default: false
+        type: boolean
+      override_version_code:
+        description: "Optional explicit integer versionCode (leave empty for automatic increment)"
+        required: false
+        default: ""
+        type: string
+      override_version_name:
+        description: "Optional explicit versionName (leave empty for automatic version)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seller-app-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish-apk:
+    name: Build, Verify & Publish Signed APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate release configuration and signing secrets
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_UPLOAD_SECRET: ${{ secrets.RELEASE_UPLOAD_SECRET }}
+          ZULVAZA_RELEASE_API_URL: ${{ vars.ZULVAZA_RELEASE_API_URL || secrets.ZULVAZA_RELEASE_API_URL }}
+        run: |
+          set +x
+          MISSING=""
+          for VAR_NAME in RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD RELEASE_UPLOAD_SECRET ZULVAZA_RELEASE_API_URL; do
+            VAL="${!VAR_NAME:-}"
+            if [ -z "$VAL" ]; then
+              MISSING="${MISSING} ${VAR_NAME}"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "ERROR: Missing required GitHub configuration:${MISSING}"
+            echo "Add Android signing secrets (RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) and RELEASE_UPLOAD_SECRET in Settings -> Secrets and variables -> Actions, and set ZULVAZA_RELEASE_API_URL."
+            exit 1
+          fi
+          case "$ZULVAZA_RELEASE_API_URL" in
+            https://*) ;;
+            *)
+              echo "ERROR: ZULVAZA_RELEASE_API_URL must start with https://"
+              exit 1
+              ;;
+          esac
+
+      - name: Set up Android SDK & build-tools 36.0.0
+        run: |
+          set +x
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_DIR"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+
+          SDKMANAGER_BIN="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER_BIN" ]; then
+            SDKMANAGER_BIN="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$SDKMANAGER_BIN" ] || [ ! -x "$SDKMANAGER_BIN" ]; then
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip" -o /tmp/cmdline-tools.zip
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-unpack
+            rm -rf "$SDK_DIR/cmdline-tools/latest"
+            mv /tmp/cmdline-unpack/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-unpack
+            SDKMANAGER_BIN="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "$(dirname "$SDKMANAGER_BIN")" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
+
+          { yes || true; } | "$SDKMANAGER_BIN" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+          { yes || true; } | "$SDKMANAGER_BIN" --sdk_root="$SDK_DIR" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          { yes || true; } | "$SDKMANAGER_BIN" --sdk_root="$SDK_DIR" --install "platforms;android-36.1" || true
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Restore debug keystore for unit tests & run test suites
+        run: |
+          set +x
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
+          chmod +x gradlew || true
+          ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+          python3 -m unittest discover -s scripts -p "test_*.py" -v
+
+      - name: Compute deterministic versionCode and versionName
+        id: app_ver
+        env:
+          INPUT_VER_CODE: ${{ inputs.override_version_code }}
+          INPUT_VER_NAME: ${{ inputs.override_version_name }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          set +x
+          RAW_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          RAW_CODE=$(grep -E 'versionCode\s*=.*\?:' app/build.gradle.kts | head -n1 | sed -E 's/.*\?:\s*([0-9]+).*/\1/')
+          if [ -z "$RAW_CODE" ]; then
+            RAW_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')
+          fi
+          if [ -z "$RAW_NAME" ]; then RAW_NAME="1.4.0"; fi
+          if [ -z "$RAW_CODE" ]; then RAW_CODE="29"; fi
+
+          MAJOR_MINOR=$(echo "$RAW_NAME" | awk -F. '{print $1"."$2}')
+          if [ -z "$MAJOR_MINOR" ] || [ "$MAJOR_MINOR" = "." ]; then MAJOR_MINOR="1.4"; fi
+
+          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+          if [ -n "$INPUT_VER_CODE" ]; then
+            case "$INPUT_VER_CODE" in
+              ''|*[!0-9]*)
+                echo "ERROR: override_version_code must be a positive integer."
+                exit 1
+                ;;
+            esac
+            VERSION_CODE="$INPUT_VER_CODE"
+          else
+            VERSION_CODE=$((RAW_CODE + RUN_NUM))
+          fi
+
+          if [ -n "$INPUT_VER_NAME" ]; then
+            VERSION_NAME="${INPUT_VER_NAME#v}"
+          elif [ "${{ github.event_name }}" = "release" ] && echo "${TAG_NAME#v}" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+            VERSION_NAME="${TAG_NAME#v}"
+          else
+            VERSION_NAME="${MAJOR_MINOR}.${RUN_NUM}"
+          fi
+
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Prepared version: v${VERSION_NAME} (versionCode=${VERSION_CODE})"
+
+      - name: Build signed release APK
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
+        run: |
+          set +x
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload >/dev/null
+
+          ./gradlew :app:assembleRelease \
+            -PmobileOnlyApk=true \
+            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
+            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
+            --no-daemon --stacktrace --console=plain
+
+          rm -f "$KEYSTORE_PATH"
+
+          APK_COUNT=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | wc -l)
+          if [ "$APK_COUNT" -ne 1 ]; then
+            echo "ERROR: Expected exactly 1 release APK, found $APK_COUNT."
+            exit 1
+          fi
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | head -n 1)
+          echo "apk_path=$RELEASE_APK" >> "$GITHUB_OUTPUT"
+          ls -lh "$RELEASE_APK"
+        id: build_apk
+
+      - name: Verify APK signature, package ID, versionCode, and upload to ZULVAZA
+        env:
+          RELEASE_UPLOAD_SECRET: ${{ secrets.RELEASE_UPLOAD_SECRET }}
+          ZULVAZA_RELEASE_API_URL: ${{ vars.ZULVAZA_RELEASE_API_URL || secrets.ZULVAZA_RELEASE_API_URL }}
+          EVENT_RELEASE_BODY: ${{ github.event.release.body }}
+          DISPATCH_RELEASE_NOTES: ${{ inputs.release_notes }}
+          DISPATCH_MANDATORY: ${{ inputs.mandatory }}
+        run: |
+          set +x
+          if [ "${{ github.event_name }}" = "release" ]; then
+            export INPUT_RELEASE_NOTES="$EVENT_RELEASE_BODY"
+            export INPUT_MANDATORY="false"
+          else
+            export INPUT_RELEASE_NOTES="$DISPATCH_RELEASE_NOTES"
+            export INPUT_MANDATORY="${DISPATCH_MANDATORY:-false}"
+          fi
+
+          python3 scripts/zulvaza_release.py \
+            --apk "${{ steps.build_apk.outputs.apk_path }}" \
+            --event "${{ github.event_name }}" \
+            --repository "${{ github.repository }}" \
+            --release-id-input "${{ github.event.release.id }}" \
+            --tag-name "${{ github.event.release.tag_name }}" \
+            --run-id "${{ github.run_id }}" \
+            --min-version-code "${{ steps.app_ver.outputs.version_code }}" \
+            --require-sdk-tools
+
+      - name: Cleanup temporary keystore files
+        if: always()
+        run: |
+          set +x
+          rm -f "${{ runner.temp }}/my-upload-key.jks" debug.keystore
