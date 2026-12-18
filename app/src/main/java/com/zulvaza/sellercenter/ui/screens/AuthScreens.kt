@@ -106,10 +106,10 @@ import com.zulvaza.sellercenter.util.Formatters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SellerCanvasBg = Color(0xFFF5F6FA)
-private val SellerHeadingInk = Color(0xFF111827)
-private val SellerMutedInk = Color(0xFF6B7280)
-private val SellerCardBorder = Color(0xFFE5E7EB)
+private val SellerCanvasBg = Color(0xFFF5F7FB)
+private val SellerHeadingInk = Color(0xFF0F172A)
+private val SellerMutedInk = Color(0xFF64748B)
+private val SellerCardBorder = Color(0xFFE3E8F2)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1311,39 +1311,48 @@ private fun AuthPageSwitchFooter(
     onClick: () -> Unit,
     testTag: String? = null
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, SellerCardBorder),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Text(
-            text = prompt,
-            style = MaterialTheme.typography.bodySmall,
-            color = SellerMutedInk
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = onClick,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.2.dp, ZulvazaOrange.copy(alpha = 0.7f)),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = Color.White,
-                contentColor = ZulvazaOrangeDark
-            ),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 50.dp)
-                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = buttonText,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = prompt,
+                style = MaterialTheme.typography.bodySmall,
+                color = SellerMutedInk,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = onClick,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.25.dp, ZulvazaOrange.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = ZulvazaOrange.copy(alpha = 0.06f),
+                    contentColor = ZulvazaOrangeDark
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            ) {
+                Text(
+                    text = buttonText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1359,7 +1368,7 @@ private fun SellerPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = ZulvazaOrange,
             contentColor = Color.White,
@@ -1367,14 +1376,14 @@ private fun SellerPrimaryButton(
             disabledContentColor = Color.White
         ),
         elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = 1.dp,
+            defaultElevation = 3.dp,
             pressedElevation = 0.dp,
             disabledElevation = 0.dp
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 15.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
+            .defaultMinSize(minHeight = 54.dp)
             .testTag(testTag)
     ) {
         if (isBusy) {
@@ -1387,8 +1396,8 @@ private fun SellerPrimaryButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.ExtraBold
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

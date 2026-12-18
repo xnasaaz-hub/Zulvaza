@@ -1,13 +1,14 @@
 package com.zulvaza.sellercenter.service
 
 import android.util.Log
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
 import com.zulvaza.sellercenter.data.local.SessionStore
 import com.zulvaza.sellercenter.data.remote.DashboardApiClient
 import com.zulvaza.sellercenter.data.remote.SupabaseClient
 import com.zulvaza.sellercenter.util.NotificationHelper
 import com.zulvaza.sellercenter.util.PushEventBus
-import com.google.firebase.messaging.FirebaseMessagingService
-import com.google.firebase.messaging.RemoteMessage
+import com.zulvaza.sellercenter.worker.ApkUpdateCheckWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,7 +44,8 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                         sessionStore.saveSession(updatedSession)
                     }
                 }.onFailure { err ->
-                    Log.w("ZulvazaFcmService", "Failed syncing refreshed FCM token", err)
+                    Log.w("ZulvazaFcmService", "Failed syncing refreshed FCM token — queuing retry", err)
+                    ApkUpdateCheckWorker.enqueueImmediateSync(applicationContext)
                 }
             }
         }
@@ -51,6 +53,8 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
+        NotificationHelper.ensureChannel(applicationContext)
+
         val data = remoteMessage.data
         val eventKey = data["event_key"]?.trim().orEmpty()
         val eventId = data["event_id"]?.trim()?.takeIf { it.isNotBlank() }
@@ -64,13 +68,44 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
             ?: data["body"]?.takeIf { it.isNotBlank() }
             ?: data["message"]?.takeIf { it.isNotBlank() }
 
-        if (title.isNullOrBlank() && body.isNullOrBlank()) return
-
         runBlocking(Dispatchers.IO) {
-            withTimeoutOrNull(12_000L) {
+            withTimeoutOrNull(14_000L) {
                 runCatching {
                     val sessionStore = SessionStore(applicationContext)
                     val session = sessionStore.loadSession()
+
+                    // Silent data-only wake-up push: immediately fetch unread server notifications in background
+                    if (title.isNullOrBlank() && body.isNullOrBlank()) {
+                        if (session != null) {
+                            val supabase = SupabaseClient()
+                            val api = DashboardApiClient()
+                            val (updatedSession, items) = api.fetchSellerNotifications(
+                                session = session,
+                                refreshSession = { current ->
+                                    runCatching {
+                                        val refreshed = supabase.refreshSession(current.refreshToken)
+                                        sessionStore.saveSession(refreshed)
+                                        refreshed
+                                    }.getOrNull()
+                                }
+                            )
+                            if (updatedSession != session) {
+                                sessionStore.saveSession(updatedSession)
+                            }
+                            NotificationHelper.dispatchUnreadServerNotifications(
+                                context = applicationContext,
+                                sessionStore = sessionStore,
+                                userId = updatedSession.userId,
+                                items = items,
+                                fetchImages = true
+                            )
+                        } else {
+                            ApkUpdateCheckWorker.enqueueImmediateSync(applicationContext)
+                        }
+                        PushEventBus.emitEvent(eventKey.ifBlank { "general" })
+                        return@runCatching
+                    }
+
                     val isPublicUpdate = eventKey.equals("app_update_available", ignoreCase = true)
                     if (session == null && !isPublicUpdate) return@runCatching
                     val scopeKey = session?.userId ?: "public"
@@ -136,6 +171,7 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                     PushEventBus.emitEvent(eventKey.ifBlank { "general" })
                 }.onFailure { err ->
                     Log.w("ZulvazaFcmService", "Error processing incoming FCM message", err)
+                    ApkUpdateCheckWorker.enqueueImmediateSync(applicationContext)
                 }
             }
         }

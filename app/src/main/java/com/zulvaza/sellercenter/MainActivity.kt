@@ -781,7 +781,7 @@ private fun MainSellerShell(
                 } else {
                     RoundedCornerShape(0.dp)
                 },
-                color = if (isHome) Color(0xFFF9FAFB) else MaterialTheme.colorScheme.background,
+                color = MaterialTheme.colorScheme.background,
                 shadowElevation = 0.dp,
                 modifier = Modifier
                     .weight(1f)
@@ -1085,8 +1085,8 @@ private fun SellerBottomNavBar(
 ) {
     val navItems = listOf(
         Triple(MainTab.HOME, "Home", Pair(R.drawable.ic_nav_home_filled, R.drawable.ic_nav_home_outlined)),
-        Triple(MainTab.PRODUCTS, "All Products", Pair(R.drawable.ic_nav_products_filled, R.drawable.ic_nav_products_outlined)),
-        Triple(MainTab.ADD_PRODUCT, "Add Product", Pair(R.drawable.ic_nav_add_filled, R.drawable.ic_nav_add_outlined))
+        Triple(MainTab.PRODUCTS, "Catalog", Pair(R.drawable.ic_nav_products_filled, R.drawable.ic_nav_products_outlined)),
+        Triple(MainTab.ADD_PRODUCT, "Add", Pair(R.drawable.ic_nav_add_filled, R.drawable.ic_nav_add_outlined))
     )
     val navTags = mapOf(
         MainTab.HOME to "nav_home",
@@ -1094,56 +1094,78 @@ private fun SellerBottomNavBar(
         MainTab.ADD_PRODUCT to "nav_add_product"
     )
 
-    Surface(
-        color = Color.White,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
+        Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(28.dp),
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
-            NavigationBar(
-                containerColor = Color.White,
-                tonalElevation = 0.dp,
-                modifier = Modifier.height(66.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 navItems.forEach { (tab, label, iconResPair) ->
                     val selected = activeTab == tab
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { onSelectTab(tab) },
-                        alwaysShowLabel = true,
-                        icon = {
+                    val isAddTab = tab == MainTab.ADD_PRODUCT
+                    val bgColor = when {
+                        selected && isAddTab -> ZulvazaOrange
+                        selected -> ZulvazaOrange.copy(alpha = 0.12f)
+                        isAddTab -> ZulvazaOrange.copy(alpha = 0.08f)
+                        else -> Color.Transparent
+                    }
+                    val contentColor = when {
+                        selected && isAddTab -> Color.White
+                        selected -> ZulvazaOrange
+                        isAddTab -> ZulvazaOrange
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+
+                    Surface(
+                        color = bgColor,
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 50.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable { onSelectTab(tab) }
+                            .testTag(navTags[tab] ?: tab.name)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
                                 painter = painterResource(
                                     id = if (selected) iconResPair.first else iconResPair.second
                                 ),
                                 contentDescription = label,
-                                modifier = Modifier.size(22.dp)
+                                tint = contentColor,
+                                modifier = Modifier.size(21.dp)
                             )
-                        },
-                        label = {
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected || isAddTab) FontWeight.Bold else FontWeight.SemiBold,
+                                color = contentColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = ZulvazaOrange,
-                            selectedTextColor = ZulvazaOrange,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            indicatorColor = ZulvazaOrange.copy(alpha = 0.12f)
-                        ),
-                        modifier = Modifier.testTag(navTags[tab] ?: tab.name)
-                    )
+                        }
+                    }
                 }
             }
         }

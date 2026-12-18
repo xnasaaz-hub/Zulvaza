@@ -10,6 +10,7 @@ import coil.request.Options
 import com.zulvaza.sellercenter.data.remote.ZulvazaHttpClientFactory
 import com.zulvaza.sellercenter.util.NotificationHelper
 import com.zulvaza.sellercenter.util.ensureFirebaseInitialized
+import com.zulvaza.sellercenter.worker.ApkUpdateCheckWorker
 
 class ZulvazaApplication : Application(), ImageLoaderFactory {
 
@@ -17,6 +18,7 @@ class ZulvazaApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         ensureFirebaseInitialized(this)
         NotificationHelper.ensureChannel(this)
+        ApkUpdateCheckWorker.schedulePeriodic(this)
     }
 
     override fun newImageLoader(): ImageLoader {

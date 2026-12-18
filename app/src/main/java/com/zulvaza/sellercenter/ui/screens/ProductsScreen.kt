@@ -250,23 +250,53 @@ fun ProductsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("All Products (${products.size})", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = "Catalog (${products.size})",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                     Text(
                         text = "${sortOption.label} • ${if (isGridView) "Grid" else "List"} view",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { isGridView = !isGridView }) {
-                        Icon(
-                            imageVector = if (isGridView) Icons.Default.ViewAgenda else Icons.Default.GridView,
-                            contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view"
-                        )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        IconButton(
+                            onClick = { isGridView = !isGridView },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isGridView) Icons.Default.ViewAgenda else Icons.Default.GridView,
+                                contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
+                                tint = ZulvazaNavy
+                            )
+                        }
                     }
                     Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort products")
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            IconButton(
+                                onClick = { showSortMenu = true },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "Sort products",
+                                    tint = ZulvazaNavy
+                                )
+                            }
                         }
                         DropdownMenu(
                             expanded = showSortMenu,
@@ -286,15 +316,18 @@ fun ProductsScreen(
                     OutlinedButton(
                         onClick = { showDraftsSheet = true },
                         shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 44.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("products_drafts_button")
                     ) {
                         BadgedBox(
                             badge = {
                                 if (drafts.isNotEmpty()) {
-                                    Badge { Text(drafts.size.toString()) }
+                                    Badge(containerColor = ZulvazaOrange) {
+                                        Text(drafts.size.toString())
+                                    }
                                 }
                             }
                         ) {
@@ -304,6 +337,7 @@ fun ProductsScreen(
                         Text(
                             "Drafts",
                             style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

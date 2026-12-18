@@ -36,7 +36,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -84,8 +86,8 @@ import java.util.Locale
 private val GalleryActiveBlue = Color(0xFF1A73E8)
 
 sealed class ProductMediaSlide {
-    data class Photo(val url: String?) : ProductMediaSlide()
-    data class Video(val url: String) : ProductMediaSlide()
+    data class Photo(val url: String?, val isUploading: Boolean = false) : ProductMediaSlide()
+    data class Video(val url: String, val isUploading: Boolean = false) : ProductMediaSlide()
 }
 
 private data class VideoPreviewMeta(
@@ -181,13 +183,20 @@ fun ProductMediaGallery(
     imageUrls: List<String?>,
     videoUrl: String? = null,
     modifier: Modifier = Modifier,
+    uploadedPhotoCount: Int = imageUrls.size,
+    isVideoUploading: Boolean = false,
+    showCoverBadge: Boolean = false,
+    onRemovePhoto: ((Int) -> Unit)? = null,
+    onRemoveVideo: (() -> Unit)? = null,
     heroOverlay: (@Composable () -> Unit)? = null
 ) {
-    val slides = remember(imageUrls, videoUrl) {
+    val slides = remember(imageUrls, uploadedPhotoCount, videoUrl, isVideoUploading) {
         buildList {
-            imageUrls.forEach { add(ProductMediaSlide.Photo(it)) }
+            imageUrls.forEachIndexed { idx, url ->
+                add(ProductMediaSlide.Photo(url = url, isUploading = idx >= uploadedPhotoCount))
+            }
             if (!videoUrl.isNullOrBlank()) {
-                add(ProductMediaSlide.Video(videoUrl))
+                add(ProductMediaSlide.Video(url = videoUrl, isUploading = isVideoUploading))
             }
         }
     }
@@ -210,6 +219,13 @@ fun ProductMediaGallery(
     val thumbListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val videoMeta = if (!videoUrl.isNullOrBlank()) rememberVideoPreviewMeta(videoUrl) else null
+    val isEditable = onRemovePhoto != null || onRemoveVideo != null
+
+    LaunchedEffect(slides.size) {
+        if (pagerState.currentPage >= slides.size) {
+            runCatching { pagerState.scrollToPage((slides.size - 1).coerceAtLeast(0)) }
+        }
+    }
 
     LaunchedEffect(pagerState.currentPage) {
         if (slides.size > 1) {
@@ -221,12 +237,12 @@ fun ProductMediaGallery(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Large Hero Swipeable Preview
+        // Large Hero Swipeable Preview (Clean — NO duplicate remove button here)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(290.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .testTag("product_media_gallery_hero")
         ) {
@@ -236,30 +252,46 @@ fun ProductMediaGallery(
             ) { page ->
                 when (val slide = slides[page]) {
                     is ProductMediaSlide.Photo -> {
-                        SignedRemoteImage(
-                            url = slide.url,
-                            contentDescription = "Product image ${page + 1}",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            SignedRemoteImage(
+                                url = slide.url,
+                                contentDescription = "Product image ${page + 1}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (slide.isUploading) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.35f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     is ProductMediaSlide.Video -> {
                         var isPlayingInline by remember(slide.url) { mutableStateOf(false) }
-                        if (isPlayingInline) {
+                        if (isPlayingInline && !slide.isUploading) {
                             ProductVideoPlayer(
                                 videoUrl = slide.url,
                                 autoPlay = true,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(20.dp))
                             )
                         } else {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(Color(0xFF0E1726))
-                                    .clickable { isPlayingInline = true }
+                                    .clickable(enabled = !slide.isUploading) { isPlayingInline = true }
                                     .testTag("product_gallery_video_play"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -275,21 +307,29 @@ fun ProductMediaGallery(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.32f))
+                                        .background(Color.Black.copy(alpha = 0.34f))
                                 )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.55f),
-                                    border = BorderStroke(2.dp, Color.White),
-                                    modifier = Modifier.size(64.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = "Play product video",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(34.dp)
-                                        )
+                                if (slide.isUploading) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                } else {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                        border = BorderStroke(2.dp, Color.White),
+                                        modifier = Modifier.size(64.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = "Play product video",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(34.dp)
+                                            )
+                                        }
                                     }
                                 }
                                 if (!videoMeta?.durationLabel.isNullOrBlank()) {
@@ -328,14 +368,14 @@ fun ProductMediaGallery(
 
             // Bottom-right dark counter pill (e.g. 1/5)
             Surface(
-                color = Color.Black.copy(alpha = 0.65f),
+                color = Color.Black.copy(alpha = 0.68f),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(12.dp)
             ) {
                 Text(
-                    text = "${pagerState.currentPage + 1}/${slides.size}",
+                    text = "${(pagerState.currentPage + 1).coerceAtMost(slides.size)}/${slides.size}",
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.SemiBold,
@@ -346,8 +386,8 @@ fun ProductMediaGallery(
             }
         }
 
-        // Bottom Horizontal Thumbnail Strip with Active Blue Border
-        if (slides.size > 1) {
+        // Single Bottom Horizontal Thumbnail Strip (Active Blue Border + Optional Cross Remove Buttons)
+        if (slides.size > 1 || isEditable) {
             LazyRow(
                 state = thumbListState,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -359,14 +399,14 @@ fun ProductMediaGallery(
                 itemsIndexed(slides) { idx, slide ->
                     val selected = idx == pagerState.currentPage
                     val borderColor by animateColorAsState(
-                        targetValue = if (selected) GalleryActiveBlue else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        targetValue = if (selected) GalleryActiveBlue else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
                         label = "thumbBorder"
                     )
                     val borderWidth = if (selected) 2.5.dp else 1.dp
 
                     Box(
                         modifier = Modifier
-                            .size(68.dp)
+                            .size(72.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .border(
                                 width = borderWidth,
@@ -388,6 +428,58 @@ fun ProductMediaGallery(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
+                                if (slide.isUploading) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.45f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (showCoverBadge && idx == 0 && !slide.isUploading) {
+                                    Surface(
+                                        color = ZulvazaOrange,
+                                        shape = RoundedCornerShape(bottomEnd = 8.dp),
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    ) {
+                                        Text(
+                                            text = "Cover",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                                if (onRemovePhoto != null && !slide.isUploading) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(3.dp)
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.72f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                            .clickable { onRemovePhoto(idx) }
+                                            .testTag("gallery_remove_photo_$idx"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Remove photo ${idx + 1}",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
                             }
 
                             is ProductMediaSlide.Video -> {
@@ -409,21 +501,29 @@ fun ProductMediaGallery(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.35f))
+                                            .background(Color.Black.copy(alpha = 0.36f))
                                     )
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.45f),
-                                        border = BorderStroke(1.5.dp, Color.White),
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.PlayArrow,
-                                                contentDescription = "Video slide",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                    if (slide.isUploading) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    } else {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.Black.copy(alpha = 0.48f),
+                                            border = BorderStroke(1.5.dp, Color.White),
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.PlayArrow,
+                                                    contentDescription = "Video slide",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                     Surface(
@@ -442,6 +542,27 @@ fun ProductMediaGallery(
                                             ),
                                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                         )
+                                    }
+                                    if (onRemoveVideo != null && !slide.isUploading) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(3.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.72f))
+                                                .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                                .clickable { onRemoveVideo() }
+                                                .testTag("gallery_remove_video"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Remove video",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

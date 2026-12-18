@@ -580,7 +580,7 @@ fun AddEditProductScreen(
                         videoPath != null ||
                         selectedVideoUri != null
 
-                    // Live Marketplace Gallery Preview + Manage Strip
+                    // Single Unified Marketplace Gallery (Cross remove buttons directly on bottom thumbnails)
                     if (hasAnyMedia) {
                         val previewPhotoUrls = remember(imagePaths, pendingPhotoUris) {
                             imagePaths.map { resolveImageUrl(it) } +
@@ -589,173 +589,21 @@ fun AddEditProductScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         ProductMediaGallery(
                             imageUrls = previewPhotoUrls,
-                            videoUrl = activeVideoPlayUrl
+                            videoUrl = activeVideoPlayUrl,
+                            uploadedPhotoCount = imagePaths.size,
+                            isVideoUploading = (videoPath == null && selectedVideoUri != null && isUploadingMedia),
+                            showCoverBadge = true,
+                            onRemovePhoto = { idx ->
+                                if (idx in imagePaths.indices) {
+                                    imagePaths = imagePaths.filterIndexed { i, _ -> i != idx }
+                                }
+                            },
+                            onRemoveVideo = {
+                                videoPath = null
+                                selectedVideoUri = null
+                                showInlineVideoPlayer = false
+                            }
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            imagePaths.forEachIndexed { idx, path ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(96.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .border(
-                                            width = if (idx == 0) 2.dp else 1.dp,
-                                            color = if (idx == 0) ZulvazaOrange else MaterialTheme.colorScheme.outline,
-                                            shape = RoundedCornerShape(14.dp)
-                                        )
-                                ) {
-                                    SignedRemoteImage(
-                                        url = resolveImageUrl(path),
-                                        contentDescription = "Uploaded product photo",
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    if (idx == 0) {
-                                        Surface(
-                                            color = ZulvazaOrange,
-                                            shape = RoundedCornerShape(bottomEnd = 10.dp),
-                                            modifier = Modifier.align(Alignment.TopStart)
-                                        ) {
-                                            Text(
-                                                text = "Cover",
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = { imagePaths = imagePaths.filterNot { it == path } },
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(4.dp)
-                                            .size(24.dp)
-                                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Remove image",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            pendingPhotoUris.forEach { uri ->
-                                Box(modifier = Modifier.size(96.dp)) {
-                                    SignedRemoteImage(
-                                        url = uri.toString(),
-                                        contentDescription = "Uploading product photo",
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(14.dp))
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color.Black.copy(alpha = 0.45f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(24.dp),
-                                            strokeWidth = 2.dp,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                            }
-                            if (videoPath != null || selectedVideoUri != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(96.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(ZulvazaNavy)
-                                        .border(
-                                            width = if (showInlineVideoPlayer) 2.dp else 1.dp,
-                                            color = if (showInlineVideoPlayer) ZulvazaOrange else MaterialTheme.colorScheme.outline,
-                                            shape = RoundedCornerShape(14.dp)
-                                        )
-                                        .clickable(enabled = !activeVideoPlayUrl.isNullOrBlank()) {
-                                            showInlineVideoPlayer = !showInlineVideoPlayer
-                                        }
-                                        .testTag("add_product_video_tile")
-                                ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (videoPath == null && isUploadingMedia) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(26.dp),
-                                                strokeWidth = 2.5.dp,
-                                                color = Color.White
-                                            )
-                                        } else {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = ZulvazaOrange,
-                                                modifier = Modifier.size(38.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.PlayArrow,
-                                                        contentDescription = if (showInlineVideoPlayer) "Hide video player" else "Play product video",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(22.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Surface(
-                                        color = if (videoPath != null) SuccessGreen else ZulvazaOrange,
-                                        shape = RoundedCornerShape(bottomEnd = 10.dp),
-                                        modifier = Modifier.align(Alignment.TopStart)
-                                    ) {
-                                        Text(
-                                            text = "Video",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            videoPath = null
-                                            selectedVideoUri = null
-                                            showInlineVideoPlayer = false
-                                        },
-                                        enabled = !isUploadingMedia,
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(4.dp)
-                                            .size(24.dp)
-                                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Remove video",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        AnimatedVisibility(visible = showInlineVideoPlayer && !activeVideoPlayUrl.isNullOrBlank()) {
-                            Column {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                if (!activeVideoPlayUrl.isNullOrBlank()) {
-                                    ProductVideoPlayer(videoUrl = activeVideoPlayUrl)
-                                }
-                            }
-                        }
                     } else if (!isUploadingMedia) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(

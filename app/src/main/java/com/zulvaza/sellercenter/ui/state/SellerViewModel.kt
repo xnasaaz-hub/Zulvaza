@@ -350,9 +350,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             val active = _uiState.value.session ?: return@launch
             lastSyncedPushKey = null
             val deviceId = sessionStore.getOrCreateDeviceId()
-            if (sessionStore.isDeviceRegisteredForPush()) {
-                syncFcmRegistration(active, deviceId)
-            }
+            syncFcmRegistration(active, deviceId)
             val currentItems = _uiState.value.notifications
             if (currentItems.isNotEmpty()) {
                 backgroundSyncScope.launch {
@@ -773,7 +771,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             if (!token.isNullOrBlank()) {
                 sessionStore.savePendingFcmToken(token)
                 val expectedSyncKey = "${session.userId}:$deviceId:$token"
-                if (sessionStore.isDeviceRegisteredForPush() && lastSyncedPushKey != expectedSyncKey) {
+                if (lastSyncedPushKey != expectedSyncKey) {
                     runCatching {
                         val (updatedSession, registered) = dashboardApi.registerSellerPushToken(
                             session = session,
@@ -1662,6 +1660,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         heartbeatJob?.cancel()
         heartbeatJob = null
         val activeSession = _uiState.value.session ?: return
+        runCatching { ApkUpdateCheckWorker.enqueueImmediateSync(getApplication()) }
         backgroundSyncScope.launch {
             runCatching {
                 val deviceId = sessionStore.getOrCreateDeviceId()

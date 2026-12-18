@@ -74,11 +74,11 @@ import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
 import com.zulvaza.sellercenter.util.ApkUpdateUiState
 import com.zulvaza.sellercenter.util.Formatters
 
-private val DashboardHairlineBorder = Color(0xFFE5E7EB)
+private val DashboardHairlineBorder = Color(0xFFE3E8F2)
 private val DashboardOrangePrimary = Color(0xFFFF5500)
-private val DashboardOrangeLink = Color(0xFFD9480F)
-private val DashboardHeadingDark = Color(0xFF1F2937)
-private val DashboardMutedText = Color(0xFF6B7280)
+private val DashboardOrangeLink = Color(0xFFD94400)
+private val DashboardHeadingDark = Color(0xFF0F172A)
+private val DashboardMutedText = Color(0xFF64748B)
 
 @Composable
 fun DashboardScreen(
@@ -114,13 +114,13 @@ fun DashboardScreen(
             // Daraz Seller Center style 4-tile Seller Tools Bar
             item {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
                     border = BorderStroke(1.dp, DashboardHairlineBorder),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp)) {
                         Text(
                             text = "Seller Tools",
                             style = MaterialTheme.typography.titleSmall,
@@ -446,10 +446,10 @@ fun DashboardScreen(
             } else {
                 items(products.take(4), key = { it.id }) { product ->
                     Card(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, DashboardHairlineBorder),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenProductDetail(product) }
@@ -515,25 +515,26 @@ private fun SellerQuickToolItem(
             .padding(vertical = 6.dp, horizontal = 4.dp)
     ) {
         Surface(
-            shape = CircleShape,
-            color = accent.copy(alpha = 0.12f),
-            modifier = Modifier.size(46.dp)
+            shape = RoundedCornerShape(16.dp),
+            color = accent.copy(alpha = 0.11f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.16f)),
+            modifier = Modifier.size(50.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = accent,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(23.dp)
                 )
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = label,
             fontSize = 11.5.sp,
             lineHeight = 14.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             color = DashboardHeadingDark,
             maxLines = 2,
             textAlign = TextAlign.Center
@@ -551,12 +552,12 @@ private fun StatKpiCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, DashboardHairlineBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
     ) {
         Column(
@@ -572,7 +573,7 @@ private fun StatKpiCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = accent.copy(alpha = 0.12f),
+                    color = accent.copy(alpha = 0.11f),
                     modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -588,14 +589,14 @@ private fun StatKpiCard(
                     text = value,
                     fontFamily = JetBrainsMonoFontFamily,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = DashboardHeadingDark
                 )
             }
             Text(
                 text = label,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = DashboardMutedText,
                 maxLines = 1
             )
