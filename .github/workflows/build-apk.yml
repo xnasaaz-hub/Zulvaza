@@ -1,67 +1,33 @@
-name: Build Seller Center APK
+name: PR Verification Check (APK Build)
 
 on:
-  push:
-    branches:
-      - main
-      - master
   pull_request:
     branches:
       - main
       - master
-  workflow_dispatch:
-    inputs:
-      release_version:
-        description: "Optional custom version name (e.g. 1.4.0). Leave empty to auto-increment on every build."
-        required: false
-        default: ""
 
 permissions:
   contents: read
 
 jobs:
   build-apk:
-    name: Build Signed APK Artifact
+    name: Verify PR Tests & Debug Build
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compute automatic unique version for every build
-        id: app_ver
-        run: |
-          RAW_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-          RAW_CODE=$(grep -E 'versionCode\s*=.*\?:' app/build.gradle.kts | head -n1 | sed -E 's/.*\?:\s*([0-9]+).*/\1/')
-          if [ -z "$RAW_CODE" ]; then
-            RAW_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')
-          fi
-          if [ -z "$RAW_NAME" ]; then RAW_NAME="1.4.0"; fi
-          if [ -z "$RAW_CODE" ]; then RAW_CODE="29"; fi
-
-          MAJOR_MINOR=$(echo "$RAW_NAME" | awk -F. '{print $1"."$2}')
-          if [ -z "$MAJOR_MINOR" ] || [ "$MAJOR_MINOR" = "." ]; then MAJOR_MINOR="1.4"; fi
-
-          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
-          VERSION_CODE=$((RAW_CODE + RUN_NUM))
-
-          MANUAL_VER="${{ github.event.inputs.release_version }}"
-          if [ -n "$MANUAL_VER" ]; then
-            CLEAN_MANUAL="${MANUAL_VER#v}"
-            VERSION_NAME="$CLEAN_MANUAL"
-          else
-            VERSION_NAME="${MAJOR_MINOR}.${RUN_NUM}"
-          fi
-
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "Auto version computed: v${VERSION_NAME} (Build ${VERSION_CODE})"
-
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Set up Android SDK & install API 36.1
         run: |
@@ -91,9 +57,6 @@ jobs:
           mkdir -p "$SDK_DIR/licenses"
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$SDK_DIR/licenses/android-sdk-license"
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
-          printf "\n601085b94cd77f0b54ff86406957099ebe79c4d6" > "$SDK_DIR/licenses/android-googletv-license"
-          printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a" > "$SDK_DIR/licenses/google-gdk-license"
-          printf "\ne9acab5b5fbb560a72cfaecce8946896ff6aab9d" > "$SDK_DIR/licenses/intel-android-extra-license"
 
           { yes || true; } | "$SDKMANAGER_BIN" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
           { yes || true; } | "$SDKMANAGER_BIN" --sdk_root="$SDK_DIR" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
@@ -115,89 +78,15 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Check release keystore secrets
-        id: check_release
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Run Unit & Release Helper Tests
         run: |
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "has_release=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_release=false" >> "$GITHUB_OUTPUT"
-          fi
+          chmod +x gradlew || true
+          ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+          python3 -m unittest discover -s scripts -p "test_*.py" -v
 
-      - name: Run Unit Tests
+      - name: Build Debug APK Verification (PR Only — No Release Secrets)
         run: |
-          gradle :app:testDebugUnitTest --tests "com.zulvaza.sellercenter.ExampleUnitTest" --no-daemon --console=plain
-
-      - name: Build Single Signed Universal Release APK
-        if: steps.check_release.outputs.has_release == 'true'
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-        run: |
-          mkdir -p release-assets
-          echo "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
-          keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload >/dev/null
-
-          gradle :app:assembleRelease \
+          ./gradlew :app:assembleDebug \
             -PmobileOnlyApk=true \
-            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
-            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
             --no-daemon --stacktrace --console=plain
-
-          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | head -n 1)
-          if [ -z "$RELEASE_APK" ]; then
-            echo "Error: Release APK was not generated!"
-            exit 1
-          fi
-
-          OUT_APK="release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk"
-          cp "$RELEASE_APK" "$OUT_APK"
-
-          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          APKSIGNER_BIN="$SDK_DIR/build-tools/36.0.0/apksigner"
-          if [ -x "$APKSIGNER_BIN" ]; then
-            "$APKSIGNER_BIN" verify --verbose --print-certs "$OUT_APK"
-          fi
-
-          rm -f my-upload-key.jks
-          ls -lh release-assets/
-
-      - name: Build Single Fallback Debug APK (only when release secrets are not configured)
-        if: steps.check_release.outputs.has_release != 'true'
-        run: |
-          mkdir -p release-assets
-          gradle :app:assembleDebug \
-            -PmobileOnlyApk=true \
-            -PoverrideVersionCode="${{ steps.app_ver.outputs.version_code }}" \
-            -PoverrideVersionName="${{ steps.app_ver.outputs.version_name }}" \
-            --no-daemon --stacktrace --console=plain
-          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
-          if [ -n "$DEBUG_APK" ]; then
-            cp "$DEBUG_APK" "release-assets/zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-debug.apk"
-          fi
-          ls -lh release-assets/
-
-      - name: Upload Single APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: zulvaza-seller-apk
-          path: release-assets/*.apk
-          if-no-files-found: error
-
-      - name: Write Build & Signing Summary
-        run: |
-          {
-            echo "## ZULVAZA Seller Center v${{ steps.app_ver.outputs.version_name }} (Build ${{ steps.app_ver.outputs.version_code }})"
-            if [ "${{ steps.check_release.outputs.has_release }}" = "true" ]; then
-              echo "- **Single Signed APK Artifact**: \`zulvaza-seller-v${{ steps.app_ver.outputs.version_name }}-release.apk\` (download from workflow **Artifacts** -> \`zulvaza-seller-apk\`; GitHub Releases disabled)"
-              echo "- **Signing Verification**: Verified with \`apksigner verify\` using \`upload\` key from GitHub Secrets & Variables."
-            else
-              echo "- **Debug Fallback APK Only**: Add \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` in GitHub Secrets for signed Release APK builds."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          ls -lh app/build/outputs/apk/debug/*.apk

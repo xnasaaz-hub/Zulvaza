@@ -20,10 +20,11 @@ Matches `signingConfigs.release` in `app/build.gradle.kts` (`keyAlias = "upload"
 
 ## Automatic & Manual Release Workflow (`.github/workflows/release-app.yml`)
 
-- **Automatic trigger**: Fires only on `release` (`published`) — tag pushes and PRs do not trigger duplicate or untrusted uploads. Release body becomes `release_notes` (`<= 4000` chars).
+- **Push to `main` / `master`**: Automatically computes an increasing `versionCode` & `versionName`, generates release notes from git commits (`<= 4000` chars), builds & signs the Release APK, verifies signature (`apksigner`) and package (`aapt2`), uploads & publishes to **ZULVAZA**, and creates a **GitHub Release** (`v<versionName>`) with the APK and notes attached.
+- **Published GitHub Release (`release: published`)**: Uses the release tag and release body as notes to build, verify, and publish to ZULVAZA without creating duplicate releases.
 - **Manual test run (`workflow_dispatch`)**:
   1. Go to **Actions -> ZULVAZA Seller Center Release -> Run workflow**.
-  2. Enter `release_notes`, choose `mandatory` (`false` or `true`), and optionally specify `override_version_code` (leave blank to auto-increment deterministically above `app/build.gradle.kts`).
+  2. Enter `release_notes` (or leave empty to auto-generate from commits), choose `mandatory` (`false` or `true`), and optionally specify `override_version_code` if jumping past an earlier manual build.
   3. On failure before publish (tests, signing verification, or temporary `503`), click **Re-run all jobs** / **Re-run failed jobs** — the workflow reuses the exact same deterministic UUIDv5 `release_id`, `versionCode`, `release_notes`, and `mandatory` flag cleanly without overwriting or duplicating releases.
 
 See [`GITHUB_APK_SETUP.md`](GITHUB_APK_SETUP.md) for detailed keystore encoding and troubleshooting steps.

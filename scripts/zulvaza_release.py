@@ -65,8 +65,9 @@ def compute_release_id(
     release_id: str = "",
     tag_name: str = "",
     run_id: str = "",
+    commit_sha: str = "",
 ) -> str:
-    """Compute a deterministic UUIDv5 from repository + immutable GitHub release/run identity."""
+    """Compute a deterministic UUIDv5 from repository + immutable GitHub release/push/run identity."""
     repo = repository.strip()
     if not repo:
         raise ValueError("repository must not be empty")
@@ -83,6 +84,11 @@ def compute_release_id(
         if not rid:
             raise ValueError("workflow_dispatch event requires non-empty run_id")
         identity = f"repo={repo}|event=workflow_dispatch|run_id={rid}"
+    elif event == "push":
+        sha = commit_sha.strip()
+        if not sha:
+            raise ValueError("push event requires non-empty commit_sha")
+        identity = f"repo={repo}|event=push|sha={sha}"
     else:
         raise ValueError(f"Unsupported untrusted trigger event: {event!r}")
 
@@ -109,6 +115,49 @@ def normalize_release_notes(raw_notes: str | None, max_chars: int = MAX_RELEASE_
     if len(text) > max_chars:
         text = text[:max_chars].rstrip()
     return text
+
+
+def build_auto_release_notes(
+    *,
+    version_name: str = "",
+    version_code: int | None = None,
+    repo_dir: Path | None = None,
+    max_chars: int = MAX_RELEASE_NOTES_CHARS,
+) -> str:
+    """Generate clean release notes from recent git commits since the previous v* tag."""
+    cwd = str(repo_dir) if repo_dir is not None else None
+    header = "ZULVAZA Seller Center"
+    if version_name:
+        header += f" v{version_name.lstrip('v')}"
+    if version_code is not None:
+        header += f" (Build {version_code})"
+
+    commits: list[str] = []
+    try:
+        prev_tag_proc = subprocess.run(
+            ["git", "describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD^"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        log_range = f"{prev_tag_proc.stdout.strip()}..HEAD" if prev_tag_proc.returncode == 0 and prev_tag_proc.stdout.strip() else "-n 8"
+        cmd = ["git", "log", "--no-merges", "--pretty=format:- %s"]
+        if log_range.startswith("-n "):
+            cmd.extend(["-n", "8"])
+        else:
+            cmd.extend([log_range, "-n", "12"])
+        log_proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+        if log_proc.returncode == 0 and log_proc.stdout.strip():
+            commits = [line.strip() for line in log_proc.stdout.splitlines() if line.strip()]
+    except OSError:
+        commits = []
+
+    if commits:
+        body = f"{header}\n\nChanges in this release:\n" + "\n".join(commits)
+    else:
+        body = f"{header} — performance, security, and stability update."
+    return normalize_release_notes(body, max_chars=max_chars)
 
 
 def redact_url(url: str) -> str:
@@ -691,11 +740,14 @@ def write_step_summary(markdown: str, summary_path: str | None = None) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate and publish signed Android APK to ZULVAZA.")
     parser.add_argument("--apk", required=True, help="Path to signed release .apk file")
-    parser.add_argument("--event", required=True, help="GitHub event name (release or workflow_dispatch)")
+    parser.add_argument("--event", required=True, help="GitHub event name (push, release, or workflow_dispatch)")
     parser.add_argument("--repository", required=True, help="GitHub repository (owner/name)")
     parser.add_argument("--release-id-input", default="", help="Immutable GitHub release ID for release events")
     parser.add_argument("--tag-name", default="", help="Git tag name for release events")
     parser.add_argument("--run-id", default="", help="GitHub Actions run_id for workflow_dispatch events")
+    parser.add_argument("--sha", default="", help="Immutable commit SHA for push events")
+    parser.add_argument("--version-name", default="", help="Expected release versionName for auto-notes")
+    parser.add_argument("--notes-out", default="", help="Optional output file to save normalized release notes")
     parser.add_argument("--min-version-code", type=int, default=1, help="Minimum expected APK versionCode")
     parser.add_argument("--require-sdk-tools", action="store_true", help="Require apksigner and aapt2 checks")
     args = parser.parse_args(argv)
@@ -707,19 +759,28 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         mandatory = parse_bool_flag(raw_mandatory)
+        resolved_notes = (
+            normalize_release_notes(raw_notes)
+            if raw_notes.strip()
+            else build_auto_release_notes(version_name=args.version_name, version_code=args.min_version_code)
+        )
+        if args.notes_out:
+            Path(args.notes_out).write_text(resolved_notes, encoding="utf-8")
+
         stable_release_id = compute_release_id(
             repository=args.repository,
             event_name=args.event,
             release_id=args.release_id_input,
             tag_name=args.tag_name,
             run_id=args.run_id,
+            commit_sha=args.sha,
         )
         outcome = publish_android_release(
             api_url=api_url,
             secret_token=secret_token,
             apk_path=Path(args.apk),
             release_id=stable_release_id,
-            release_notes=raw_notes,
+            release_notes=resolved_notes,
             mandatory=mandatory,
             min_version_code=args.min_version_code,
             require_sdk_tools=args.require_sdk_tools,

@@ -87,6 +87,25 @@ class TestZulvazaReleaseHelpers(unittest.TestCase):
         self.assertEqual(wd1, wd2)
         self.assertNotEqual(wd1, wd_other)
 
+        push1 = zr.compute_release_id(
+            repository="owner/zulvaza-seller",
+            event_name="push",
+            commit_sha="abc123def456",
+        )
+        push2 = zr.compute_release_id(
+            repository="owner/zulvaza-seller",
+            event_name="push",
+            commit_sha="abc123def456",
+        )
+        push_other = zr.compute_release_id(
+            repository="owner/zulvaza-seller",
+            event_name="push",
+            commit_sha="999888777666",
+        )
+        self.assertEqual(push1, push2)
+        self.assertNotEqual(push1, push_other)
+        self.assertNotEqual(push1, wd1)
+
         with self.assertRaises(ValueError):
             zr.compute_release_id(repository="owner/zulvaza-seller", event_name="pull_request", run_id="1")
 
@@ -95,6 +114,11 @@ class TestZulvazaReleaseHelpers(unittest.TestCase):
         normalized = zr.normalize_release_notes(long_notes)
         self.assertEqual(len(normalized), 4000)
         self.assertEqual(zr.normalize_release_notes("   "), "ZULVAZA Seller Center release.")
+
+        auto_notes = zr.build_auto_release_notes(version_name="1.4.40", version_code=40)
+        self.assertIn("v1.4.40", auto_notes)
+        self.assertIn("Build 40", auto_notes)
+        self.assertLessEqual(len(auto_notes), 4000)
 
     def test_apk_validation_rejects_aab_oversized_and_invalid_package(self):
         with tempfile.TemporaryDirectory() as tmp:

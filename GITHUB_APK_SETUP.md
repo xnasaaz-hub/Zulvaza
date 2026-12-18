@@ -1,8 +1,8 @@
 # GitHub APK Build, Signing & ZULVAZA Release Setup — Seller Center
 
 This repository uses two GitHub Actions workflows:
-- `.github/workflows/release-app.yml`: Runs tests, builds & verifies a single signed release APK (`com.zulvaza.sellercenter`), and publishes it automatically to ZULVAZA via `scripts/zulvaza_release.py` on **published GitHub releases** or **manual workflow dispatch**.
-- `.github/workflows/build-apk.yml`: CI artifact build workflow on branch pushes/PRs (no ZULVAZA publish secrets used).
+- `.github/workflows/release-app.yml`: Automatically runs tests, computes an increasing version, generates release notes from commits, builds & verifies a signed release APK (`com.zulvaza.sellercenter`), publishes it to **ZULVAZA** via `scripts/zulvaza_release.py`, and creates a GitHub Release on every push to `main`/`master`, published GitHub release, or manual workflow dispatch.
+- `.github/workflows/build-apk.yml`: Pull-request verification check only (runs unit tests + debug build with zero secrets).
 
 ## 1. Required Android Signing Secrets (Existing Release Key Only)
 
