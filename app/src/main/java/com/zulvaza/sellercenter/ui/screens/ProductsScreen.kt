@@ -77,9 +77,8 @@ import com.zulvaza.sellercenter.R
 import com.zulvaza.sellercenter.data.model.ProductDraft
 import com.zulvaza.sellercenter.data.model.ProductItem
 import com.zulvaza.sellercenter.data.model.ProductStatus
-import com.zulvaza.sellercenter.ui.components.ProductImageCarousel
+import com.zulvaza.sellercenter.ui.components.ProductMediaGallery
 import com.zulvaza.sellercenter.ui.components.ProductStatusBadge
-import com.zulvaza.sellercenter.ui.components.ProductVideoPlayer
 import com.zulvaza.sellercenter.ui.components.ShareProductBottomSheet
 import com.zulvaza.sellercenter.ui.components.SignedRemoteImage
 import com.zulvaza.sellercenter.ui.components.copyToClipboard
@@ -783,17 +782,14 @@ fun ProductDetailView(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Framed Media Gallery with Approval Status Overlay
-            Box(modifier = Modifier.fillMaxWidth()) {
-                ProductImageCarousel(imageUrls = imageUrls)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp)
-                ) {
+            // Unified Marketplace Media Gallery (Photos + Video)
+            ProductMediaGallery(
+                imageUrls = imageUrls,
+                videoUrl = videoUrl,
+                heroOverlay = {
                     ProductStatusBadge(status = product.status)
                 }
-            }
+            )
 
             // Primary Pricing & Product Identity Card
             Card(
@@ -895,25 +891,6 @@ fun ProductDetailView(
                         color = ErrorRed,
                         modifier = Modifier.padding(14.dp)
                     )
-                }
-            }
-
-            if (!videoUrl.isNullOrBlank()) {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "Product Video",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        ProductVideoPlayer(videoUrl = videoUrl)
-                    }
                 }
             }
 

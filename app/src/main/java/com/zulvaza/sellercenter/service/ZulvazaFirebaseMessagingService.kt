@@ -24,7 +24,6 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                     val sessionStore = SessionStore(applicationContext)
                     sessionStore.savePendingFcmToken(token)
                     val session = sessionStore.loadSession() ?: return@runCatching
-                    if (!sessionStore.isDeviceRegisteredForPush()) return@runCatching
                     val deviceId = sessionStore.getOrCreateDeviceId()
                     val supabase = SupabaseClient()
                     val api = DashboardApiClient()
@@ -71,7 +70,10 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
             withTimeoutOrNull(12_000L) {
                 runCatching {
                     val sessionStore = SessionStore(applicationContext)
-                    val session = sessionStore.loadSession() ?: return@runCatching
+                    val session = sessionStore.loadSession()
+                    val isPublicUpdate = eventKey.equals("app_update_available", ignoreCase = true)
+                    if (session == null && !isPublicUpdate) return@runCatching
+                    val scopeKey = session?.userId ?: "public"
 
                     val safeTitle = title?.trim().orEmpty().ifBlank { "ZULVAZA Seller Center" }
                     val safeBody = body?.trim().orEmpty()
@@ -95,7 +97,7 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                     }
 
                     val alreadyPosted = sessionStore.hasAnyPushDedupe(
-                        session.userId,
+                        scopeKey,
                         listOfNotNull(dedupeKey, contentKey)
                     )
                     if (alreadyPosted) {
@@ -114,7 +116,7 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                         ?: data["route"]
                         ?: data["link"]
 
-                    val notificationId = "${session.userId}:$dedupeKey".hashCode()
+                    val notificationId = "$scopeKey:$dedupeKey".hashCode()
                     val posted = NotificationHelper.postPushNotification(
                         context = applicationContext,
                         notificationId = notificationId,
@@ -126,7 +128,7 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
 
                     if (posted) {
                         sessionStore.recordPushDedupeKeys(
-                            session.userId,
+                            scopeKey,
                             listOfNotNull(dedupeKey, contentKey)
                         )
                     }

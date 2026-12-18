@@ -829,10 +829,7 @@ fun AppLockPinOverlay(
                     null
                 }
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            TextButton(onClick = onSignOutFallback) {
-                Text("Switch Account / Log Out")
-            }
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

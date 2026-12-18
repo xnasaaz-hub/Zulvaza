@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zulvaza.sellercenter.data.model.ProductDraft
 import com.zulvaza.sellercenter.data.model.ProductItem
+import com.zulvaza.sellercenter.ui.components.ProductMediaGallery
 import com.zulvaza.sellercenter.ui.components.ProductVideoPlayer
 import com.zulvaza.sellercenter.ui.components.SignedRemoteImage
 import com.zulvaza.sellercenter.ui.components.ZulvazaFieldShape
@@ -579,9 +580,18 @@ fun AddEditProductScreen(
                         videoPath != null ||
                         selectedVideoUri != null
 
-                    // Unified Horizontal Media Strip (Photos + Playable Video Tile)
+                    // Live Marketplace Gallery Preview + Manage Strip
                     if (hasAnyMedia) {
+                        val previewPhotoUrls = remember(imagePaths, pendingPhotoUris) {
+                            imagePaths.map { resolveImageUrl(it) } +
+                                pendingPhotoUris.map { it.toString() }
+                        }
                         Spacer(modifier = Modifier.height(14.dp))
+                        ProductMediaGallery(
+                            imageUrls = previewPhotoUrls,
+                            videoUrl = activeVideoPlayUrl
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

@@ -2395,7 +2395,9 @@ private fun AppUpdatePage(
     }
 
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -2403,9 +2405,10 @@ private fun AppUpdatePage(
                 .widthIn(max = 720.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Top Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2427,6 +2430,7 @@ private fun AppUpdatePage(
                     Text(
                         text = "App Updates",
                         style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2434,8 +2438,9 @@ private fun AppUpdatePage(
                 OutlinedButton(
                     onClick = { onCheckForUpdate(true) },
                     enabled = !updateState.isChecking,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("check_app_update_button")
@@ -2447,47 +2452,84 @@ private fun AppUpdatePage(
                     } else {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Check Now")
+                        Text("Check")
                     }
                 }
             }
 
-            // Installed Version & Last Check Card
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            // Hero Installed Version Card (Clean — Version Name Only, No Build Numbers)
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (updateState.updateAvailable) ZulvazaOrange.copy(alpha = 0.35f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                ),
+                shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = CircleShape,
-                            color = ZulvazaNavy.copy(alpha = 0.12f),
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.SystemUpdate,
-                                    contentDescription = null,
-                                    tint = ZulvazaNavy
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Installed Version",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "ZULVAZA Seller Center v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = ZulvazaOrange.copy(alpha = 0.11f),
+                        border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.25f)),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (updateState.updateAvailable) {
+                                    Icons.Default.SystemUpdate
+                                } else {
+                                    Icons.Default.CheckCircle
+                                },
+                                contentDescription = null,
+                                tint = if (updateState.updateAvailable) ZulvazaOrange else SuccessGreen,
+                                modifier = Modifier.size(32.dp)
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "ZULVAZA Seller Center",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Version ${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    StatusPill(
+                        text = when {
+                            updateState.isChecking -> "Checking for updates..."
+                            updateState.updateAvailable -> "New Version Available"
+                            else -> "Up to date"
+                        },
+                        bg = when {
+                            updateState.updateAvailable -> ZulvazaOrange.copy(alpha = 0.14f)
+                            updateState.isChecking -> MaterialTheme.colorScheme.surfaceVariant
+                            else -> SuccessGreenSoft
+                        },
+                        fg = when {
+                            updateState.updateAvailable -> ZulvazaOrange
+                            updateState.isChecking -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> SuccessGreen
+                        }
+                    )
 
                     if (updateState.lastCheckedAtMs > 0L) {
                         Spacer(modifier = Modifier.height(10.dp))
@@ -2496,22 +2538,22 @@ private fun AppUpdatePage(
                                 .format(Date(updateState.lastCheckedAtMs))
                         }
                         Text(
-                            text = "Last checked: $formattedTime",
+                            text = "Last checked $formattedTime",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
                     if (!updateState.checkError.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Surface(
                             color = ErrorRedSoft,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(10.dp),
+                                modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -2532,158 +2574,171 @@ private fun AppUpdatePage(
                 }
             }
 
-            // Auto-download Opt-In Card
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Auto-download updates",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Automatically download signed HTTPS APK releases when a newer version is detected.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = updateState.autoDownloadEnabled,
-                        onCheckedChange = onToggleAutoDownload,
-                        modifier = Modifier.testTag("auto_download_updates_switch")
-                    )
-                }
-            }
-
-            // Release / Download Status Card
+            // Available Release & Live Download Progress Card
             val release = updateState.release
             if (updateState.updateAvailable && release != null) {
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.5.dp, ZulvazaOrange.copy(alpha = 0.45f)),
+                    shadowElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                    Column(modifier = Modifier.padding(20.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "v${release.versionName} (${release.versionCode})",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Column {
+                                Text(
+                                    text = "Latest Release",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "v${release.versionName}",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = ZulvazaNavy
+                                )
+                            }
                             StatusPill(
-                                text = if (release.mandatory) "Required Update" else "Optional Update",
+                                text = if (release.mandatory) "Required" else "Available",
                                 bg = if (release.mandatory) WarningAmberSoft else SuccessGreenSoft,
                                 fg = if (release.mandatory) WarningAmber else SuccessGreen
                             )
                         }
 
                         if (release.releaseNotes.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "Release Notes",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = ZulvazaOrange,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = release.releaseNotes,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Text(
+                                        text = "What's New",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ZulvazaOrange,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = release.releaseNotes,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
 
                         when (updateState.downloadStatus) {
                             ApkDownloadStatus.IDLE -> {
                                 Button(
                                     onClick = onDownloadUpdate,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 50.dp)
+                                        .defaultMinSize(minHeight = 52.dp)
                                         .testTag("download_app_update_button")
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Download & Install")
+                                    Text(
+                                        text = "Download & Install",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
 
                             ApkDownloadStatus.DOWNLOADING,
                             ApkDownloadStatus.PAUSED -> {
                                 val progressFraction = (updateState.progressPercent.coerceIn(0, 100)) / 100f
-                                LinearProgressIndicator(
-                                    progress = { progressFraction },
-                                    color = ZulvazaOrange,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                val dlMb = updateState.downloadedBytes / (1024.0 * 1024.0)
-                                val totalMb = updateState.totalBytes / (1024.0 * 1024.0)
-                                val speedLabel = when {
-                                    updateState.speedBytesPerSec >= 1024L * 1024L ->
-                                        String.format(
-                                            Locale.US,
-                                            " · %.1f MB/s",
-                                            updateState.speedBytesPerSec / (1024.0 * 1024.0)
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (updateState.downloadStatus == ApkDownloadStatus.PAUSED) {
+                                                    "Download paused"
+                                                } else {
+                                                    "Downloading new version"
+                                                },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "${updateState.progressPercent}%",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = ZulvazaOrange
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        LinearProgressIndicator(
+                                            progress = { progressFraction },
+                                            color = ZulvazaOrange,
+                                            trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(8.dp)
+                                                .clip(CircleShape)
                                         )
-                                    updateState.speedBytesPerSec >= 1024L ->
-                                        String.format(
-                                            Locale.US,
-                                            " · %d KB/s",
-                                            updateState.speedBytesPerSec / 1024L
-                                        )
-                                    else -> ""
+                                        val dlMb = updateState.downloadedBytes / (1024.0 * 1024.0)
+                                        val totalMb = updateState.totalBytes / (1024.0 * 1024.0)
+                                        val speedLabel = when {
+                                            updateState.speedBytesPerSec >= 1024L * 1024L ->
+                                                String.format(
+                                                    Locale.US,
+                                                    "%.1f MB/s",
+                                                    updateState.speedBytesPerSec / (1024.0 * 1024.0)
+                                                )
+                                            updateState.speedBytesPerSec >= 1024L ->
+                                                String.format(
+                                                    Locale.US,
+                                                    "%d KB/s",
+                                                    updateState.speedBytesPerSec / 1024L
+                                                )
+                                            else -> ""
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = if (updateState.totalBytes > 0L) {
+                                                    String.format(Locale.US, "%.1f / %.1f MB", dlMb, totalMb)
+                                                } else {
+                                                    String.format(Locale.US, "%.1f MB", dlMb)
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (speedLabel.isNotBlank()) {
+                                                Text(
+                                                    text = speedLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                                val sizeLabel = if (updateState.totalBytes > 0L) {
-                                    String.format(
-                                        Locale.US,
-                                        "%.1f / %.1f MB (%d%%)%s",
-                                        dlMb,
-                                        totalMb,
-                                        updateState.progressPercent,
-                                        speedLabel
-                                    )
-                                } else {
-                                    String.format(
-                                        Locale.US,
-                                        "Downloading %.1f MB%s",
-                                        dlMb,
-                                        speedLabel
-                                    )
-                                }
-                                Text(
-                                    text = if (updateState.downloadStatus == ApkDownloadStatus.PAUSED) {
-                                        "Paused — $sizeLabel"
-                                    } else {
-                                        sizeLabel
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 OutlinedButton(
                                     onClick = onCancelDownload,
@@ -2698,21 +2753,28 @@ private fun AppUpdatePage(
                             }
 
                             ApkDownloadStatus.VERIFYING -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(vertical = 8.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = ZulvazaOrange.copy(alpha = 0.08f),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                        color = ZulvazaOrange
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "Verifying APK package ID, version & SHA-256 signature...",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(14.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.5.dp,
+                                            color = ZulvazaOrange
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = "Verifying update signature & preparing installer...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
                             }
 
@@ -2720,7 +2782,7 @@ private fun AppUpdatePage(
                                 if (updateState.needsUnknownSourcesPermission) {
                                     Surface(
                                         color = WarningAmberSoft,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                         border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -2736,7 +2798,7 @@ private fun AppUpdatePage(
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = "Android \"Install unknown apps\" permission is required to finish installing.",
+                                                text = "Allow \"Install unknown apps\" once to let Seller Center install updates automatically.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = Color(0xFF78350F)
                                             )
@@ -2748,20 +2810,22 @@ private fun AppUpdatePage(
                                 Button(
                                     onClick = onInstallUpdate,
                                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 50.dp)
+                                        .defaultMinSize(minHeight = 52.dp)
                                         .testTag("install_app_update_button")
                                 ) {
                                     Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        if (updateState.needsUnknownSourcesPermission) {
+                                        text = if (updateState.needsUnknownSourcesPermission) {
                                             "Allow & Install Update"
                                         } else {
                                             "Install Update"
-                                        }
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
@@ -2770,12 +2834,12 @@ private fun AppUpdatePage(
                                 if (!updateState.errorMessage.isNullOrBlank()) {
                                     Surface(
                                         color = ErrorRedSoft,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                         border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(10.dp),
+                                            modifier = Modifier.padding(12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
@@ -2796,15 +2860,20 @@ private fun AppUpdatePage(
                                 }
                                 Button(
                                     onClick = onRetryDownload,
-                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 50.dp)
+                                        .defaultMinSize(minHeight = 52.dp)
                                         .testTag("retry_app_update_button")
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Retry Download")
+                                    Text(
+                                        text = "Retry Download",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -2813,8 +2882,8 @@ private fun AppUpdatePage(
             } else if (!updateState.isChecking && updateState.checkError == null) {
                 Surface(
                     color = SuccessGreenSoft,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -2827,14 +2896,57 @@ private fun AppUpdatePage(
                             tint = SuccessGreen,
                             modifier = Modifier.size(22.dp)
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Everything is up to date",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = SuccessGreen,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "You're running the latest verified ZULVAZA Seller Center release.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SuccessGreen.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Auto-update Toggle Card (Default ON)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "You are on the latest verified Seller Center release.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SuccessGreen,
-                            fontWeight = FontWeight.SemiBold
+                            text = "Auto-update app",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Automatically download new releases silently and launch the installer when ready.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = updateState.autoDownloadEnabled,
+                        onCheckedChange = onToggleAutoDownload,
+                        modifier = Modifier.testTag("auto_download_updates_switch")
+                    )
                 }
             }
 

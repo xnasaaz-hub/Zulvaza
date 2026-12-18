@@ -263,8 +263,23 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 runCatching {
                     val active = _uiState.value.session ?: return@runCatching
                     refreshServerNotifications(silent = true)
-                    if (eventKey.equals("app_update_available", ignoreCase = true)) {
-                        apkUpdateManager.refreshMetadata(active.accessToken)
+                    val lower = eventKey.lowercase(Locale.US)
+                    if (lower == "app_update_available") {
+                        apkUpdateManager.refreshMetadata(active.accessToken, force = true)
+                    }
+                    if (lower.contains("product") || lower.contains("suspend") || lower.contains("reject") ||
+                        lower.contains("approv") || lower.contains("verif") || lower == "general"
+                    ) {
+                        withValidSession { valid ->
+                            val latestProducts = runCatching { supabase.fetchProducts(valid) }.getOrNull()
+                            val latestVerification = runCatching { supabase.fetchVerification(valid) }.getOrNull()
+                            _uiState.update { state ->
+                                state.copy(
+                                    products = latestProducts ?: state.products,
+                                    verification = latestVerification ?: state.verification
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1594,7 +1609,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
                     }
                 }
-                if (tickCount % 2 == 0 && isAppInForeground && _uiState.value.session != null) {
+                if (isAppInForeground && _uiState.value.session != null) {
                     refreshServerNotifications(silent = true)
                 }
             }
@@ -1842,6 +1857,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     if (updatedSession != valid) {
                         sessionStore.saveSession(updatedSession)
                     }
+                    val previousUnreadCount = _uiState.value.notifications.count { !it.isRead }
+                    val newUnreadCount = items.count { !it.isRead }
                     _uiState.update {
                         it.copy(
                             session = updatedSession,
@@ -1849,6 +1866,20 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                             isNotificationsLoading = false,
                             notificationsError = null
                         )
+                    }
+                    if (newUnreadCount > previousUnreadCount) {
+                        backgroundSyncScope.launch {
+                            runCatching {
+                                val latestProducts = runCatching { supabase.fetchProducts(updatedSession) }.getOrNull()
+                                val latestVerification = runCatching { supabase.fetchVerification(updatedSession) }.getOrNull()
+                                _uiState.update { state ->
+                                    state.copy(
+                                        products = latestProducts ?: state.products,
+                                        verification = latestVerification ?: state.verification
+                                    )
+                                }
+                            }
+                        }
                     }
                     backgroundSyncScope.launch {
                         NotificationHelper.dispatchUnreadServerNotifications(

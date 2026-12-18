@@ -1,14 +1,21 @@
 package com.zulvaza.sellercenter.ui.components
 
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -20,14 +27,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import com.zulvaza.sellercenter.ui.icons.BrokenImage
 import androidx.compose.material.icons.filled.CheckCircle
-import com.zulvaza.sellercenter.ui.icons.PlayCircle
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,18 +44,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -56,9 +72,68 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.SubcomposeAsyncImage
-import com.zulvaza.sellercenter.ui.theme.SuccessGreen
+import com.zulvaza.sellercenter.ui.icons.BrokenImage
+import com.zulvaza.sellercenter.ui.icons.PlayCircle
 import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
 import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private val GalleryActiveBlue = Color(0xFF1A73E8)
+
+sealed class ProductMediaSlide {
+    data class Photo(val url: String?) : ProductMediaSlide()
+    data class Video(val url: String) : ProductMediaSlide()
+}
+
+private data class VideoPreviewMeta(
+    val thumbnail: Bitmap? = null,
+    val durationLabel: String? = null
+)
+
+@Composable
+private fun rememberVideoPreviewMeta(videoUrl: String): VideoPreviewMeta {
+    val context = LocalContext.current
+    var meta by remember(videoUrl) { mutableStateOf(VideoPreviewMeta()) }
+
+    LaunchedEffect(videoUrl) {
+        val loaded = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                if (videoUrl.startsWith("content://", ignoreCase = true) ||
+                    videoUrl.startsWith("file://", ignoreCase = true)
+                ) {
+                    retriever.setDataSource(context, Uri.parse(videoUrl))
+                } else {
+                    retriever.setDataSource(videoUrl, emptyMap())
+                }
+                val durationMs = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L
+                val durationLabel = if (durationMs > 0L) {
+                    val totalSec = (durationMs / 1000L).coerceAtLeast(1L)
+                    val mins = totalSec / 60L
+                    val secs = totalSec % 60L
+                    String.format(Locale.US, "%d:%02d", mins, secs)
+                } else {
+                    null
+                }
+                val frame = runCatching {
+                    retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }.getOrNull()
+                VideoPreviewMeta(thumbnail = frame, durationLabel = durationLabel)
+            } catch (_: Exception) {
+                VideoPreviewMeta()
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+        meta = loaded
+    }
+    return meta
+}
 
 @Composable
 fun SignedRemoteImage(
@@ -102,85 +177,301 @@ fun SignedRemoteImage(
 }
 
 @Composable
-fun ProductImageCarousel(
+fun ProductMediaGallery(
     imageUrls: List<String?>,
-    modifier: Modifier = Modifier
+    videoUrl: String? = null,
+    modifier: Modifier = Modifier,
+    heroOverlay: (@Composable () -> Unit)? = null
 ) {
-    if (imageUrls.isEmpty()) {
+    val slides = remember(imageUrls, videoUrl) {
+        buildList {
+            imageUrls.forEach { add(ProductMediaSlide.Photo(it)) }
+            if (!videoUrl.isNullOrBlank()) {
+                add(ProductMediaSlide.Video(videoUrl))
+            }
+        }
+    }
+
+    if (slides.isEmpty()) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .height(260.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
-            Text("No product photos", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No product media yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
 
-    val pagerState = rememberPagerState(pageCount = { imageUrls.size })
+    val pagerState = rememberPagerState(pageCount = { slides.size })
+    val thumbListState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val videoMeta = if (!videoUrl.isNullOrBlank()) rememberVideoPreviewMeta(videoUrl) else null
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(280.dp)
-            .clip(RoundedCornerShape(22.dp))
+    LaunchedEffect(pagerState.currentPage) {
+        if (slides.size > 1) {
+            runCatching { thumbListState.animateScrollToItem(pagerState.currentPage) }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize()
-        ) { page ->
-            SignedRemoteImage(
-                url = imageUrls[page],
-                contentDescription = "Product image ${page + 1}",
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        Surface(
-            color = Color.Black.copy(alpha = 0.55f),
-            shape = RoundedCornerShape(50),
+        // Large Hero Swipeable Preview
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(12.dp)
+                .fillMaxWidth()
+                .height(290.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .testTag("product_media_gallery_hero")
         ) {
-            Text(
-                text = "${pagerState.currentPage + 1}/${imageUrls.size}",
-                color = Color.White,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                when (val slide = slides[page]) {
+                    is ProductMediaSlide.Photo -> {
+                        SignedRemoteImage(
+                            url = slide.url,
+                            contentDescription = "Product image ${page + 1}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    is ProductMediaSlide.Video -> {
+                        var isPlayingInline by remember(slide.url) { mutableStateOf(false) }
+                        if (isPlayingInline) {
+                            ProductVideoPlayer(
+                                videoUrl = slide.url,
+                                autoPlay = true,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(18.dp))
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF0E1726))
+                                    .clickable { isPlayingInline = true }
+                                    .testTag("product_gallery_video_play"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val thumbBitmap = videoMeta?.thumbnail
+                                if (thumbBitmap != null) {
+                                    Image(
+                                        bitmap = thumbBitmap.asImageBitmap(),
+                                        contentDescription = "Product video preview",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.32f))
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.55f),
+                                    border = BorderStroke(2.dp, Color.White),
+                                    modifier = Modifier.size(64.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = "Play product video",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                    }
+                                }
+                                if (!videoMeta?.durationLabel.isNullOrBlank()) {
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.72f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(12.dp)
+                                    ) {
+                                        Text(
+                                            text = videoMeta?.durationLabel.orEmpty(),
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (heroOverlay != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp)
+                ) {
+                    heroOverlay()
+                }
+            }
+
+            // Bottom-right dark counter pill (e.g. 1/5)
+            Surface(
+                color = Color.Black.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = "${pagerState.currentPage + 1}/${slides.size}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    ),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
         }
 
-        if (imageUrls.size > 1) {
-            Row(
+        // Bottom Horizontal Thumbnail Strip with Active Blue Border
+        if (slides.size > 1) {
+            LazyRow(
+                state = thumbListState,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 1.dp),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .fillMaxWidth()
+                    .testTag("product_media_gallery_thumbs")
             ) {
-                repeat(imageUrls.size) { idx ->
+                itemsIndexed(slides) { idx, slide ->
                     val selected = idx == pagerState.currentPage
+                    val borderColor by animateColorAsState(
+                        targetValue = if (selected) GalleryActiveBlue else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        label = "thumbBorder"
+                    )
+                    val borderWidth = if (selected) 2.5.dp else 1.dp
+
                     Box(
                         modifier = Modifier
-                            .height(7.dp)
-                            .width(if (selected) 20.dp else 7.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) ZulvazaOrange else Color.White.copy(alpha = 0.65f))
-                    )
+                            .size(68.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(
+                                width = borderWidth,
+                                color = borderColor,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(idx)
+                                }
+                            }
+                            .testTag("gallery_thumb_$idx")
+                    ) {
+                        when (slide) {
+                            is ProductMediaSlide.Photo -> {
+                                SignedRemoteImage(
+                                    url = slide.url,
+                                    contentDescription = "Thumbnail ${idx + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
+                            is ProductMediaSlide.Video -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color(0xFF1F2937)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val thumbBitmap = videoMeta?.thumbnail
+                                    if (thumbBitmap != null) {
+                                        Image(
+                                            bitmap = thumbBitmap.asImageBitmap(),
+                                            contentDescription = "Video thumbnail",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.35f))
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.45f),
+                                        border = BorderStroke(1.5.dp, Color.White),
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = "Video slide",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.78f),
+                                        shape = RoundedCornerShape(5.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                    ) {
+                                        Text(
+                                            text = videoMeta?.durationLabel ?: "VIDEO",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
+fun ProductImageCarousel(
+    imageUrls: List<String?>,
+    videoUrl: String? = null,
+    modifier: Modifier = Modifier
+) {
+    ProductMediaGallery(
+        imageUrls = imageUrls,
+        videoUrl = videoUrl,
+        modifier = modifier
+    )
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun ProductVideoPlayer(
     videoUrl: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    autoPlay: Boolean = false
 ) {
     val context = LocalContext.current
     var videoAspectRatio by remember(videoUrl) { mutableFloatStateOf(16f / 9f) }
@@ -189,7 +480,7 @@ fun ProductVideoPlayer(
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(Uri.parse(videoUrl)))
             prepare()
-            playWhenReady = false
+            playWhenReady = autoPlay
         }
     }
 
@@ -212,7 +503,7 @@ fun ProductVideoPlayer(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = ZulvazaNavy,
-        border = BorderStroke(1.5.dp, ZulvazaOrange.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.45f)),
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(videoAspectRatio)
@@ -263,7 +554,6 @@ fun VideoUploadThumbnailCard(
                 )
             )
     ) {
-        // Fill animation rising/sweeping across the thumbnail while uploading
         if (isUploading) {
             Box(
                 modifier = Modifier

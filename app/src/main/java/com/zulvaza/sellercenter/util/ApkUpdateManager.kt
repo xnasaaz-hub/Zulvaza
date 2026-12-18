@@ -55,7 +55,7 @@ data class ApkUpdateUiState(
     val updateAvailable: Boolean = false,
     val release: AppUpdateReleaseInfo? = null,
     val lastCheckedAtMs: Long = 0L,
-    val autoDownloadEnabled: Boolean = false,
+    val autoDownloadEnabled: Boolean = true,
     val downloadStatus: ApkDownloadStatus = ApkDownloadStatus.IDLE,
     val progressPercent: Int = 0,
     val downloadedBytes: Long = 0L,
@@ -132,7 +132,7 @@ class ApkUpdateManager(
             current.release != null &&
             (current.downloadStatus == ApkDownloadStatus.IDLE || current.downloadStatus == ApkDownloadStatus.FAILED)
         ) {
-            startDownload(current.release, autoInstallWhenReady = false)
+            startDownload(current.release, autoInstallWhenReady = true)
         }
     }
 
@@ -244,7 +244,7 @@ class ApkUpdateManager(
                 latestState.autoDownloadEnabled &&
                 latestState.downloadStatus in setOf(ApkDownloadStatus.IDLE, ApkDownloadStatus.FAILED)
             ) {
-                startDownload(rel, autoInstallWhenReady = false)
+                startDownload(rel, autoInstallWhenReady = true)
             }
             response
         } catch (e: Exception) {
@@ -335,6 +335,8 @@ class ApkUpdateManager(
                 )
             }
 
+            NotificationHelper.showUpdateDownloadProgress(context, percent = 0, indeterminate = true)
+
             try {
                 streamApkWithResume(
                     url = release.apkUrl,
@@ -346,11 +348,14 @@ class ApkUpdateManager(
                 verifyApkAndPrepareInstall(
                     file = targetFile,
                     expectedVersionCode = release.versionCode,
+                    expectedVersionName = release.versionName,
                     autoInstallWhenReady = autoInstallWhenReady
                 )
             } catch (ce: CancellationException) {
+                NotificationHelper.cancelUpdateDownloadNotification(context)
                 throw ce
             } catch (e: Exception) {
+                NotificationHelper.cancelUpdateDownloadNotification(context)
                 _state.update {
                     it.copy(
                         downloadStatus = ApkDownloadStatus.FAILED,
@@ -408,6 +413,8 @@ class ApkUpdateManager(
                 val startMs = SystemClock.elapsedRealtime()
                 var lastUiUpdateMs = 0L
                 var lastUiPercent = -1
+                var lastNotifUpdateMs = 0L
+                var lastNotifPercent = -1
                 var bytesSinceStart = 0L
                 val buffer = ByteArray(STREAM_BUFFER_BYTES)
 
@@ -448,6 +455,13 @@ class ApkUpdateManager(
                                     )
                                 }
                             }
+                            if (totalExpectedBytes > 0L &&
+                                (pct > lastNotifPercent && (nowMs - lastNotifUpdateMs >= NOTIF_EMIT_INTERVAL_MS || pct - lastNotifPercent >= 2))
+                            ) {
+                                lastNotifUpdateMs = nowMs
+                                lastNotifPercent = pct
+                                NotificationHelper.showUpdateDownloadProgress(context, pct, indeterminate = false)
+                            }
                         }
                         output.flush()
                     }
@@ -475,6 +489,7 @@ class ApkUpdateManager(
         downloadJob = null
         runCatching { activeHttpCall?.cancel() }
         activeHttpCall = null
+        NotificationHelper.cancelUpdateDownloadNotification(context)
         scope.launch {
             val legacy = sessionStore.loadActiveUpdateDownload()
             if (legacy != null) {
@@ -591,6 +606,7 @@ class ApkUpdateManager(
         }
         return runCatching {
             activityContext.startActivity(installIntent)
+            NotificationHelper.cancelUpdateDownloadNotification(context)
             true
         }.getOrElse { err ->
             _state.update {
@@ -608,6 +624,7 @@ class ApkUpdateManager(
     private suspend fun verifyApkAndPrepareInstall(
         file: File,
         expectedVersionCode: Int,
+        expectedVersionName: String,
         autoInstallWhenReady: Boolean
     ) = withContext(Dispatchers.IO) {
         _state.update {
@@ -624,6 +641,7 @@ class ApkUpdateManager(
         if (failureReason != null) {
             cachedVerifiedApkKey = null
             runCatching { file.delete() }
+            NotificationHelper.cancelUpdateDownloadNotification(context)
             _state.update {
                 it.copy(
                     downloadStatus = ApkDownloadStatus.FAILED,
@@ -634,6 +652,7 @@ class ApkUpdateManager(
             }
         } else {
             cachedVerifiedApkKey = buildVerifiedKey(file, expectedVersionCode)
+            NotificationHelper.showUpdateReadyNotification(context, expectedVersionName)
             _state.update {
                 it.copy(
                     downloadStatus = ApkDownloadStatus.READY_TO_INSTALL,
@@ -777,8 +796,9 @@ class ApkUpdateManager(
     }
 
     companion object {
-        private const val STREAM_BUFFER_BYTES = 65_536
-        private const val PROGRESS_EMIT_INTERVAL_MS = 160L
+        private const val STREAM_BUFFER_BYTES = 131_072
+        private const val PROGRESS_EMIT_INTERVAL_MS = 140L
+        private const val NOTIF_EMIT_INTERVAL_MS = 350L
         private const val CHECK_DEBOUNCE_MS = 25_000L
 
         fun validateApkArchiveMetadata(

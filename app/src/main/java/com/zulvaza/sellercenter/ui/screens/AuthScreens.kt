@@ -1101,7 +1101,8 @@ private fun SellerAuthWorkspaceShell(
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFFFFEFE6),
+                            Color(0xFFFFE4D6),
+                            Color(0xFFFFF5EF),
                             SellerCanvasBg,
                             SellerCanvasBg
                         )
@@ -1110,14 +1111,26 @@ private fun SellerAuthWorkspaceShell(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFFF5500).copy(alpha = 0.08f),
+                            Color(0xFFFF5A1F).copy(alpha = 0.14f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.88f, size.height * 0.08f),
-                        radius = size.width * 0.72f
+                        center = Offset(size.width * 0.9f, size.height * 0.06f),
+                        radius = size.width * 0.78f
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.08f),
-                    radius = size.width * 0.72f
+                    center = Offset(size.width * 0.9f, size.height * 0.06f),
+                    radius = size.width * 0.78f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF0F172A).copy(alpha = 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.08f, size.height * 0.92f),
+                        radius = size.width * 0.65f
+                    ),
+                    center = Offset(size.width * 0.08f, size.height * 0.92f),
+                    radius = size.width * 0.65f
                 )
             }
             .statusBarsPadding()
@@ -1132,7 +1145,7 @@ private fun SellerAuthWorkspaceShell(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .defaultMinSize(minHeight = viewportMinHeight)
-                .padding(horizontal = 18.dp, vertical = if (isCompactHeight) 12.dp else 20.dp),
+                .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 14.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1142,17 +1155,24 @@ private fun SellerAuthWorkspaceShell(
                     .fillMaxWidth()
             ) {
                 if (showBack) {
-                    IconButton(
-                        onClick = onBackClick,
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, SellerCardBorder),
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
+                            .align(Alignment.TopStart)
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onBackClick)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = SellerHeadingInk
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = SellerHeadingInk,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1160,75 +1180,76 @@ private fun SellerAuthWorkspaceShell(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.5.dp, Color(0xFFFFD0B5)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.size(if (isCompactHeight) 58.dp else 66.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_auth_logo),
+                            contentDescription = "ZULVAZA Seller Center",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(8.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
+                        Text(
+                            text = "ZULVAZA",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = if (isCompactHeight) 22.sp else 25.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = SellerHeadingInk,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color.White,
-                            border = BorderStroke(1.dp, Color(0xFFFFD8C4)),
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.size(if (isCompactHeight) 50.dp else 56.dp)
+                            shape = RoundedCornerShape(50),
+                            color = ZulvazaOrange
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_auth_logo),
-                                contentDescription = "ZULVAZA Seller Center",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(6.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
                             Text(
-                                text = "ZULVAZA",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = if (isCompactHeight) 20.sp else 23.sp,
+                                text = "SELLER",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp
+                                    letterSpacing = 0.9.sp
                                 ),
-                                color = SellerHeadingInk,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                 maxLines = 1
                             )
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = ZulvazaOrange
-                            ) {
-                                Text(
-                                    text = "SELLER CENTER",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.8.sp
-                                    ),
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    maxLines = 1
-                                )
-                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
                         text = headerSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                         color = SellerMutedInk,
                         textAlign = TextAlign.Center
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 20.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 24.dp))
 
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = Color.White,
-                border = BorderStroke(1.dp, SellerCardBorder),
-                shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, SellerCardBorder.copy(alpha = 0.85f)),
+                shadowElevation = 5.dp,
                 modifier = Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
@@ -1236,13 +1257,13 @@ private fun SellerAuthWorkspaceShell(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 18.dp else 22.dp),
+                        .padding(horizontal = 22.dp, vertical = if (isCompactHeight) 20.dp else 26.dp),
                     content = content
                 )
             }
 
             if (bottomSwitchContent != null) {
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 16.dp))
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 18.dp))
                 Box(
                     modifier = Modifier
                         .widthIn(max = 440.dp)
@@ -1252,24 +1273,32 @@ private fun SellerAuthWorkspaceShell(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, SellerCardBorder.copy(alpha = 0.8f))
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.VerifiedUser,
-                    contentDescription = null,
-                    tint = SellerMutedInk,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Protected by ZULVAZA Seller Security",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SellerMutedInk
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.VerifiedUser,
+                        contentDescription = null,
+                        tint = SuccessGreen,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Protected by ZULVAZA Security • PIN & Biometrics",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SellerMutedInk,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
     }

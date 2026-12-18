@@ -101,7 +101,7 @@ class SessionStore(private val context: Context) {
     val themeModeFlow: Flow<ThemeMode> = safePrefsFlow.map { ThemeMode.LIGHT }
 
     val autoDownloadUpdatesFlow: Flow<Boolean> = safePrefsFlow.map {
-        it[Keys.AUTO_DOWNLOAD_UPDATES] ?: false
+        it[Keys.AUTO_DOWNLOAD_UPDATES] ?: true
     }
 
     suspend fun getOrCreateDeviceId(): String {
@@ -267,7 +267,7 @@ class SessionStore(private val context: Context) {
     }
 
     suspend fun isAutoDownloadUpdatesEnabled(): Boolean {
-        return readPrefsSafely()[Keys.AUTO_DOWNLOAD_UPDATES] ?: false
+        return readPrefsSafely()[Keys.AUTO_DOWNLOAD_UPDATES] ?: true
     }
 
     suspend fun saveActiveUpdateDownload(downloadId: Long, versionCode: Int) {

@@ -44,6 +44,10 @@ object NotificationHelper {
     const val CHANNEL_ID = "seller_center_updates"
     const val CHANNEL_NAME = "Seller Center updates"
     const val CHANNEL_DESC = "Product reviews, seller verification status, device security alerts, and app releases"
+    const val DOWNLOAD_CHANNEL_ID = "app_update_download"
+    const val DOWNLOAD_CHANNEL_NAME = "App update downloads"
+    const val DOWNLOAD_CHANNEL_DESC = "Silent download progress for ZULVAZA Seller Center updates"
+    const val UPDATE_DOWNLOAD_NOTIFICATION_ID = 90_421
     const val EXTRA_NOTIFICATION_PATH = "extra_notification_path"
     const val TOPIC_SELLER_CENTER = "seller-center"
 
@@ -87,6 +91,20 @@ object NotificationHelper {
                         setShowBadge(true)
                     }
                     manager.createNotificationChannel(channel)
+                }
+                if (manager.getNotificationChannel(DOWNLOAD_CHANNEL_ID) == null) {
+                    val downloadChannel = NotificationChannel(
+                        DOWNLOAD_CHANNEL_ID,
+                        DOWNLOAD_CHANNEL_NAME,
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = DOWNLOAD_CHANNEL_DESC
+                        enableLights(false)
+                        enableVibration(false)
+                        setSound(null, null)
+                        setShowBadge(false)
+                    }
+                    manager.createNotificationChannel(downloadChannel)
                 }
             }
         }
@@ -383,5 +401,84 @@ object NotificationHelper {
             }
         }
         return postedCount
+    }
+
+    fun showUpdateDownloadProgress(
+        context: Context,
+        percent: Int,
+        indeterminate: Boolean = false
+    ) {
+        ensureChannel(context)
+        if (!hasNotificationPermission(context)) return
+
+        val clampedPct = percent.coerceIn(0, 100)
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NOTIFICATION_PATH, "/app-update")
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            UPDATE_DOWNLOAD_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        runCatching {
+            val builder = NotificationCompat.Builder(context, DOWNLOAD_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_zulvaza)
+                .setColor(0xFFFF5A1F.toInt())
+                .setContentTitle("Downloading new version")
+                .setContentText(if (indeterminate) "Starting..." else "$clampedPct%")
+                .setProgress(100, clampedPct, indeterminate)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setContentIntent(pendingIntent)
+
+            NotificationManagerCompat.from(context).notify(UPDATE_DOWNLOAD_NOTIFICATION_ID, builder.build())
+        }
+    }
+
+    fun showUpdateReadyNotification(
+        context: Context,
+        versionName: String
+    ) {
+        ensureChannel(context)
+        if (!hasNotificationPermission(context)) return
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NOTIFICATION_PATH, "/app-update")
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            UPDATE_DOWNLOAD_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val cleanVersion = versionName.trim().removePrefix("v").ifBlank { "latest" }
+
+        runCatching {
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_zulvaza)
+                .setColor(0xFFFF5A1F.toInt())
+                .setContentTitle("Update ready to install")
+                .setContentText("ZULVAZA Seller Center v$cleanVersion is ready. Tap to install.")
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(pendingIntent)
+
+            NotificationManagerCompat.from(context).notify(UPDATE_DOWNLOAD_NOTIFICATION_ID, builder.build())
+        }
+    }
+
+    fun cancelUpdateDownloadNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(UPDATE_DOWNLOAD_NOTIFICATION_ID)
+        }
     }
 }
