@@ -123,10 +123,12 @@ import com.zulvaza.sellercenter.ui.components.zulvazaOutlinedFieldColors
 import com.zulvaza.sellercenter.ui.state.CnicOcrBackgroundState
 import com.zulvaza.sellercenter.ui.state.CnicOcrStatus
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
 import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
+import com.zulvaza.sellercenter.ui.theme.statusForeground
+import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import com.zulvaza.sellercenter.util.BiometricCryptoVault
 import com.zulvaza.sellercenter.util.CnicMatchValidationResult
 import com.zulvaza.sellercenter.util.CnicMatchValidator
@@ -599,7 +601,7 @@ fun VerificationScreen(
                         Text(
                             text = "Step $step of 6 • $stepTitle",
                             style = MaterialTheme.typography.labelMedium,
-                            color = ZulvazaOrange,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -618,7 +620,7 @@ fun VerificationScreen(
             // 6-Step Progress Bar
             LinearProgressIndicator(
                 progress = { step / 6f },
-                color = ZulvazaOrange,
+                color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.outline,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -634,8 +636,8 @@ fun VerificationScreen(
                 labels.forEachIndexed { idx, lbl ->
                     val sNum = idx + 1
                     val color = when {
-                        sNum < step -> SuccessGreen
-                        sNum == step -> ZulvazaOrange
+                        sNum < step -> statusForeground(SuccessGreen, SuccessGreenLight)
+                        sNum == step -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Text(
@@ -650,8 +652,9 @@ fun VerificationScreen(
 
             if (verification.status == VerificationStatus.REJECTED && !verification.reason.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
+                val errFg = statusForeground(ErrorRed, ErrorRedLight)
                 Surface(
-                    color = ErrorRedSoft,
+                    color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -659,18 +662,18 @@ fun VerificationScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        Icon(Icons.Default.Error, contentDescription = null, tint = ErrorRed)
+                        Icon(Icons.Default.Error, contentDescription = null, tint = errFg)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
                                 "Previous verification rejected",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = ErrorRed
+                                color = errFg
                             )
                             Text(
                                 verification.reason,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ErrorRed
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -816,7 +819,10 @@ fun VerificationScreen(
                                 showDualCnicScanner = true
                             },
                             enabled = !isUploadingCnic,
-                            colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
                             shape = RoundedCornerShape(16.dp),
                             contentPadding = PaddingValues(vertical = 14.dp),
                             modifier = Modifier
@@ -825,14 +831,14 @@ fun VerificationScreen(
                                 .testTag("scan_cnic_card_button")
                         ) {
                             if (isUploadingCnic) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(scanLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             } else {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_id_card_scan),
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -913,7 +919,7 @@ fun VerificationScreen(
                                     onClick = { showFaceScanner = true },
                                     enabled = !isUploadingFace,
                                     shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.2.dp, ZulvazaOrange.copy(alpha = 0.7f)),
+                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
                                     contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
@@ -922,28 +928,28 @@ fun VerificationScreen(
                                     Icon(
                                         imageVector = Icons.Default.Refresh,
                                         contentDescription = null,
-                                        tint = ZulvazaOrange,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = "Retake",
-                                        color = ZulvazaOrange,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             } else {
                                 Surface(
                                     shape = CircleShape,
-                                    color = ZulvazaOrange.copy(alpha = 0.12f),
-                                    border = BorderStroke(2.dp, ZulvazaOrange.copy(alpha = 0.35f)),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                                     modifier = Modifier.size(136.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.Face,
                                             contentDescription = "Face Verification",
-                                            tint = ZulvazaOrange,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(64.dp)
                                         )
                                     }
@@ -967,7 +973,10 @@ fun VerificationScreen(
                         Button(
                             onClick = { step = 3 },
                             enabled = faceReadyToContinue,
-                            colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -978,7 +987,7 @@ fun VerificationScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color.White
+                                    color = MaterialTheme.colorScheme.onPrimary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
@@ -1001,7 +1010,10 @@ fun VerificationScreen(
                         Button(
                             onClick = { showFaceScanner = true },
                             enabled = !isUploadingFace,
-                            colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
                             shape = RoundedCornerShape(16.dp),
                             contentPadding = PaddingValues(vertical = 14.dp),
                             modifier = Modifier
@@ -1043,7 +1055,7 @@ fun VerificationScreen(
                             if (cnicOcrState.status == CnicOcrStatus.PROCESSING || cnicOcrState.isVerifyingMatch) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Surface(
-                                    color = ZulvazaOrange.copy(alpha = 0.10f),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -1054,7 +1066,7 @@ fun VerificationScreen(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
-                                            color = ZulvazaOrange
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
@@ -1064,7 +1076,7 @@ fun VerificationScreen(
                                                 "Reading CNIC..."
                                             },
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = ZulvazaOrange,
+                                            color = MaterialTheme.colorScheme.primary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1144,7 +1156,7 @@ fun VerificationScreen(
                             if (isUnder18) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Surface(
-                                    color = ErrorRedSoft,
+                                    color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.4f)),
                                     modifier = Modifier
@@ -1233,7 +1245,7 @@ fun VerificationScreen(
                                         Icon(
                                             painter = painterResource(id = selectedGender.third),
                                             contentDescription = selectedGender.second,
-                                            tint = ZulvazaOrange,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     },
@@ -1255,7 +1267,7 @@ fun VerificationScreen(
                                                 Icon(
                                                     painter = painterResource(id = iconRes),
                                                     contentDescription = label,
-                                                    tint = if (gender == key) ZulvazaOrange else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    tint = if (gender == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             },
@@ -1273,7 +1285,7 @@ fun VerificationScreen(
                             if (scanMismatches.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Surface(
-                                    color = ErrorRedSoft,
+                                    color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                                     shape = RoundedCornerShape(14.dp),
                                     border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.45f)),
                                     modifier = Modifier
@@ -1419,7 +1431,7 @@ fun VerificationScreen(
                                     Text(
                                         text = "+92 ",
                                         fontWeight = FontWeight.Bold,
-                                        color = ZulvazaOrange,
+                                        color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
                                         softWrap = false
                                     )
@@ -1680,7 +1692,7 @@ fun VerificationScreen(
                                     .fillMaxWidth()
                                     .height(138.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(ZulvazaNavy)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                     .clickable(enabled = !uploadingStoreBanner) {
                                         bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                     }
@@ -1729,7 +1741,7 @@ fun VerificationScreen(
                                         .size(74.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .border(2.dp, ZulvazaOrange, CircleShape)
+                                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
                                         .clickable(enabled = !uploadingStoreLogo) {
                                             logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                         }
@@ -1739,7 +1751,7 @@ fun VerificationScreen(
                                     if (!logoUrl.isNullOrBlank()) {
                                         SignedRemoteImage(url = logoUrl, contentDescription = "Store logo", modifier = Modifier.fillMaxSize())
                                     } else {
-                                        Icon(Icons.Default.Storefront, contentDescription = null, tint = ZulvazaOrange, modifier = Modifier.size(32.dp))
+                                        Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                                     }
                                     if (uploadingStoreLogo) {
                                         Box(
@@ -1977,7 +1989,7 @@ private fun DateSelectorField(
             Icon(
                 imageVector = Icons.Default.CalendarMonth,
                 contentDescription = null,
-                tint = ZulvazaOrange,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -2043,14 +2055,17 @@ private fun CnicStepPreviewTile(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val okFg = statusForeground(SuccessGreen, SuccessGreenLight)
+                val primaryColor = MaterialTheme.colorScheme.primary
+                val neutralMock = MaterialTheme.colorScheme.onSurfaceVariant
                 Surface(
-                    color = if (hasCapturedImage) SuccessGreen.copy(alpha = 0.14f) else ZulvazaOrange.copy(alpha = 0.14f),
+                    color = if (hasCapturedImage) okFg.copy(alpha = 0.14f) else primaryColor.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
                         text = if (isFrontCard) "CNIC FRONT" else "CNIC BACK",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (hasCapturedImage) SuccessGreen else ZulvazaOrange,
+                        color = if (hasCapturedImage) okFg else primaryColor,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -2070,7 +2085,7 @@ private fun CnicStepPreviewTile(
                     onClick = onRescan,
                     enabled = !isUploading,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 36.dp)
@@ -2079,14 +2094,14 @@ private fun CnicStepPreviewTile(
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Rescan $title",
-                        tint = ZulvazaOrange,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "Rescan",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ZulvazaOrange,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
@@ -2094,17 +2109,20 @@ private fun CnicStepPreviewTile(
             }
         }
 
+        val okFg = statusForeground(SuccessGreen, SuccessGreenLight)
+        val primaryColor = MaterialTheme.colorScheme.primary
+        val neutralMock = MaterialTheme.colorScheme.onSurfaceVariant
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = if (hasCapturedImage) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-            else ZulvazaNavy.copy(alpha = 0.05f),
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             shadowElevation = if (hasCapturedImage) 3.dp else 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(85.6f / 54f)
                 .border(
                     width = 1.8.dp,
-                    color = if (hasCapturedImage) SuccessGreen else ZulvazaOrange.copy(alpha = 0.55f * shimmerAlpha),
+                    color = if (hasCapturedImage) okFg else primaryColor.copy(alpha = 0.55f * shimmerAlpha),
                     shape = RoundedCornerShape(18.dp)
                 )
                 .clip(RoundedCornerShape(18.dp))
@@ -2148,12 +2166,12 @@ private fun CnicStepPreviewTile(
                                         .fillMaxWidth(0.55f)
                                         .height(8.dp)
                                         .clip(CircleShape)
-                                        .background(ZulvazaOrange.copy(alpha = 0.35f * shimmerAlpha))
+                                        .background(primaryColor.copy(alpha = 0.35f * shimmerAlpha))
                                 )
                                 Icon(
                                     imageVector = Icons.Default.CameraAlt,
                                     contentDescription = null,
-                                    tint = ZulvazaOrange.copy(alpha = 0.7f),
+                                    tint = primaryColor.copy(alpha = 0.7f),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -2165,14 +2183,14 @@ private fun CnicStepPreviewTile(
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = ZulvazaNavy.copy(alpha = 0.12f),
+                                        color = neutralMock.copy(alpha = 0.14f),
                                         modifier = Modifier.size(width = 48.dp, height = 56.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.Person,
                                                 contentDescription = null,
-                                                tint = ZulvazaNavy.copy(alpha = 0.55f),
+                                                tint = neutralMock.copy(alpha = 0.55f),
                                                 modifier = Modifier.size(26.dp)
                                             )
                                         }
@@ -2186,21 +2204,21 @@ private fun CnicStepPreviewTile(
                                                 .fillMaxWidth(0.85f)
                                                 .height(7.dp)
                                                 .clip(CircleShape)
-                                                .background(ZulvazaNavy.copy(alpha = 0.16f))
+                                                .background(neutralMock.copy(alpha = 0.20f))
                                         )
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(0.65f)
                                                 .height(7.dp)
                                                 .clip(CircleShape)
-                                                .background(ZulvazaNavy.copy(alpha = 0.12f))
+                                                .background(neutralMock.copy(alpha = 0.14f))
                                         )
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(0.9f)
                                                 .height(7.dp)
                                                 .clip(CircleShape)
-                                                .background(ZulvazaOrange.copy(alpha = 0.24f))
+                                                .background(primaryColor.copy(alpha = 0.28f))
                                         )
                                     }
                                 }
@@ -2219,27 +2237,27 @@ private fun CnicStepPreviewTile(
                                                 .fillMaxWidth(0.85f)
                                                 .height(7.dp)
                                                 .clip(CircleShape)
-                                                .background(ZulvazaNavy.copy(alpha = 0.16f))
+                                                .background(neutralMock.copy(alpha = 0.20f))
                                         )
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(0.60f)
                                                 .height(7.dp)
                                                 .clip(CircleShape)
-                                                .background(ZulvazaNavy.copy(alpha = 0.12f))
+                                                .background(neutralMock.copy(alpha = 0.14f))
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = ZulvazaNavy.copy(alpha = 0.14f),
+                                        color = neutralMock.copy(alpha = 0.16f),
                                         modifier = Modifier.size(44.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.Badge,
                                                 contentDescription = null,
-                                                tint = ZulvazaNavy.copy(alpha = 0.55f),
+                                                tint = neutralMock.copy(alpha = 0.55f),
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }

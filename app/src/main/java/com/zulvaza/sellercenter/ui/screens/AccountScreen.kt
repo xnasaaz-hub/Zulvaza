@@ -125,14 +125,17 @@ import com.zulvaza.sellercenter.ui.components.ZulvazaFieldShape
 import com.zulvaza.sellercenter.ui.components.copyToClipboard
 import com.zulvaza.sellercenter.ui.components.zulvazaOutlinedFieldColors
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
 import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
 import com.zulvaza.sellercenter.ui.theme.JetBrainsMonoFontFamily
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
+import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
 import com.zulvaza.sellercenter.ui.theme.SuccessGreenSoft
 import com.zulvaza.sellercenter.ui.theme.WarningAmber
+import com.zulvaza.sellercenter.ui.theme.WarningAmberLight
 import com.zulvaza.sellercenter.ui.theme.WarningAmberSoft
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import com.zulvaza.sellercenter.ui.theme.statusForeground
+import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import com.zulvaza.sellercenter.util.ApkDownloadStatus
 import com.zulvaza.sellercenter.util.ApkUpdateUiState
 import com.zulvaza.sellercenter.util.BiometricAuthHelper
@@ -356,7 +359,7 @@ fun AccountScreen(
                             Text(
                                 text = "Account Info",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = ZulvazaOrange,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(12.dp))
@@ -365,7 +368,7 @@ fun AccountScreen(
                                     modifier = Modifier
                                         .size(54.dp)
                                         .clip(CircleShape)
-                                        .background(ZulvazaNavy),
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     val logo = resolveStoreMedia(store?.logoPath)
@@ -379,7 +382,7 @@ fun AccountScreen(
                                         Icon(
                                             Icons.Default.Storefront,
                                             contentDescription = null,
-                                            tint = ZulvazaOrange,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(26.dp)
                                         )
                                     }
@@ -423,7 +426,7 @@ fun AccountScreen(
                 item {
                     SettingsMenuNavigationCard(
                         icon = Icons.Default.Security,
-                        iconTint = ZulvazaOrange,
+                        iconTint = MaterialTheme.colorScheme.primary,
                         title = "Security",
                         subtitle = "App Lock PIN, Two-Factor, Password & Device logins",
                         onClick = { subScreen = AccountSubScreen.SECURITY_HUB },
@@ -440,7 +443,7 @@ fun AccountScreen(
                     }
                     SettingsMenuNavigationCard(
                         icon = Icons.Default.Palette,
-                        iconTint = themePreset.primary,
+                        iconTint = MaterialTheme.colorScheme.primary,
                         title = "Appearance",
                         subtitle = "$modeLabel mode • ${themePreset.displayName} theme",
                         badgeText = modeLabel,
@@ -454,7 +457,7 @@ fun AccountScreen(
                 item {
                     SettingsMenuNavigationCard(
                         icon = Icons.Default.SystemUpdate,
-                        iconTint = ZulvazaNavy,
+                        iconTint = MaterialTheme.colorScheme.secondary,
                         title = "App Updates",
                         subtitle = "Check Seller Center releases & manage APK downloads",
                         badgeText = if (updateState.updateAvailable) "Update Ready" else "Up to date",
@@ -567,8 +570,8 @@ private fun SettingsMenuNavigationCard(
                     if (!badgeText.isNullOrBlank()) {
                         StatusPill(
                             text = badgeText,
-                            bg = if (badgePositive) SuccessGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
-                            fg = if (badgePositive) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            bg = if (badgePositive) statusSoftContainer(SuccessGreenLight, SuccessGreenSoft) else MaterialTheme.colorScheme.surfaceVariant,
+                            fg = if (badgePositive) statusForeground(SuccessGreen, SuccessGreenLight) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -633,13 +636,13 @@ private fun SecurityHubSubScreen(
             }
 
         // Security overview banner
+        val okFg = statusForeground(SuccessGreen, SuccessGreenLight)
+        val okSoft = statusSoftContainer(SuccessGreenLight, SuccessGreenSoft)
+        val secAccent = if (is2faActive || isAppPinEnabled) okFg else MaterialTheme.colorScheme.primary
         Surface(
-            color = if (is2faActive || isAppPinEnabled) SuccessGreenSoft else ZulvazaOrange.copy(alpha = 0.08f),
+            color = if (is2faActive || isAppPinEnabled) okSoft else MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(
-                1.dp,
-                if (is2faActive || isAppPinEnabled) SuccessGreen.copy(alpha = 0.35f) else ZulvazaOrange.copy(alpha = 0.3f)
-            ),
+            border = BorderStroke(1.dp, secAccent.copy(alpha = 0.35f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -648,14 +651,14 @@ private fun SecurityHubSubScreen(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (is2faActive || isAppPinEnabled) SuccessGreen.copy(alpha = 0.16f) else ZulvazaOrange.copy(alpha = 0.16f),
+                    color = secAccent.copy(alpha = 0.16f),
                     modifier = Modifier.size(44.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.VerifiedUser,
                             contentDescription = null,
-                            tint = if (is2faActive || isAppPinEnabled) SuccessGreen else ZulvazaOrange
+                            tint = secAccent
                         )
                     }
                 }
@@ -670,7 +673,7 @@ private fun SecurityHubSubScreen(
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (is2faActive || isAppPinEnabled) SuccessGreen else ZulvazaNavy
+                        color = if (is2faActive || isAppPinEnabled) okFg else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (is2faActive || isAppPinEnabled) {
@@ -688,7 +691,7 @@ private fun SecurityHubSubScreen(
         // 4 Dedicated Security Pages
         SettingsMenuNavigationCard(
             icon = Icons.Default.Lock,
-            iconTint = ZulvazaNavy,
+            iconTint = MaterialTheme.colorScheme.secondary,
             title = "App Lock PIN",
             subtitle = "Require a 5-digit PIN when opening Seller Center",
             badgeText = when {
@@ -703,7 +706,7 @@ private fun SecurityHubSubScreen(
 
         SettingsMenuNavigationCard(
             icon = Icons.Default.PhonelinkLock,
-            iconTint = ZulvazaOrange,
+            iconTint = MaterialTheme.colorScheme.primary,
             title = "Two-Factor Authenticator",
             subtitle = "Manage TOTP app verification, QR setup & backup",
             badgeText = if (is2faActive) "Active" else "Off",
@@ -714,7 +717,7 @@ private fun SecurityHubSubScreen(
 
         SettingsMenuNavigationCard(
             icon = Icons.Default.LockReset,
-            iconTint = ZulvazaNavy,
+            iconTint = MaterialTheme.colorScheme.secondary,
             title = "Change Password",
             subtitle = "Update your login password securely with email OTP",
             onClick = onOpenPassword,
@@ -859,14 +862,14 @@ private fun AppLockPinPage(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Surface(
                             shape = CircleShape,
-                            color = (if (isAppPinEnabled) SuccessGreen else ZulvazaNavy).copy(alpha = 0.12f),
+                            color = (if (isAppPinEnabled) statusForeground(SuccessGreen, SuccessGreenLight) else MaterialTheme.colorScheme.primary).copy(alpha = 0.14f),
                             modifier = Modifier.size(44.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Lock,
                                     contentDescription = null,
-                                    tint = if (isAppPinEnabled) SuccessGreen else ZulvazaNavy
+                                    tint = if (isAppPinEnabled) statusForeground(SuccessGreen, SuccessGreenLight) else MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -978,14 +981,14 @@ private fun AppLockPinPage(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = (if (bioActive) SuccessGreen else ZulvazaOrange).copy(alpha = 0.12f),
+                                color = (if (bioActive) statusForeground(SuccessGreen, SuccessGreenLight) else MaterialTheme.colorScheme.primary).copy(alpha = 0.14f),
                                 modifier = Modifier.size(44.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Fingerprint,
                                         contentDescription = null,
-                                        tint = if (bioActive) SuccessGreen else ZulvazaOrange
+                                        tint = if (bioActive) statusForeground(SuccessGreen, SuccessGreenLight) else MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -1162,14 +1165,14 @@ private fun TwoFactorSecurityPage(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Surface(
                             shape = CircleShape,
-                            color = (if (verifiedFactor != null) SuccessGreen else ZulvazaOrange).copy(alpha = 0.12f),
+                            color = (if (verifiedFactor != null) statusForeground(SuccessGreen, SuccessGreenLight) else MaterialTheme.colorScheme.primary).copy(alpha = 0.14f),
                             modifier = Modifier.size(44.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Default.PhonelinkLock,
                                     contentDescription = null,
-                                    tint = if (verifiedFactor != null) SuccessGreen else ZulvazaOrange
+                                    tint = if (verifiedFactor != null) statusForeground(SuccessGreen, SuccessGreenLight) else MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -1223,9 +1226,9 @@ private fun TwoFactorSecurityPage(
                 if (verifiedFactor != null) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Surface(
-                        color = SuccessGreenSoft,
+                        color = statusSoftContainer(SuccessGreenLight, SuccessGreenSoft),
                         shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, statusForeground(SuccessGreen, SuccessGreenLight).copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1289,7 +1292,7 @@ private fun TwoFactorSecurityPage(
             Card(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.4f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -1396,7 +1399,7 @@ private fun TwoFactorSecurityPage(
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
                                     contentDescription = "Copy TOTP secret",
-                                    tint = ZulvazaOrange,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -1518,14 +1521,14 @@ private fun ChangePasswordPage(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = CircleShape,
-                        color = (if (otpSent) ZulvazaOrange else ZulvazaNavy).copy(alpha = 0.12f),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (otpSent) Icons.Default.MarkEmailRead else Icons.Default.Key,
                                 contentDescription = null,
-                                tint = if (otpSent) ZulvazaOrange else ZulvazaNavy
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -1717,9 +1720,9 @@ private fun ChangePasswordPage(
                     }
                 } else {
                     Surface(
-                        color = ZulvazaOrange.copy(alpha = 0.08f),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.3f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -1962,7 +1965,7 @@ private fun DeviceLoginsPage(
                                 Icon(
                                     imageVector = Icons.Default.Devices,
                                     contentDescription = null,
-                                    tint = ZulvazaOrange,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(34.dp)
                                 )
                                 Text(
@@ -1992,7 +1995,7 @@ private fun DeviceLoginsPage(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(
                                 1.dp,
-                                if (device.isCurrentDevice) ZulvazaOrange.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+                                if (device.isCurrentDevice) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2063,8 +2066,8 @@ private fun DeviceLoginsPage(
                                                 Box(modifier = Modifier.align(Alignment.CenterVertically)) {
                                                     StatusPill(
                                                         text = "This device",
-                                                        bg = ZulvazaOrange.copy(alpha = 0.14f),
-                                                        fg = ZulvazaOrange
+                                                        bg = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                                        fg = MaterialTheme.colorScheme.primary
                                                     )
                                                 }
                                             }
@@ -2172,7 +2175,7 @@ private fun VerificationDetailsPage(
     val d = verification.details
     val statusColor = when (verification.status) {
         VerificationStatus.APPROVED -> SuccessGreen
-        VerificationStatus.PENDING -> ZulvazaOrange
+        VerificationStatus.PENDING -> MaterialTheme.colorScheme.primary
         VerificationStatus.REJECTED, VerificationStatus.SUSPENDED -> ErrorRed
         VerificationStatus.UNSUBMITTED -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -2496,7 +2499,7 @@ private fun AppUpdatePage(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (updateState.updateAvailable) ZulvazaOrange.copy(alpha = 0.35f)
+                    color = if (updateState.updateAvailable) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
                     else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
                 ),
                 shadowElevation = 2.dp,
@@ -2508,10 +2511,11 @@ private fun AppUpdatePage(
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val okFg = statusForeground(SuccessGreen, SuccessGreenLight)
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = ZulvazaOrange.copy(alpha = 0.11f),
-                        border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.25f)),
+                        color = (if (updateState.updateAvailable) MaterialTheme.colorScheme.primary else okFg).copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, (if (updateState.updateAvailable) MaterialTheme.colorScheme.primary else okFg).copy(alpha = 0.28f)),
                         modifier = Modifier.size(64.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -2522,7 +2526,7 @@ private fun AppUpdatePage(
                                     Icons.Default.CheckCircle
                                 },
                                 contentDescription = null,
-                                tint = if (updateState.updateAvailable) ZulvazaOrange else SuccessGreen,
+                                tint = if (updateState.updateAvailable) MaterialTheme.colorScheme.primary else okFg,
                                 modifier = Modifier.size(32.dp)
                             )
                         }
@@ -2553,14 +2557,14 @@ private fun AppUpdatePage(
                             else -> "Up to date"
                         },
                         bg = when {
-                            updateState.updateAvailable -> ZulvazaOrange.copy(alpha = 0.14f)
+                            updateState.updateAvailable -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                             updateState.isChecking -> MaterialTheme.colorScheme.surfaceVariant
-                            else -> SuccessGreenSoft
+                            else -> statusSoftContainer(SuccessGreenLight, SuccessGreenSoft)
                         },
                         fg = when {
-                            updateState.updateAvailable -> ZulvazaOrange
+                            updateState.updateAvailable -> MaterialTheme.colorScheme.primary
                             updateState.isChecking -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> SuccessGreen
+                            else -> okFg
                         }
                     )
 
@@ -2580,9 +2584,9 @@ private fun AppUpdatePage(
                     if (!updateState.checkError.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Surface(
-                            color = ErrorRedSoft,
+                            color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                            border = BorderStroke(1.dp, statusForeground(ErrorRed, ErrorRedLight).copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -2592,14 +2596,14 @@ private fun AppUpdatePage(
                                 Icon(
                                     Icons.Default.ErrorOutline,
                                     contentDescription = null,
-                                    tint = ErrorRed,
+                                    tint = statusForeground(ErrorRed, ErrorRedLight),
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = updateState.checkError,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ErrorRed
+                                    color = statusForeground(ErrorRed, ErrorRedLight)
                                 )
                             }
                         }
@@ -2613,7 +2617,7 @@ private fun AppUpdatePage(
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.5.dp, ZulvazaOrange.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     shadowElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -2633,13 +2637,13 @@ private fun AppUpdatePage(
                                     text = "v${release.versionName}",
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = ZulvazaNavy
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             StatusPill(
                                 text = if (release.mandatory) "Required" else "Available",
-                                bg = if (release.mandatory) WarningAmberSoft else SuccessGreenSoft,
-                                fg = if (release.mandatory) WarningAmber else SuccessGreen
+                                bg = if (release.mandatory) statusSoftContainer(WarningAmberLight, WarningAmberSoft) else statusSoftContainer(SuccessGreenLight, SuccessGreenSoft),
+                                fg = if (release.mandatory) statusForeground(WarningAmber, WarningAmberLight) else statusForeground(SuccessGreen, SuccessGreenLight)
                             )
                         }
 
@@ -2654,7 +2658,7 @@ private fun AppUpdatePage(
                                     Text(
                                         text = "What's New",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = ZulvazaOrange,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
@@ -2674,7 +2678,10 @@ private fun AppUpdatePage(
                                 Button(
                                     onClick = onDownloadUpdate,
                                     shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 52.dp)
@@ -2717,13 +2724,13 @@ private fun AppUpdatePage(
                                                 text = "${updateState.progressPercent}%",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = ZulvazaOrange
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(10.dp))
                                         LinearProgressIndicator(
                                             progress = { progressFraction },
-                                            color = ZulvazaOrange,
+                                            color = MaterialTheme.colorScheme.primary,
                                             trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -2788,7 +2795,7 @@ private fun AppUpdatePage(
                             ApkDownloadStatus.VERIFYING -> {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = ZulvazaOrange.copy(alpha = 0.08f),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -2798,7 +2805,7 @@ private fun AppUpdatePage(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(20.dp),
                                             strokeWidth = 2.5.dp,
-                                            color = ZulvazaOrange
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
@@ -2813,10 +2820,11 @@ private fun AppUpdatePage(
 
                             ApkDownloadStatus.READY_TO_INSTALL -> {
                                 if (updateState.needsUnknownSourcesPermission) {
+                                    val warnFg = statusForeground(WarningAmber, WarningAmberLight)
                                     Surface(
-                                        color = WarningAmberSoft,
+                                        color = statusSoftContainer(WarningAmberLight, WarningAmberSoft),
                                         shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.4f)),
+                                        border = BorderStroke(1.dp, warnFg.copy(alpha = 0.4f)),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -2826,14 +2834,14 @@ private fun AppUpdatePage(
                                             Icon(
                                                 Icons.Default.Warning,
                                                 contentDescription = null,
-                                                tint = WarningAmber,
+                                                tint = warnFg,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = "Allow \"Install unknown apps\" once to let Seller Center install updates automatically.",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Color(0xFF78350F)
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
@@ -2864,11 +2872,12 @@ private fun AppUpdatePage(
                             }
 
                             ApkDownloadStatus.FAILED -> {
+                                val errFg = statusForeground(ErrorRed, ErrorRedLight)
                                 if (!updateState.errorMessage.isNullOrBlank()) {
                                     Surface(
-                                        color = ErrorRedSoft,
+                                        color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                                         shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                                        border = BorderStroke(1.dp, errFg.copy(alpha = 0.35f)),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -2878,14 +2887,14 @@ private fun AppUpdatePage(
                                             Icon(
                                                 Icons.Default.ErrorOutline,
                                                 contentDescription = null,
-                                                tint = ErrorRed,
+                                                tint = errFg,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = updateState.errorMessage,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = ErrorRed
+                                                color = errFg
                                             )
                                         }
                                     }
@@ -2893,7 +2902,10 @@ private fun AppUpdatePage(
                                 }
                                 Button(
                                     onClick = onRetryDownload,
-                                    colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
                                     shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2913,10 +2925,11 @@ private fun AppUpdatePage(
                     }
                 }
             } else if (!updateState.isChecking && updateState.checkError == null) {
+                val okFg = statusForeground(SuccessGreen, SuccessGreenLight)
                 Surface(
-                    color = SuccessGreenSoft,
+                    color = statusSoftContainer(SuccessGreenLight, SuccessGreenSoft),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.3f)),
+                    border = BorderStroke(1.dp, okFg.copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -2926,7 +2939,7 @@ private fun AppUpdatePage(
                         Icon(
                             Icons.Default.CheckCircle,
                             contentDescription = null,
-                            tint = SuccessGreen,
+                            tint = okFg,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -2934,13 +2947,13 @@ private fun AppUpdatePage(
                             Text(
                                 text = "Everything is up to date",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = SuccessGreen,
+                                color = okFg,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "You're running the latest verified ZULVAZA Seller Center release.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SuccessGreen.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -3129,12 +3142,14 @@ private fun AppearancePage(
                     ) {
                         pair.forEach { preset ->
                             val selected = themePreset == preset
+                            val swatchPrimary = if (isDarkActive) preset.primaryOnDark else preset.primary
+                            val swatchSoft = if (isDarkActive) preset.softDark else preset.softLight
                             Card(
                                 shape = RoundedCornerShape(20.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(
                                     width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) preset.primary else MaterialTheme.colorScheme.outline
+                                    color = if (selected) swatchPrimary else MaterialTheme.colorScheme.outline
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -3146,7 +3161,7 @@ private fun AppearancePage(
                                     modifier = Modifier.padding(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    // Mini preview bar
+                                    // Mini preview bar (strictly single-family swatches)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -3157,20 +3172,20 @@ private fun AppearancePage(
                                                 modifier = Modifier
                                                     .size(24.dp)
                                                     .clip(CircleShape)
-                                                    .background(preset.primary)
+                                                    .background(swatchPrimary)
                                             )
                                             Box(
                                                 modifier = Modifier
                                                     .size(24.dp)
                                                     .clip(CircleShape)
-                                                    .background(preset.softLight)
+                                                    .background(swatchSoft)
                                             )
                                         }
                                         if (selected) {
                                             Icon(
                                                 imageVector = Icons.Default.CheckCircle,
                                                 contentDescription = "Selected theme",
-                                                tint = preset.primary,
+                                                tint = swatchPrimary,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
@@ -3181,7 +3196,7 @@ private fun AppearancePage(
                                             .fillMaxWidth()
                                             .height(10.dp)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(preset.primary.copy(alpha = 0.85f))
+                                            .background(swatchPrimary.copy(alpha = 0.85f))
                                     )
 
                                     Column {

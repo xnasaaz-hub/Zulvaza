@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -266,11 +265,12 @@ fun ImageCropDialog(
                             )
                         }
                         activeBitmap == null -> {
-                            CircularProgressIndicator(color = ZulvazaOrange)
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
                         else -> {
                             val bmp = activeBitmap
                             val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                            val cropBorderColor = MaterialTheme.colorScheme.primary
 
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val vp = IntSize(size.width.roundToInt(), size.height.roundToInt())
@@ -325,14 +325,14 @@ fun ImageCropDialog(
 
                                 if (isCircularLogo) {
                                     drawOval(
-                                        color = ZulvazaOrange,
+                                        color = cropBorderColor,
                                         topLeft = Offset(left, top),
                                         size = Size(boxW, boxH),
                                         style = Stroke(width = 2.5.dp.toPx())
                                     )
                                 } else {
                                     drawRoundRect(
-                                        color = ZulvazaOrange,
+                                        color = cropBorderColor,
                                         topLeft = Offset(left, top),
                                         size = Size(boxW, boxH),
                                         cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
@@ -392,7 +392,10 @@ fun ImageCropDialog(
                                 },
                                 enabled = sourceBitmap != null && !isProcessing,
                                 shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                                 modifier = Modifier
                                     .weight(0.62f)

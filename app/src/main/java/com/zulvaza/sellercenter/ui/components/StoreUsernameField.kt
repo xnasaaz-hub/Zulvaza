@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
 import com.zulvaza.sellercenter.ui.theme.JetBrainsMonoFontFamily
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
+import com.zulvaza.sellercenter.ui.theme.statusForeground
 import com.zulvaza.sellercenter.util.Formatters
 import kotlinx.coroutines.delay
 
@@ -239,7 +241,7 @@ fun StoreUsernameField(
                 Icon(
                     imageVector = Icons.Default.AlternateEmail,
                     contentDescription = null,
-                    tint = if (isSuccessState) SuccessGreen else ZulvazaOrange
+                    tint = if (isSuccessState) statusForeground(SuccessGreen, SuccessGreenLight) else MaterialTheme.colorScheme.primary
                 )
             },
             trailingIcon = {
@@ -248,7 +250,7 @@ fun StoreUsernameField(
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = ZulvazaOrange
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     isSuccessState && uiState.message.isNotBlank() -> {
@@ -292,9 +294,9 @@ fun StoreUsernameField(
                 text = uiState.message,
                 style = MaterialTheme.typography.labelMedium,
                 color = when {
-                    isSuccessState -> SuccessGreen
-                    isErrorState -> ErrorRed
-                    uiState.isChecking -> ZulvazaOrange
+                    isSuccessState -> statusForeground(SuccessGreen, SuccessGreenLight)
+                    isErrorState -> statusForeground(ErrorRed, ErrorRedLight)
+                    uiState.isChecking -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 fontWeight = if (isSuccessState || isErrorState) FontWeight.SemiBold else FontWeight.Normal,
@@ -319,8 +321,8 @@ fun StoreUsernameField(
                     suggestions.forEach { suggestion ->
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = ZulvazaOrange.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.4f)),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 44.dp)
                                 .clip(RoundedCornerShape(50))
@@ -338,7 +340,7 @@ fun StoreUsernameField(
                                     text = "@$suggestion",
                                     fontFamily = JetBrainsMonoFontFamily,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = ZulvazaOrange,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }

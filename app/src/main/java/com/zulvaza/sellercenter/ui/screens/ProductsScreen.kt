@@ -84,10 +84,11 @@ import com.zulvaza.sellercenter.ui.components.ShareProductBottomSheet
 import com.zulvaza.sellercenter.ui.components.SignedRemoteImage
 import com.zulvaza.sellercenter.ui.components.copyToClipboard
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
 import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
 import com.zulvaza.sellercenter.ui.theme.JetBrainsMonoFontFamily
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import com.zulvaza.sellercenter.ui.theme.statusForeground
+import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import com.zulvaza.sellercenter.util.Formatters
 
 private enum class CatalogSort(val label: String) {
@@ -265,7 +266,10 @@ fun ProductsScreen(
                 Button(
                     onClick = onAddProduct,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
@@ -543,7 +547,7 @@ private fun ProductGridCard(
                     text = Formatters.formatPkr(product.price),
                     fontFamily = JetBrainsMonoFontFamily,
                     style = MaterialTheme.typography.labelLarge,
-                    color = ZulvazaOrange,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.ExtraBold
                 )
                 if (product.category.isNotBlank()) {
@@ -561,10 +565,11 @@ private fun ProductGridCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val errFg = statusForeground(ErrorRed, ErrorRedLight)
                     Text(
                         text = "Stock ${product.stock}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (product.stock <= 5) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (product.stock <= 5) errFg else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     IconButton(
                         onClick = onEdit,
@@ -575,7 +580,7 @@ private fun ProductGridCard(
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Edit product",
-                            tint = ZulvazaNavy,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -615,14 +620,15 @@ private fun ProductListCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ProductStatusBadge(status = product.status)
+                val errFg = statusForeground(ErrorRed, ErrorRedLight)
                 Surface(
-                    color = if (product.stock <= 5) ErrorRedSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    color = if (product.stock <= 5) statusSoftContainer(ErrorRedLight, ErrorRedSoft) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
                         text = "Stock: ${product.stock}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (product.stock <= 5) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (product.stock <= 5) errFg else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
@@ -662,7 +668,7 @@ private fun ProductListCard(
                         text = Formatters.formatPkr(product.price),
                         fontFamily = JetBrainsMonoFontFamily,
                         style = MaterialTheme.typography.titleSmall,
-                        color = ZulvazaOrange,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.ExtraBold
                     )
                     if (product.category.isNotBlank()) {
@@ -690,14 +696,14 @@ private fun ProductListCard(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = ZulvazaOrange.copy(alpha = 0.12f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                             modifier = Modifier.size(34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Edit,
                                     contentDescription = "Edit product",
-                                    tint = ZulvazaOrange,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -723,7 +729,7 @@ private fun ProductListCard(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Share Product") },
-                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, tint = ZulvazaOrange) },
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showMenu = false
                                     onShare()
@@ -738,8 +744,8 @@ private fun ProductListCard(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Delete", color = ErrorRed) },
-                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = ErrorRed) },
+                                text = { Text("Delete", color = statusForeground(ErrorRed, ErrorRedLight)) },
+                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = statusForeground(ErrorRed, ErrorRedLight)) },
                                 onClick = {
                                     showMenu = false
                                     onDelete()
@@ -751,16 +757,17 @@ private fun ProductListCard(
             }
 
             if (product.status == ProductStatus.REJECTED && !product.rejectionReason.isNullOrBlank()) {
+                val errFg = statusForeground(ErrorRed, ErrorRedLight)
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
-                    color = ErrorRedSoft,
+                    color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "Rejection reason: ${product.rejectionReason}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ErrorRed,
+                        color = errFg,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
@@ -824,13 +831,13 @@ fun ProductDetailView(
                         onClick = onShare,
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = "Share product", tint = ZulvazaOrange)
+                        Icon(Icons.Default.Share, contentDescription = "Share product", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(
                         onClick = onEdit,
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit product", tint = ZulvazaNavy)
+                        Icon(Icons.Default.Edit, contentDescription = "Edit product", tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -873,7 +880,7 @@ fun ProductDetailView(
                         text = Formatters.formatPkr(product.price),
                         fontFamily = JetBrainsMonoFontFamily,
                         style = MaterialTheme.typography.titleLarge,
-                        color = ZulvazaOrange,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.ExtraBold
                     )
                     if (product.category.isNotBlank()) {
@@ -894,23 +901,24 @@ fun ProductDetailView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val errFg = statusForeground(ErrorRed, ErrorRedLight)
                         Surface(
-                            color = if (product.stock <= 5) ErrorRedSoft else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (product.stock <= 5) statusSoftContainer(ErrorRedLight, ErrorRedSoft) else MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(50)
                         ) {
                             Text(
                                 text = "Stock: ${product.stock}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (product.stock <= 5) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (product.stock <= 5) errFg else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                             )
                         }
                         if (product.productCode.isNotBlank()) {
                             Surface(
-                                color = ZulvazaOrange.copy(alpha = 0.1f),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                 shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.25f)),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .clickable { onCopyCode(product.productCode) }
@@ -922,14 +930,14 @@ fun ProductDetailView(
                                     Text(
                                         text = "ID: ${product.productCode}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = ZulvazaOrange,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Icon(
                                         imageVector = Icons.Default.ContentCopy,
                                         contentDescription = "Copy product ID",
-                                        tint = ZulvazaOrange,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -940,16 +948,17 @@ fun ProductDetailView(
             }
 
             if (product.status == ProductStatus.REJECTED && !product.rejectionReason.isNullOrBlank()) {
+                val errFg = statusForeground(ErrorRed, ErrorRedLight)
                 Surface(
-                    color = ErrorRedSoft,
+                    color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, errFg.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "Rejection reason: ${product.rejectionReason}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ErrorRed,
+                        color = errFg,
                         modifier = Modifier.padding(14.dp)
                     )
                 }

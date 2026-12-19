@@ -89,14 +89,12 @@ import androidx.media3.ui.PlayerView
 import coil.compose.SubcomposeAsyncImage
 import com.zulvaza.sellercenter.ui.icons.BrokenImage
 import com.zulvaza.sellercenter.ui.icons.PlayCircle
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import com.zulvaza.sellercenter.ui.theme.LocalThemePreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private val GalleryActiveBlue = Color(0xFF1A73E8)
 
 sealed class ProductMediaSlide {
     data class Photo(val url: String?, val isUploading: Boolean = false) : ProductMediaSlide()
@@ -483,7 +481,7 @@ fun ProductMediaGallery(
                 itemsIndexed(slides) { idx, slide ->
                     val selected = idx == pagerState.currentPage
                     val borderColor by animateColorAsState(
-                        targetValue = if (selected) GalleryActiveBlue else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
                         label = "thumbBorder"
                     )
                     val borderWidth = if (selected) 2.5.dp else 1.dp
@@ -528,7 +526,7 @@ fun ProductMediaGallery(
                                 }
                                 if (showCoverBadge && idx == 0 && !slide.isUploading) {
                                     Surface(
-                                        color = ZulvazaOrange,
+                                        color = MaterialTheme.colorScheme.primary,
                                         shape = RoundedCornerShape(bottomEnd = 8.dp),
                                         modifier = Modifier.align(Alignment.TopStart)
                                     ) {
@@ -707,8 +705,8 @@ fun ProductVideoPlayer(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = ZulvazaNavy,
-        border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.45f)),
+        color = Color(0xFF0A0C10),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(videoAspectRatio)
@@ -748,6 +746,8 @@ fun VideoUploadThumbnailCard(
     isUploading: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val preset = LocalThemePreset.current
+    val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -755,7 +755,7 @@ fun VideoUploadThumbnailCard(
             .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.linearGradient(
-                    colors = listOf(ZulvazaNavy, Color(0xFF1E3A8A))
+                    colors = listOf(preset.ribbonBottom, preset.ribbonMid)
                 )
             )
     ) {
@@ -764,7 +764,7 @@ fun VideoUploadThumbnailCard(
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(progress.coerceIn(0.05f, 1f))
-                    .background(ZulvazaOrange.copy(alpha = 0.35f))
+                    .background(Color.White.copy(alpha = 0.22f))
             )
         }
 
@@ -776,14 +776,14 @@ fun VideoUploadThumbnailCard(
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color.White.copy(alpha = 0.14f),
+                color = Color.White.copy(alpha = 0.16f),
                 modifier = Modifier.size(64.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (uploadedPath != null && !isUploading) Icons.Default.CheckCircle else Icons.Default.PlayCircle,
                         contentDescription = null,
-                        tint = if (uploadedPath != null && !isUploading) Color(0xFF4ADE80) else ZulvazaOrange,
+                        tint = if (uploadedPath != null && !isUploading) Color(0xFF4ADE80) else Color.White,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -814,7 +814,7 @@ fun VideoUploadThumbnailCard(
                     Spacer(modifier = Modifier.height(10.dp))
                     LinearProgressIndicator(
                         progress = { progress.coerceIn(0f, 1f) },
-                        color = ZulvazaOrange,
+                        color = Color.White,
                         trackColor = Color.White.copy(alpha = 0.2f),
                         modifier = Modifier
                             .fillMaxWidth()

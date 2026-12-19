@@ -36,16 +36,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.zulvaza.sellercenter.ui.icons.Category
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import com.zulvaza.sellercenter.ui.icons.CloudUpload
+import com.zulvaza.sellercenter.ui.icons.ErrorOutline
 import com.zulvaza.sellercenter.ui.icons.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import com.zulvaza.sellercenter.ui.icons.Publish
+import com.zulvaza.sellercenter.ui.icons.RadioButtonUnchecked
 import com.zulvaza.sellercenter.ui.icons.Save
+import com.zulvaza.sellercenter.ui.icons.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,7 +79,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -82,14 +87,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zulvaza.sellercenter.data.model.ProductDraft
 import com.zulvaza.sellercenter.data.model.ProductItem
+import com.zulvaza.sellercenter.data.model.VerificationStatus
 import com.zulvaza.sellercenter.ui.components.ProductMediaGallery
-import com.zulvaza.sellercenter.ui.components.ProductVideoPlayer
-import com.zulvaza.sellercenter.ui.components.SignedRemoteImage
 import com.zulvaza.sellercenter.ui.components.ZulvazaFieldShape
 import com.zulvaza.sellercenter.ui.components.zulvazaOutlinedFieldColors
+import com.zulvaza.sellercenter.ui.theme.ErrorRed
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
+import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
+import com.zulvaza.sellercenter.ui.theme.WarningAmber
+import com.zulvaza.sellercenter.ui.theme.WarningAmberLight
+import com.zulvaza.sellercenter.ui.theme.WarningAmberSoft
+import com.zulvaza.sellercenter.ui.theme.statusForeground
+import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -127,6 +138,7 @@ fun AddEditProductScreen(
     editingProduct: ProductItem?,
     resumingDraft: ProductDraft?,
     sellerId: String,
+    verificationStatus: VerificationStatus = VerificationStatus.APPROVED,
     isBusy: Boolean,
     formResetKey: Int = 0,
     resolveImageUrl: (String) -> String?,
@@ -146,6 +158,7 @@ fun AddEditProductScreen(
         attributes: Map<String, String>,
         draftIdToDelete: String?
     ) -> Unit,
+    onOpenVerification: (() -> Unit)? = null,
     onToast: (String, Boolean) -> Unit,
     onBack: (() -> Unit)?
 ) {
@@ -199,6 +212,13 @@ fun AddEditProductScreen(
     var videoPath by remember(editingProduct, resumingDraft, formResetKey) {
         mutableStateOf(editingProduct?.videoPath ?: resumingDraft?.videoPath)
     }
+    val preservedAttributes = remember(editingProduct, resumingDraft, formResetKey) {
+        editingProduct?.attributes ?: resumingDraft?.attributes ?: emptyMap()
+    }
+    var policyAccepted by remember(editingProduct, resumingDraft, formResetKey) {
+        mutableStateOf(editingProduct != null)
+    }
+    val canPublishByKyc = verificationStatus == VerificationStatus.APPROVED
 
     val nameRequester = remember { BringIntoViewRequester() }
     val priceRequester = remember { BringIntoViewRequester() }
@@ -228,7 +248,7 @@ fun AddEditProductScreen(
             category = category,
             imagePaths = imagePaths,
             videoPath = videoPath,
-            attributes = emptyMap()
+            attributes = preservedAttributes
         )
         val saved = onSaveDraft(draft, true)
         if (saved != null) {
@@ -319,13 +339,18 @@ fun AddEditProductScreen(
         val price = priceText.toDoubleOrNull()
         val stock = stockText.toIntOrNull()
         when {
-            name.isBlank() -> onToast("Enter a product name", true)
+            !canPublishByKyc -> onToast(
+                "KYC verification must be approved before publishing (Current: ${verificationStatus.label}). You can save a draft.",
+                true
+            )
+            name.trim().length < 3 -> onToast("Enter a product name (at least 3 characters)", true)
             category.isBlank() -> onToast("Select a product category", true)
-            imagePaths.size < 2 -> onToast("Upload at least 2 product photos", true)
+            imagePaths.size < 2 -> onToast("Upload at least 2 clear product photos", true)
             videoPath.isNullOrBlank() -> onToast("Upload 1 required product video", true)
             price == null || price <= 0.0 -> onToast("Enter a valid PKR price", true)
             stock == null || stock < 0 -> onToast("Enter valid stock quantity", true)
-            description.isBlank() -> onToast("Enter a product description", true)
+            description.trim().length < 10 -> onToast("Enter a clear description (at least 10 characters)", true)
+            !policyAccepted -> onToast("Please confirm the ZULVAZA Seller Listing Policy before publishing", true)
             else -> {
                 onSubmitProduct(
                     editingProduct,
@@ -336,7 +361,7 @@ fun AddEditProductScreen(
                     description.trim(),
                     imagePaths,
                     videoPath,
-                    emptyMap(),
+                    preservedAttributes,
                     currentDraftId.takeIf { it.isNotBlank() }
                 )
             }
@@ -356,7 +381,7 @@ fun AddEditProductScreen(
                     category = category,
                     imagePaths = imagePaths,
                     videoPath = videoPath,
-                    attributes = emptyMap()
+                    attributes = preservedAttributes
                 ),
                 false
             )
@@ -448,7 +473,10 @@ fun AddEditProductScreen(
                         Button(
                             onClick = ::triggerPublish,
                             enabled = !isBusy && !isUploadingMedia,
-                            colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (canPublishByKyc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (canPublishByKyc) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                             modifier = Modifier
@@ -459,7 +487,7 @@ fun AddEditProductScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color.White
+                                    color = MaterialTheme.colorScheme.onPrimary
                                 )
                             } else {
                                 Icon(Icons.Default.Publish, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -480,6 +508,57 @@ fun AddEditProductScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // KYC Verification Policy Gate Banner
+            if (!canPublishByKyc) {
+                val isRejected = verificationStatus == VerificationStatus.REJECTED || verificationStatus == VerificationStatus.SUSPENDED
+                val accent = if (isRejected) statusForeground(ErrorRed, ErrorRedLight) else statusForeground(WarningAmber, WarningAmberLight)
+                val softBg = if (isRejected) statusSoftContainer(ErrorRedLight, ErrorRedSoft) else statusSoftContainer(WarningAmberLight, WarningAmberSoft)
+                Surface(
+                    color = softBg,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("product_kyc_policy_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (isRejected) Icons.Default.ErrorOutline else Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Verification Required to Publish",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = accent
+                            )
+                        }
+                        Text(
+                            text = "Seller policy requires approved KYC before listings go live (Status: ${verificationStatus.label}). You can prepare and save drafts now.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (isRejected && onOpenVerification != null) {
+                            OutlinedButton(
+                                onClick = onOpenVerification,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("Update Verification", color = accent, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+
             // Section 1: Unified Media Upload (Photos + Playable Video)
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -495,14 +574,14 @@ fun AddEditProductScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = CircleShape,
-                                color = ZulvazaOrange.copy(alpha = 0.12f),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                 modifier = Modifier.size(38.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         Icons.Default.PhotoLibrary,
                                         contentDescription = null,
-                                        tint = ZulvazaOrange,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -518,7 +597,7 @@ fun AddEditProductScreen(
                                     text = "${imagePaths.size}/8 photos (min 2) • ${if (videoPath != null) "1/1 video ready" else "1 video required"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (imagePaths.size >= 2 && videoPath != null) {
-                                        SuccessGreen
+                                        statusForeground(SuccessGreen, SuccessGreenLight)
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     }
@@ -529,7 +608,6 @@ fun AddEditProductScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Single Unified Media Upload Button for Images & Video
                     OutlinedButton(
                         onClick = {
                             unifiedMediaPicker.launch(
@@ -538,7 +616,7 @@ fun AddEditProductScreen(
                         },
                         enabled = !isUploadingMedia,
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.25.dp, ZulvazaOrange.copy(alpha = 0.55f)),
+                        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -548,13 +626,13 @@ fun AddEditProductScreen(
                         Icon(
                             Icons.Default.CloudUpload,
                             contentDescription = null,
-                            tint = ZulvazaOrange,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (isUploadingMedia) mediaUploadLabel.ifBlank { "Uploading media..." } else "Add Photos & Videos",
-                            color = ZulvazaOrange,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -565,7 +643,8 @@ fun AddEditProductScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         LinearProgressIndicator(
                             progress = { mediaUploadProgress.coerceIn(0.05f, 1f) },
-                            color = ZulvazaOrange,
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
@@ -580,7 +659,6 @@ fun AddEditProductScreen(
                         videoPath != null ||
                         selectedVideoUri != null
 
-                    // Single Unified Marketplace Gallery (Cross remove buttons directly on bottom thumbnails)
                     if (hasAnyMedia) {
                         val previewPhotoUrls = remember(imagePaths, pendingPhotoUris) {
                             imagePaths.map { resolveImageUrl(it) } +
@@ -651,7 +729,7 @@ fun AddEditProductScreen(
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Category") },
-                            leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, tint = ZulvazaOrange) },
+                            leadingIcon = { Icon(Icons.Default.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
                             shape = ZulvazaFieldShape,
                             colors = zulvazaOutlinedFieldColors(),
@@ -662,7 +740,8 @@ fun AddEditProductScreen(
                         )
                         ExposedDropdownMenu(
                             expanded = categoryExpanded,
-                            onDismissRequest = { categoryExpanded = false }
+                            onDismissRequest = { categoryExpanded = false },
+                            containerColor = MaterialTheme.colorScheme.surface
                         ) {
                             SELLER_PRODUCT_CATEGORIES.forEach { cat ->
                                 DropdownMenuItem(
@@ -670,7 +749,7 @@ fun AddEditProductScreen(
                                         Text(
                                             text = cat,
                                             fontWeight = if (cat == category) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (cat == category) ZulvazaOrange else MaterialTheme.colorScheme.onSurface
+                                            color = if (cat == category) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                         )
                                     },
                                     onClick = {
@@ -689,7 +768,7 @@ fun AddEditProductScreen(
                             value = priceText,
                             onValueChange = { raw -> priceText = raw.filter { c -> c.isDigit() } },
                             label = { Text("Price (PKR)") },
-                            prefix = { Text("Rs. ", fontWeight = FontWeight.SemiBold, color = ZulvazaNavy) },
+                            prefix = { Text("Rs. ", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             shape = ZulvazaFieldShape,
@@ -722,6 +801,7 @@ fun AddEditProductScreen(
                         value = description,
                         onValueChange = { description = it },
                         label = { Text("Product Description") },
+                        placeholder = { Text("Describe material, size, warranty, or key features (min 10 chars)") },
                         minLines = 3,
                         shape = ZulvazaFieldShape,
                         colors = zulvazaOutlinedFieldColors(),
@@ -734,7 +814,87 @@ fun AddEditProductScreen(
                 }
             }
 
+            // Section 3: Listing Policy Checklist & Confirmation
+            val hasPhotos = imagePaths.size >= 2
+            val hasVideo = !videoPath.isNullOrBlank()
+            val hasValidName = name.trim().length >= 3
+            val hasValidPrice = (priceText.toDoubleOrNull() ?: 0.0) > 0.0
+            val hasValidDesc = description.trim().length >= 10
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Listing Policy Checklist",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    PolicyCheckRow("2+ clear product photos", hasPhotos)
+                    PolicyCheckRow("1 product video", hasVideo)
+                    PolicyCheckRow("Title (3+ chars) & description (10+ chars)", hasValidName && hasValidDesc)
+                    PolicyCheckRow("Valid PKR price & stock", hasValidPrice && stockText.isNotBlank())
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { policyAccepted = !policyAccepted }
+                            .padding(vertical = 4.dp)
+                            .testTag("product_policy_checkbox"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = policyAccepted,
+                            onCheckedChange = null,
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = MaterialTheme.colorScheme.primary,
+                                uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                checkmarkColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "I confirm this item is authentic and follows ZULVAZA Seller Policy (no prohibited or counterfeit items).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
+
+@Composable
+private fun PolicyCheckRow(label: String, met: Boolean) {
+    val activeColor = statusForeground(SuccessGreen, SuccessGreenLight)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = if (met) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (met) activeColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (met) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (met) FontWeight.Medium else FontWeight.Normal
+        )
+    }
+}
+

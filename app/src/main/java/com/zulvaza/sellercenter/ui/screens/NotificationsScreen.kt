@@ -61,11 +61,14 @@ import com.zulvaza.sellercenter.data.model.NotificationEventKey
 import com.zulvaza.sellercenter.data.model.SellerNotificationItem
 import com.zulvaza.sellercenter.ui.components.SignedRemoteImage
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
 import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
+import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
 import com.zulvaza.sellercenter.ui.theme.WarningAmber
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import com.zulvaza.sellercenter.ui.theme.WarningAmberLight
+import com.zulvaza.sellercenter.ui.theme.statusForeground
+import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import com.zulvaza.sellercenter.util.Formatters
 
 @Composable
@@ -134,13 +137,13 @@ fun NotificationsScreen(
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = ZulvazaOrange
+                            color = MaterialTheme.colorScheme.primary
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Refresh notifications",
-                            tint = ZulvazaNavy
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -160,7 +163,7 @@ fun NotificationsScreen(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        CircularProgressIndicator(color = ZulvazaOrange)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "Loading notifications...",
@@ -171,6 +174,7 @@ fun NotificationsScreen(
                 }
 
                 !errorMessage.isNullOrBlank() && notifications.isEmpty() -> {
+                    val errFg = statusForeground(ErrorRed, ErrorRedLight)
                     Column(
                         modifier = Modifier
                             .widthIn(max = 520.dp)
@@ -180,9 +184,9 @@ fun NotificationsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Surface(
-                            color = ErrorRedSoft,
+                            color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                             shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                            border = BorderStroke(1.dp, errFg.copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -192,7 +196,7 @@ fun NotificationsScreen(
                                 Icon(
                                     imageVector = Icons.Default.ErrorOutline,
                                     contentDescription = "Notification load error",
-                                    tint = ErrorRed,
+                                    tint = errFg,
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -200,7 +204,7 @@ fun NotificationsScreen(
                                     text = "Unable to load notifications",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = ErrorRed
+                                    color = errFg
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
@@ -212,7 +216,10 @@ fun NotificationsScreen(
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Button(
                                     onClick = onRefresh,
-                                    colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
@@ -238,14 +245,14 @@ fun NotificationsScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = ZulvazaOrange.copy(alpha = 0.12f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                             modifier = Modifier.size(76.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.NotificationsNone,
                                     contentDescription = null,
-                                    tint = ZulvazaOrange,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(38.dp)
                                 )
                             }
@@ -286,10 +293,11 @@ fun NotificationsScreen(
 
                         if (!errorMessage.isNullOrBlank()) {
                             item {
+                                val errFg = statusForeground(ErrorRed, ErrorRedLight)
                                 Surface(
-                                    color = ErrorRedSoft,
+                                    color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                                     shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                                    border = BorderStroke(1.dp, errFg.copy(alpha = 0.35f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -299,14 +307,14 @@ fun NotificationsScreen(
                                         Icon(
                                             Icons.Default.ErrorOutline,
                                             contentDescription = null,
-                                            tint = ErrorRed,
+                                            tint = errFg,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = errorMessage,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = ErrorRed,
+                                            color = errFg,
                                             modifier = Modifier.weight(1f)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
@@ -316,7 +324,7 @@ fun NotificationsScreen(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             modifier = Modifier.defaultMinSize(minHeight = 40.dp)
                                         ) {
-                                            Text("Retry", color = ErrorRed)
+                                            Text("Retry", color = errFg)
                                         }
                                     }
                                 }
@@ -341,17 +349,20 @@ private fun NotificationItemCard(
     item: SellerNotificationItem,
     onClick: () -> Unit
 ) {
+    val warnFg = statusForeground(WarningAmber, WarningAmberLight)
+    val okFg = statusForeground(SuccessGreen, SuccessGreenLight)
+    val errFg = statusForeground(ErrorRed, ErrorRedLight)
     val (icon, iconTint) = when (item.eventKey) {
-        NotificationEventKey.VERIFICATION_SUBMITTED -> Icons.Default.HourglassTop to WarningAmber
-        NotificationEventKey.VERIFICATION_APPROVED -> Icons.Default.VerifiedUser to SuccessGreen
+        NotificationEventKey.VERIFICATION_SUBMITTED -> Icons.Default.HourglassTop to warnFg
+        NotificationEventKey.VERIFICATION_APPROVED -> Icons.Default.VerifiedUser to okFg
         NotificationEventKey.VERIFICATION_REJECTED,
-        NotificationEventKey.VERIFICATION_SUSPENDED -> Icons.Default.Warning to ErrorRed
-        NotificationEventKey.PRODUCT_APPROVED -> Icons.Default.CheckCircle to SuccessGreen
+        NotificationEventKey.VERIFICATION_SUSPENDED -> Icons.Default.Warning to errFg
+        NotificationEventKey.PRODUCT_APPROVED -> Icons.Default.CheckCircle to okFg
         NotificationEventKey.PRODUCT_REJECTED,
-        NotificationEventKey.PRODUCT_SUSPENDED -> Icons.Default.ShoppingBag to ErrorRed
-        NotificationEventKey.NEW_DEVICE_LOGIN -> Icons.Default.Devices to ZulvazaOrange
-        NotificationEventKey.APP_UPDATE_AVAILABLE -> Icons.Default.SystemUpdate to ZulvazaNavy
-        NotificationEventKey.GENERAL -> Icons.Default.Notifications to ZulvazaNavy
+        NotificationEventKey.PRODUCT_SUSPENDED -> Icons.Default.ShoppingBag to errFg
+        NotificationEventKey.NEW_DEVICE_LOGIN -> Icons.Default.Devices to MaterialTheme.colorScheme.primary
+        NotificationEventKey.APP_UPDATE_AVAILABLE -> Icons.Default.SystemUpdate to MaterialTheme.colorScheme.primary
+        NotificationEventKey.GENERAL -> Icons.Default.Notifications to MaterialTheme.colorScheme.secondary
     }
 
     val safeImageUrl = item.imageUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
@@ -367,7 +378,7 @@ private fun NotificationItemCard(
         ),
         border = BorderStroke(
             width = if (!item.isRead) 1.5.dp else 1.dp,
-            color = if (!item.isRead) ZulvazaOrange.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline
+            color = if (!item.isRead) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -383,7 +394,7 @@ private fun NotificationItemCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = iconTint.copy(alpha = 0.12f),
+                color = iconTint.copy(alpha = 0.14f),
                 modifier = Modifier.size(42.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -418,7 +429,7 @@ private fun NotificationItemCard(
                             modifier = Modifier
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(ZulvazaOrange)
+                                .background(MaterialTheme.colorScheme.primary)
                         )
                     }
                 }
@@ -457,10 +468,11 @@ private fun NotificationItemCard(
 private fun SystemNotificationsDisabledBanner(
     onEnableClick: () -> Unit
 ) {
+    val warnFg = statusForeground(WarningAmber, WarningAmberLight)
     Surface(
-        color = WarningAmber.copy(alpha = 0.12f),
+        color = warnFg.copy(alpha = 0.12f),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, warnFg.copy(alpha = 0.40f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("system_notifications_disabled_banner")
@@ -474,7 +486,7 @@ private fun SystemNotificationsDisabledBanner(
             Icon(
                 imageVector = Icons.Default.Warning,
                 contentDescription = "Phone notifications turned off",
-                tint = ZulvazaOrange,
+                tint = warnFg,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -494,7 +506,10 @@ private fun SystemNotificationsDisabledBanner(
             Spacer(modifier = Modifier.width(10.dp))
             Button(
                 onClick = onEnableClick,
-                colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 modifier = Modifier

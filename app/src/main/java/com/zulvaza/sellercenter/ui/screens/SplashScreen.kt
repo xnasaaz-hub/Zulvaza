@@ -47,8 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zulvaza.sellercenter.BuildConfig
 import com.zulvaza.sellercenter.R
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
 
 @Composable
 fun SplashScreen(
@@ -69,10 +67,11 @@ fun SplashScreen(
         label = "splashAlpha"
     )
 
+    val accent = MaterialTheme.colorScheme.primary
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.background)
             .systemBarsPadding()
     ) {
         val compactHeight = maxHeight < 640.dp
@@ -82,7 +81,7 @@ fun SplashScreen(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ZulvazaOrange.copy(alpha = 0.09f),
+                        accent.copy(alpha = 0.12f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.5f, size.height * 0.42f),
@@ -92,7 +91,7 @@ fun SplashScreen(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ZulvazaOrange.copy(alpha = 0.05f),
+                        accent.copy(alpha = 0.06f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.15f, size.height * 0.85f),
@@ -112,8 +111,8 @@ fun SplashScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(30.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .size(logoCardSize)
@@ -135,22 +134,22 @@ fun SplashScreen(
                 text = "ZULVAZA",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = ZulvazaNavy,
+                color = MaterialTheme.colorScheme.onBackground,
                 letterSpacing = 1.6.sp
             )
 
             Spacer(modifier = Modifier.height(6.dp))
 
             Surface(
-                color = ZulvazaOrange.copy(alpha = 0.10f),
+                color = accent.copy(alpha = 0.12f),
                 shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.22f))
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
             ) {
                 Text(
                     text = "SELLER CENTER",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = ZulvazaOrange,
+                    color = accent,
                     letterSpacing = 1.2.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                 )
@@ -167,8 +166,8 @@ fun SplashScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             LinearProgressIndicator(
-                color = ZulvazaOrange,
-                trackColor = ZulvazaOrange.copy(alpha = 0.14f),
+                color = accent,
+                trackColor = accent.copy(alpha = 0.16f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp)

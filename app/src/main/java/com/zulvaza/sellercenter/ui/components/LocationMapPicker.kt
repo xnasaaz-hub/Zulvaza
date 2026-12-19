@@ -40,8 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
 import com.zulvaza.sellercenter.util.LocationHelper
 import com.zulvaza.sellercenter.util.ReverseGeocodeResult
 import com.google.android.gms.location.LocationServices
@@ -142,8 +140,8 @@ fun LocationGpsSection(
             },
             enabled = !locating,
             colors = ButtonDefaults.buttonColors(
-                containerColor = ZulvazaNavy,
-                contentColor = Color.White
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
             ),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
@@ -155,7 +153,7 @@ fun LocationGpsSection(
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
             } else {
                 Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))

@@ -115,8 +115,11 @@ import com.zulvaza.sellercenter.data.model.ProductStatus
 import com.zulvaza.sellercenter.data.model.SellerStore
 import com.zulvaza.sellercenter.data.model.SocialPlatform
 import com.zulvaza.sellercenter.data.model.VerificationStatus
+import androidx.compose.ui.composed
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
 import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
+import com.zulvaza.sellercenter.ui.theme.LocalThemePreset
 import com.zulvaza.sellercenter.ui.theme.SocialFacebook
 import com.zulvaza.sellercenter.ui.theme.SocialInstagram
 import com.zulvaza.sellercenter.ui.theme.SocialLinkedIn
@@ -126,11 +129,15 @@ import com.zulvaza.sellercenter.ui.theme.SocialWhatsApp
 import com.zulvaza.sellercenter.ui.theme.SocialX
 import com.zulvaza.sellercenter.ui.theme.SocialYouTube
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
+import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
 import com.zulvaza.sellercenter.ui.theme.SuccessGreenSoft
 import com.zulvaza.sellercenter.ui.theme.WarningAmber
+import com.zulvaza.sellercenter.ui.theme.WarningAmberLight
 import com.zulvaza.sellercenter.ui.theme.WarningAmberSoft
 import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
 import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
+import com.zulvaza.sellercenter.ui.theme.statusForeground
+import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import com.zulvaza.sellercenter.util.Formatters
 import java.net.URLEncoder
 
@@ -140,8 +147,8 @@ fun ZulvazaLogoImage(
     onDarkSurface: Boolean = false,
     height: Dp = 36.dp
 ) {
-    val wordmarkColor = if (onDarkSurface) Color.White else ZulvazaNavy
-    val pillColor = Color(0xFFFC4801)
+    val wordmarkColor = if (onDarkSurface) Color.White else MaterialTheme.colorScheme.onBackground
+    val pillColor = MaterialTheme.colorScheme.primary
     Row(
         modifier = modifier.height(height),
         verticalAlignment = Alignment.CenterVertically
@@ -228,10 +235,26 @@ fun OfflineBanner(isOnline: Boolean) {
 @Composable
 fun VerificationStatusBadge(status: VerificationStatus, modifier: Modifier = Modifier) {
     val (bg, fg, icon) = when (status) {
-        VerificationStatus.APPROVED -> Triple(SuccessGreenSoft, SuccessGreen, Icons.Default.CheckCircle)
-        VerificationStatus.PENDING -> Triple(WarningAmberSoft, WarningAmber, Icons.Default.HourglassTop)
-        VerificationStatus.REJECTED, VerificationStatus.SUSPENDED -> Triple(ErrorRedSoft, ErrorRed, Icons.Default.Error)
-        VerificationStatus.UNSUBMITTED -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, Icons.Default.Error)
+        VerificationStatus.APPROVED -> Triple(
+            statusSoftContainer(SuccessGreenLight, SuccessGreenSoft),
+            statusForeground(SuccessGreen, SuccessGreenLight),
+            Icons.Default.CheckCircle
+        )
+        VerificationStatus.PENDING -> Triple(
+            statusSoftContainer(WarningAmberLight, WarningAmberSoft),
+            statusForeground(WarningAmber, WarningAmberLight),
+            Icons.Default.HourglassTop
+        )
+        VerificationStatus.REJECTED, VerificationStatus.SUSPENDED -> Triple(
+            statusSoftContainer(ErrorRedLight, ErrorRedSoft),
+            statusForeground(ErrorRed, ErrorRedLight),
+            Icons.Default.Error
+        )
+        VerificationStatus.UNSUBMITTED -> Triple(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            Icons.Default.Error
+        )
     }
     StatusPill(text = status.label, bg = bg, fg = fg, icon = icon, modifier = modifier)
 }
@@ -239,9 +262,21 @@ fun VerificationStatusBadge(status: VerificationStatus, modifier: Modifier = Mod
 @Composable
 fun ProductStatusBadge(status: ProductStatus, modifier: Modifier = Modifier) {
     val (bg, fg, icon) = when (status) {
-        ProductStatus.APPROVED -> Triple(SuccessGreenSoft, SuccessGreen, Icons.Default.CheckCircle)
-        ProductStatus.PENDING -> Triple(WarningAmberSoft, WarningAmber, Icons.Default.HourglassTop)
-        ProductStatus.REJECTED, ProductStatus.SUSPENDED -> Triple(ErrorRedSoft, ErrorRed, Icons.Default.Error)
+        ProductStatus.APPROVED -> Triple(
+            statusSoftContainer(SuccessGreenLight, SuccessGreenSoft),
+            statusForeground(SuccessGreen, SuccessGreenLight),
+            Icons.Default.CheckCircle
+        )
+        ProductStatus.PENDING -> Triple(
+            statusSoftContainer(WarningAmberLight, WarningAmberSoft),
+            statusForeground(WarningAmber, WarningAmberLight),
+            Icons.Default.HourglassTop
+        )
+        ProductStatus.REJECTED, ProductStatus.SUSPENDED -> Triple(
+            statusSoftContainer(ErrorRedLight, ErrorRedSoft),
+            statusForeground(ErrorRed, ErrorRedLight),
+            Icons.Default.Error
+        )
     }
     StatusPill(text = status.label, bg = bg, fg = fg, icon = icon, modifier = modifier)
 }
@@ -330,14 +365,14 @@ fun EmptyStateCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = ZulvazaOrange.copy(alpha = 0.12f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                 modifier = Modifier.size(64.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = ZulvazaOrange,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -372,65 +407,73 @@ fun EmptyStateCard(
 val ZulvazaFieldShape = RoundedCornerShape(14.dp)
 val ZulvazaPillFieldShape = RoundedCornerShape(28.dp)
 
-fun Modifier.diagonalOrangeRibbon(): Modifier = this.drawBehind {
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFFF7E1D),
-                Color(0xFFFF5500),
-                Color(0xFFFF4200)
+fun Modifier.diagonalOrangeRibbon(): Modifier = composed {
+    val preset = LocalThemePreset.current
+    this.drawBehind {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    preset.ribbonTop,
+                    preset.ribbonMid,
+                    preset.ribbonBottom
+                )
             )
         )
-    )
-    val w = size.width
-    val h = size.height
-    if (w > 0f && h > 0f) {
-        // Upper-left bright tangerine diagonal stripe (top-right -> bottom-left angle)
-        val band1 = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(w * 0.42f, 0f)
-            lineTo(0f, h * 0.68f)
-            close()
-        }
-        drawPath(band1, color = Color(0xFFFF9B38).copy(alpha = 0.26f))
+        val w = size.width
+        val h = size.height
+        if (w > 0f && h > 0f) {
+            val band1 = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(w * 0.42f, 0f)
+                lineTo(0f, h * 0.68f)
+                close()
+            }
+            drawPath(band1, color = preset.ribbonAccentA.copy(alpha = 0.26f))
 
-        // Mid luminous ribbon band cutting diagonally across center
-        val band2 = Path().apply {
-            moveTo(w * 0.56f, 0f)
-            lineTo(w * 0.92f, 0f)
-            lineTo(w * 0.28f, h)
-            lineTo(0f, h)
-            lineTo(0f, h * 0.86f)
-            close()
-        }
-        drawPath(band2, color = Color(0xFFFF8824).copy(alpha = 0.28f))
+            val band2 = Path().apply {
+                moveTo(w * 0.56f, 0f)
+                lineTo(w * 0.92f, 0f)
+                lineTo(w * 0.28f, h)
+                lineTo(0f, h)
+                lineTo(0f, h * 0.86f)
+                close()
+            }
+            drawPath(band2, color = preset.ribbonAccentB.copy(alpha = 0.24f))
 
-        // Bottom-right deep burnt-orange ribbon shadow band
-        val band3 = Path().apply {
-            moveTo(w, h * 0.14f)
-            lineTo(w, h)
-            lineTo(w * 0.44f, h)
-            close()
+            val band3 = Path().apply {
+                moveTo(w, h * 0.14f)
+                lineTo(w, h)
+                lineTo(w * 0.44f, h)
+                close()
+            }
+            drawPath(band3, color = preset.ribbonShadow.copy(alpha = 0.24f))
         }
-        drawPath(band3, color = Color(0xFFCC2E00).copy(alpha = 0.24f))
     }
 }
 
 @Composable
 fun zulvazaOutlinedFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = Color.White,
-    unfocusedContainerColor = Color.White,
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-    errorContainerColor = Color.White,
-    focusedBorderColor = ZulvazaOrange,
-    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.9f),
+    errorContainerColor = MaterialTheme.colorScheme.surface,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    errorTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
     disabledBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-    errorBorderColor = ErrorRed,
-    focusedLabelColor = ZulvazaOrange,
+    errorBorderColor = MaterialTheme.colorScheme.error,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
     unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    focusedLeadingIconColor = ZulvazaOrange,
+    focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
     unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    cursorColor = ZulvazaOrange
+    focusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+    cursorColor = MaterialTheme.colorScheme.primary
 )
 
 @Composable
@@ -486,12 +529,12 @@ fun OtpCodeBoxes(
                         val isFilled = char.isNotEmpty()
                         val borderColor = when {
                             isError -> ErrorRed
-                            isActiveSlot -> ZulvazaOrange
+                            isActiveSlot -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.outline
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.surface,
                             shadowElevation = 0.dp,
                             tonalElevation = 0.dp,
                             border = BorderStroke(
@@ -538,12 +581,12 @@ fun PinDotsRow(
             val filled = idx < enteredLength
             val fillCol = when {
                 isError -> ErrorRed
-                filled -> ZulvazaOrange
+                filled -> MaterialTheme.colorScheme.primary
                 else -> Color.Transparent
             }
             val borderCol = when {
                 isError -> ErrorRed
-                filled -> ZulvazaOrange
+                filled -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.outline
             }
             Box(
@@ -624,7 +667,7 @@ fun ZulvazaPinKeypad(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Backspace,
                         contentDescription = "Backspace",
-                        tint = ZulvazaNavy,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -722,15 +765,15 @@ fun AppLockPinOverlay(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = ZulvazaOrange.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.3f)),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)),
                 modifier = Modifier.size(72.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = "App locked",
-                        tint = ZulvazaOrange,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -807,8 +850,8 @@ fun AppLockPinOverlay(
                     { tileModifier ->
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = ZulvazaOrange.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, ZulvazaOrange.copy(alpha = 0.45f)),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                             modifier = tileModifier
                                 .height(60.dp)
                                 .clip(RoundedCornerShape(18.dp))
@@ -819,7 +862,7 @@ fun AppLockPinOverlay(
                                 Icon(
                                     imageVector = Icons.Default.Fingerprint,
                                     contentDescription = "Unlock with fingerprint",
-                                    tint = ZulvazaOrange,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
@@ -875,11 +918,11 @@ fun PinSetupModal(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = ZulvazaOrange.copy(alpha = 0.14f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                     modifier = Modifier.size(56.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = ZulvazaOrange, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -932,7 +975,7 @@ fun PinSetupModal(
                             Icon(
                                 imageVector = Icons.Default.Fingerprint,
                                 contentDescription = null,
-                                tint = ZulvazaOrange,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -1067,11 +1110,11 @@ fun VerifyCurrentPinModal(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = ZulvazaNavy.copy(alpha = 0.12f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                     modifier = Modifier.size(54.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = ZulvazaNavy, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))

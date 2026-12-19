@@ -63,14 +63,17 @@ import com.zulvaza.sellercenter.ui.components.ProductStatusBadge
 import com.zulvaza.sellercenter.ui.components.ShimmerBox
 import com.zulvaza.sellercenter.ui.components.SignedRemoteImage
 import com.zulvaza.sellercenter.ui.components.ZulvazaPillFieldShape
-import com.zulvaza.sellercenter.ui.theme.AccentTeal
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
 import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
 import com.zulvaza.sellercenter.ui.theme.JetBrainsMonoFontFamily
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
+import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
 import com.zulvaza.sellercenter.ui.theme.WarningAmber
+import com.zulvaza.sellercenter.ui.theme.WarningAmberLight
 import com.zulvaza.sellercenter.ui.theme.WarningAmberSoft
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
+import com.zulvaza.sellercenter.ui.theme.statusForeground
+import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import com.zulvaza.sellercenter.util.ApkUpdateUiState
 import com.zulvaza.sellercenter.util.Formatters
 
@@ -146,14 +149,14 @@ fun DashboardScreen(
                             SellerQuickToolItem(
                                 label = "My Store",
                                 icon = Icons.Default.Storefront,
-                                accent = AccentTeal,
+                                accent = MaterialTheme.colorScheme.tertiary,
                                 onClick = onOpenStore,
                                 modifier = Modifier.weight(1f)
                             )
                             SellerQuickToolItem(
                                 label = if (verification.status == VerificationStatus.APPROVED) "Settings" else "Verify KYC",
                                 icon = if (verification.status == VerificationStatus.APPROVED) Icons.Default.Settings else Icons.Default.VerifiedUser,
-                                accent = if (verification.status == VerificationStatus.APPROVED) MaterialTheme.colorScheme.onSurfaceVariant else WarningAmber,
+                                accent = if (verification.status == VerificationStatus.APPROVED) MaterialTheme.colorScheme.onSurfaceVariant else statusForeground(WarningAmber, WarningAmberLight),
                                 onClick = if (verification.status == VerificationStatus.APPROVED) onOpenSettings else onFixVerification,
                                 modifier = Modifier.weight(1f)
                             )
@@ -165,10 +168,11 @@ fun DashboardScreen(
             // Verification Alerts (pending / rejected / suspended)
             if (verification.status == VerificationStatus.PENDING) {
                 item {
+                    val warnFg = statusForeground(WarningAmber, WarningAmberLight)
                     Surface(
-                        color = WarningAmberSoft,
+                        color = statusSoftContainer(WarningAmberLight, WarningAmberSoft),
                         shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, warnFg.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("verification_pending_banner")
@@ -177,19 +181,19 @@ fun DashboardScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.HourglassTop, contentDescription = null, tint = WarningAmber)
+                            Icon(Icons.Default.HourglassTop, contentDescription = null, tint = warnFg)
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     "Verification Under Review",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = Color(0xFF78350F),
+                                    color = warnFg,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     "Our KYC team is reviewing your CNIC & store details. You can continue drafting products.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF92400E)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -197,33 +201,37 @@ fun DashboardScreen(
                 }
             } else if (verification.status == VerificationStatus.REJECTED || verification.status == VerificationStatus.SUSPENDED) {
                 item {
+                    val errFg = statusForeground(ErrorRed, ErrorRedLight)
                     Surface(
-                        color = ErrorRedSoft,
+                        color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
                         shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, errFg.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Error, contentDescription = null, tint = ErrorRed)
+                                Icon(Icons.Default.Error, contentDescription = null, tint = errFg)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = if (verification.status == VerificationStatus.REJECTED) "Verification Rejected" else "Verification Suspended",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = ErrorRed,
+                                    color = errFg,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             if (!verification.reason.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(verification.reason, style = MaterialTheme.typography.bodySmall, color = ErrorRed)
+                                Text(verification.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (verification.status == VerificationStatus.REJECTED) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Button(
                                     onClick = onFixVerification,
                                     shape = ZulvazaPillFieldShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Text("Update & Resubmit KYC", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -338,7 +346,7 @@ fun DashboardScreen(
                             label = "Approved",
                             value = approvedCount.toString(),
                             icon = Icons.Default.CheckCircle,
-                            accent = SuccessGreen,
+                            accent = statusForeground(SuccessGreen, SuccessGreenLight),
                             onClick = onOpenProducts,
                             modifier = Modifier.weight(1f)
                         )
@@ -346,7 +354,7 @@ fun DashboardScreen(
                             label = "Pending",
                             value = pendingCount.toString(),
                             icon = Icons.Default.HourglassTop,
-                            accent = WarningAmber,
+                            accent = statusForeground(WarningAmber, WarningAmberLight),
                             onClick = onOpenProducts,
                             modifier = Modifier.weight(1f)
                         )
@@ -421,7 +429,7 @@ fun DashboardScreen(
                                 shape = ZulvazaPillFieldShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = Color.White
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                                 modifier = Modifier

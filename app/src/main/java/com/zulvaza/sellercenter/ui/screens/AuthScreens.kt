@@ -97,19 +97,27 @@ import com.zulvaza.sellercenter.ui.components.ZulvazaFieldShape
 import com.zulvaza.sellercenter.ui.components.zulvazaOutlinedFieldColors
 import com.zulvaza.sellercenter.ui.state.RecoveryStep
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
+import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
 import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
+import com.zulvaza.sellercenter.ui.theme.LocalIsDarkTheme
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
+import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
 import com.zulvaza.sellercenter.ui.theme.WarningAmber
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrangeDark
+import com.zulvaza.sellercenter.ui.theme.WarningAmberLight
+import com.zulvaza.sellercenter.ui.theme.statusForeground
+import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import com.zulvaza.sellercenter.util.Formatters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SellerCanvasBg = Color(0xFFF5F7FB)
-private val SellerHeadingInk = Color(0xFF0F172A)
-private val SellerMutedInk = Color(0xFF64748B)
-private val SellerCardBorder = Color(0xFFE3E8F2)
+private val SellerCanvasBg: Color
+    @Composable get() = MaterialTheme.colorScheme.background
+private val SellerHeadingInk: Color
+    @Composable get() = MaterialTheme.colorScheme.onBackground
+private val SellerMutedInk: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val SellerCardBorder: Color
+    @Composable get() = MaterialTheme.colorScheme.outline
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -238,15 +246,28 @@ fun SignUpScreen(
                     validationError = null
                     onClearAuthError()
                 },
-                label = { Text("Seller Email") },
-                placeholder = { Text("seller@store.com") },
+                label = { Text("Seller Email", maxLines = 1) },
+                placeholder = { Text("seller@store.com", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Outlined.Email,
                         contentDescription = null,
-                        tint = SellerMutedInk
+                        tint = SellerMutedInk,
+                        modifier = Modifier.size(20.dp)
                     )
                 },
+                trailingIcon = if (email.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { email = ""; validationError = null; onClearAuthError() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear email", tint = SellerMutedInk, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                } else null,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    letterSpacing = (-0.1).sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
                 singleLine = true,
                 isError = email.isNotBlank() && !emailValid,
                 shape = ZulvazaFieldShape,
@@ -404,9 +425,9 @@ fun SignUpScreen(
                     checked = acceptedTerms,
                     onCheckedChange = null,
                     colors = CheckboxDefaults.colors(
-                        checkedColor = ZulvazaOrange,
-                        uncheckedColor = Color(0xFF9CA3AF),
-                        checkmarkColor = Color.White
+                        checkedColor = MaterialTheme.colorScheme.primary,
+                        uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        checkmarkColor = MaterialTheme.colorScheme.onPrimary
                     )
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -579,14 +600,14 @@ fun LoginScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = ZulvazaOrange.copy(alpha = 0.12f),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         modifier = Modifier.size(56.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Security,
                                 contentDescription = null,
-                                tint = ZulvazaOrange,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(28.dp)
                             )
                         }
@@ -726,13 +747,13 @@ fun LoginScreen(
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = ZulvazaOrange
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Verifying reset code...",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ZulvazaOrange,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -767,7 +788,7 @@ fun LoginScreen(
                     ) {
                         Text(
                             text = if (recoveryResendSeconds > 0) "Resend (${recoveryResendSeconds}s)" else "Resend code",
-                            color = ZulvazaOrangeDark
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -982,15 +1003,39 @@ fun LoginScreen(
                         loginValidationError = null
                         onClearAuthError()
                     },
-                    label = { Text("Seller Email") },
-                    placeholder = { Text("seller@store.com") },
+                    label = { Text("Seller Email", maxLines = 1) },
+                    placeholder = { Text("seller@store.com", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Email,
                             contentDescription = null,
-                            tint = SellerMutedInk
+                            tint = SellerMutedInk,
+                            modifier = Modifier.size(20.dp)
                         )
                     },
+                    trailingIcon = if (email.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = {
+                                    email = ""
+                                    loginValidationError = null
+                                    onClearAuthError()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear email",
+                                    tint = SellerMutedInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    } else null,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp,
+                        letterSpacing = (-0.1).sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
                     singleLine = true,
                     shape = ZulvazaFieldShape,
                     colors = zulvazaOutlinedFieldColors(),
@@ -1014,13 +1059,14 @@ fun LoginScreen(
                         loginValidationError = null
                         onClearAuthError()
                     },
-                    label = { Text("Password") },
-                    placeholder = { Text("Enter password") },
+                    label = { Text("Password", maxLines = 1) },
+                    placeholder = { Text("Enter password", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Lock,
                             contentDescription = null,
-                            tint = SellerMutedInk
+                            tint = SellerMutedInk,
+                            modifier = Modifier.size(20.dp)
                         )
                     },
                     trailingIcon = {
@@ -1029,11 +1075,16 @@ fun LoginScreen(
                                 Icon(
                                     imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                     contentDescription = if (visible) "Hide password" else "Show password",
-                                    tint = SellerMutedInk
+                                    tint = SellerMutedInk,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
                     singleLine = true,
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     shape = ZulvazaFieldShape,
@@ -1066,16 +1117,17 @@ fun LoginScreen(
                         Text(
                             text = "Forgot Password?",
                             style = MaterialTheme.typography.labelLarge,
-                            color = ZulvazaOrangeDark,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 SellerPrimaryButton(
                     text = "Sign In",
+                    busyText = "Signing in...",
                     isBusy = isBusy,
                     onClick = ::submitLogin,
                     testTag = "login_submit_button"
@@ -1093,44 +1145,38 @@ private fun SellerAuthWorkspaceShell(
     bottomSwitchContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val primary = MaterialTheme.colorScheme.primary
+    val bg = MaterialTheme.colorScheme.background
+    val cardSurface = MaterialTheme.colorScheme.surface
+    val border = MaterialTheme.colorScheme.outline
+    val isDark = LocalIsDarkTheme.current
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(SellerCanvasBg)
+            .background(bg)
             .drawBehind {
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFFFFE4D6),
-                            Color(0xFFFFF5EF),
-                            SellerCanvasBg,
-                            SellerCanvasBg
+                            primary.copy(alpha = if (isDark) 0.16f else 0.11f),
+                            primary.copy(alpha = if (isDark) 0.05f else 0.03f),
+                            bg,
+                            bg
                         )
                     )
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFFF5A1F).copy(alpha = 0.14f),
+                            primary.copy(alpha = if (isDark) 0.22f else 0.14f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.9f, size.height * 0.06f),
-                        radius = size.width * 0.78f
+                        center = Offset(size.width * 0.88f, size.height * 0.05f),
+                        radius = size.width * 0.72f
                     ),
-                    center = Offset(size.width * 0.9f, size.height * 0.06f),
-                    radius = size.width * 0.78f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF0F172A).copy(alpha = 0.05f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.08f, size.height * 0.92f),
-                        radius = size.width * 0.65f
-                    ),
-                    center = Offset(size.width * 0.08f, size.height * 0.92f),
-                    radius = size.width * 0.65f
+                    center = Offset(size.width * 0.88f, size.height * 0.05f),
+                    radius = size.width * 0.72f
                 )
             }
             .statusBarsPadding()
@@ -1145,20 +1191,20 @@ private fun SellerAuthWorkspaceShell(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .defaultMinSize(minHeight = viewportMinHeight)
-                .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 14.dp else 24.dp),
+                .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 14.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .widthIn(max = 440.dp)
+                    .widthIn(max = 460.dp)
                     .fillMaxWidth()
             ) {
                 if (showBack) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, SellerCardBorder),
+                        color = cardSurface,
+                        border = BorderStroke(1.dp, border),
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -1183,9 +1229,9 @@ private fun SellerAuthWorkspaceShell(
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = Color.White,
-                        border = BorderStroke(1.5.dp, Color(0xFFFFD0B5)),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.size(if (isCompactHeight) 58.dp else 66.dp)
+                        border = BorderStroke(1.5.dp, primary.copy(alpha = 0.35f)),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(if (isCompactHeight) 56.dp else 64.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_auth_logo),
@@ -1193,7 +1239,7 @@ private fun SellerAuthWorkspaceShell(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(8.dp)
+                                .padding(7.dp)
                         )
                     }
 
@@ -1216,7 +1262,7 @@ private fun SellerAuthWorkspaceShell(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = ZulvazaOrange
+                            color = primary
                         ) {
                             Text(
                                 text = "SELLER",
@@ -1225,7 +1271,7 @@ private fun SellerAuthWorkspaceShell(
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.9.sp
                                 ),
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                 maxLines = 1
                             )
@@ -1243,42 +1289,42 @@ private fun SellerAuthWorkspaceShell(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 24.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 16.dp else 22.dp))
 
             Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, SellerCardBorder.copy(alpha = 0.85f)),
-                shadowElevation = 5.dp,
+                shape = RoundedCornerShape(26.dp),
+                color = cardSurface,
+                border = BorderStroke(1.dp, border),
+                shadowElevation = if (isDark) 0.dp else 4.dp,
                 modifier = Modifier
-                    .widthIn(max = 440.dp)
+                    .widthIn(max = 460.dp)
                     .fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 22.dp, vertical = if (isCompactHeight) 20.dp else 26.dp),
+                        .padding(horizontal = 18.dp, vertical = if (isCompactHeight) 18.dp else 24.dp),
                     content = content
                 )
             }
 
             if (bottomSwitchContent != null) {
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 18.dp))
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 16.dp))
                 Box(
                     modifier = Modifier
-                        .widthIn(max = 440.dp)
+                        .widthIn(max = 460.dp)
                         .fillMaxWidth()
                 ) {
                     bottomSwitchContent()
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color.White.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, SellerCardBorder.copy(alpha = 0.8f))
+                color = cardSurface.copy(alpha = if (isDark) 0.85f else 0.78f),
+                border = BorderStroke(1.dp, border)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1288,7 +1334,7 @@ private fun SellerAuthWorkspaceShell(
                     Icon(
                         imageVector = Icons.Outlined.VerifiedUser,
                         contentDescription = null,
-                        tint = SuccessGreen,
+                        tint = statusForeground(SuccessGreen, SuccessGreenLight),
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1311,48 +1357,38 @@ private fun AuthPageSwitchFooter(
     onClick: () -> Unit,
     testTag: String? = null
 ) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, SellerCardBorder),
-        shadowElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+    val primary = MaterialTheme.colorScheme.primary
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
+        Text(
+            text = prompt,
+            style = MaterialTheme.typography.bodySmall,
+            color = SellerMutedInk
+        )
+        OutlinedButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.25.dp, primary.copy(alpha = 0.55f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = primary
+            ),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .defaultMinSize(minHeight = 50.dp)
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
         ) {
             Text(
-                text = prompt,
-                style = MaterialTheme.typography.bodySmall,
-                color = SellerMutedInk,
-                modifier = Modifier.weight(1f)
+                text = buttonText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            OutlinedButton(
-                onClick = onClick,
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.25.dp, ZulvazaOrange.copy(alpha = 0.7f)),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = ZulvazaOrange.copy(alpha = 0.06f),
-                    contentColor = ZulvazaOrangeDark
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            ) {
-                Text(
-                    text = buttonText,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }
@@ -1360,44 +1396,62 @@ private fun AuthPageSwitchFooter(
 @Composable
 private fun SellerPrimaryButton(
     text: String,
+    busyText: String = "Please wait...",
     isBusy: Boolean,
     onClick: () -> Unit,
     testTag: String,
     enabled: Boolean = !isBusy
 ) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
     Button(
-        onClick = onClick,
-        enabled = enabled,
+        onClick = { if (!isBusy) onClick() },
+        enabled = enabled || isBusy,
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = ZulvazaOrange,
-            contentColor = Color.White,
-            disabledContainerColor = ZulvazaOrange.copy(alpha = 0.55f),
-            disabledContentColor = Color.White
+            containerColor = primary,
+            contentColor = onPrimary,
+            disabledContainerColor = primary.copy(alpha = 0.4f),
+            disabledContentColor = onPrimary.copy(alpha = 0.7f)
         ),
         elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = 3.dp,
+            defaultElevation = if (isBusy) 0.dp else 2.dp,
             pressedElevation = 0.dp,
             disabledElevation = 0.dp
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 15.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 54.dp)
+            .defaultMinSize(minHeight = 52.dp)
             .testTag(testTag)
     ) {
         if (isBusy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-                color = Color.White
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = onPrimary
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = busyText,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = onPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         } else {
             Text(
                 text = text,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = 15.5.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.Bold
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1408,10 +1462,11 @@ private fun SellerPrimaryButton(
 
 @Composable
 private fun AuthErrorCallout(message: String) {
+    val fg = statusForeground(ErrorRed, ErrorRedLight)
     Surface(
-        color = ErrorRedSoft,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+        color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -1421,13 +1476,13 @@ private fun AuthErrorCallout(message: String) {
             Icon(
                 imageVector = Icons.Default.ErrorOutline,
                 contentDescription = null,
-                tint = ErrorRed,
+                tint = fg,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = message,
-                color = ErrorRed,
+                color = fg,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
@@ -1438,6 +1493,7 @@ private fun AuthErrorCallout(message: String) {
 
 @Composable
 private fun RecoveryStepBar(activeStep: Int) {
+    val primary = MaterialTheme.colorScheme.primary
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1452,13 +1508,13 @@ private fun RecoveryStepBar(activeStep: Int) {
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(if (active) ZulvazaOrange else Color(0xFFE5E7EB))
+                        .background(if (active) primary else MaterialTheme.colorScheme.outline)
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (stepNum == activeStep) ZulvazaOrangeDark else SellerMutedInk,
+                    color = if (stepNum == activeStep) primary else SellerMutedInk,
                     fontWeight = if (stepNum == activeStep) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1
                 )
@@ -1479,20 +1535,21 @@ private fun OtpVerifySection(
     onCancel: () -> Unit,
     verifyButtonTag: String
 ) {
+    val primary = MaterialTheme.colorScheme.primary
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
             shape = CircleShape,
-            color = ZulvazaOrange.copy(alpha = 0.12f),
+            color = primary.copy(alpha = 0.14f),
             modifier = Modifier.size(56.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Default.MarkEmailRead,
                     contentDescription = null,
-                    tint = ZulvazaOrange,
+                    tint = primary,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -1527,10 +1584,10 @@ private fun OtpVerifySection(
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = ZulvazaOrange
+                    color = primary
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Verifying code...", style = MaterialTheme.typography.bodyMedium)
+                Text("Verifying code...", style = MaterialTheme.typography.bodyMedium, color = SellerHeadingInk)
             }
         } else {
             SellerPrimaryButton(
@@ -1562,7 +1619,7 @@ private fun OtpVerifySection(
             ) {
                 Text(
                     text = if (resendSeconds > 0) "Resend (${resendSeconds}s)" else "Resend code",
-                    color = ZulvazaOrangeDark
+                    color = primary
                 )
             }
         }
@@ -1571,6 +1628,7 @@ private fun OtpVerifySection(
 
 @Composable
 private fun PasswordChecklistRow(label: String, met: Boolean) {
+    val ok = statusForeground(SuccessGreen, SuccessGreenLight)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(vertical = 2.dp)
@@ -1578,14 +1636,14 @@ private fun PasswordChecklistRow(label: String, met: Boolean) {
         Icon(
             imageVector = if (met) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (met) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            tint = if (met) ok else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
             modifier = Modifier.size(14.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (met) SuccessGreen else SellerMutedInk
+            color = if (met) ok else SellerMutedInk
         )
     }
 }
@@ -1595,12 +1653,15 @@ private fun PasswordStrengthMeter(
     strength: PasswordStrength,
     lengthOk: Boolean
 ) {
+    val trackColor = MaterialTheme.colorScheme.outline
     val activeColor = when (strength) {
-        PasswordStrength.EMPTY -> Color(0xFFE5E7EB)
-        PasswordStrength.WEAK -> ErrorRed
-        PasswordStrength.MEDIUM -> WarningAmber
-        PasswordStrength.STRONG -> SuccessGreen
+        PasswordStrength.EMPTY -> trackColor
+        PasswordStrength.WEAK -> statusForeground(ErrorRed, ErrorRedLight)
+        PasswordStrength.MEDIUM -> statusForeground(WarningAmber, WarningAmberLight)
+        PasswordStrength.STRONG -> statusForeground(SuccessGreen, SuccessGreenLight)
     }
+    val okColor = statusForeground(SuccessGreen, SuccessGreenLight)
+    val badColor = statusForeground(ErrorRed, ErrorRedLight)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1613,7 +1674,7 @@ private fun PasswordStrengthMeter(
                         .weight(1f)
                         .height(5.dp)
                         .clip(CircleShape)
-                        .background(if (filled) activeColor else Color(0xFFE5E7EB))
+                        .background(if (filled) activeColor else trackColor)
                 )
             }
         }
@@ -1630,7 +1691,7 @@ private fun PasswordStrengthMeter(
             Text(
                 text = if (lengthOk) "8+ chars ✓" else "Min 8 chars",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (lengthOk) SuccessGreen else ErrorRed
+                color = if (lengthOk) okColor else badColor
             )
         }
     }

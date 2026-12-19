@@ -8,65 +8,16 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-private val ZulvazaLightColorScheme = lightColorScheme(
-    primary = ZulvazaOrange,
-    onPrimary = Color.White,
-    primaryContainer = ZulvazaOrangeSoft,
-    onPrimaryContainer = ZulvazaOrangeDark,
-    secondary = ZulvazaNavy,
-    onSecondary = Color.White,
-    secondaryContainer = ZulvazaNavySoft,
-    onSecondaryContainer = ZulvazaNavy,
-    tertiary = AccentTeal,
-    onTertiary = Color.White,
-    tertiaryContainer = AccentTealSoft,
-    onTertiaryContainer = AccentTeal,
-    background = LightBackground,
-    onBackground = CharcoalText,
-    surface = CardWhite,
-    onSurface = CharcoalText,
-    surfaceVariant = SurfaceWarm,
-    onSurfaceVariant = SlateMuted,
-    outline = SlateBorder,
-    outlineVariant = SlateBorder,
-    error = ErrorRed,
-    onError = Color.White,
-    errorContainer = ErrorRedSoft,
-    onErrorContainer = ErrorRed
-)
-
-private val ZulvazaDarkColorScheme = darkColorScheme(
-    primary = ZulvazaOrange,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF431607),
-    onPrimaryContainer = Color(0xFFFFD8C8),
-    secondary = Color(0xFF7B96FF),
-    onSecondary = ZulvazaNavy,
-    secondaryContainer = ZulvazaNavyLight,
-    onSecondaryContainer = Color(0xFFDCE4FF),
-    tertiary = Color(0xFF2DD4BF),
-    onTertiary = Color(0xFF042F2E),
-    tertiaryContainer = Color(0xFF134E4A),
-    onTertiaryContainer = Color(0xFFCCFBF1),
-    background = DarkBackground,
-    onBackground = DarkTextPrimary,
-    surface = DarkCard,
-    onSurface = DarkTextPrimary,
-    surfaceVariant = DarkSurface,
-    onSurfaceVariant = DarkTextSecondary,
-    outline = DarkBorder,
-    outlineVariant = Color(0xFF1E273B),
-    error = Color(0xFFFB7185),
-    onError = Color(0xFF4C0519),
-    errorContainer = Color(0xFF881337),
-    onErrorContainer = Color(0xFFFFE4E6)
-)
+val LocalThemePreset = staticCompositionLocalOf { ThemePreset.SUNSET }
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 val ZulvazaShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
@@ -78,6 +29,16 @@ val ZulvazaShapes = Shapes(
 
 enum class ThemeMode {
     SYSTEM, LIGHT, DARK
+}
+
+@Composable
+fun statusSoftContainer(accent: Color, lightFallback: Color): Color {
+    return if (LocalIsDarkTheme.current) accent.copy(alpha = 0.16f) else lightFallback
+}
+
+@Composable
+fun statusForeground(lightColor: Color, darkColor: Color): Color {
+    return if (LocalIsDarkTheme.current) darkColor else lightColor
 }
 
 @Composable
@@ -94,18 +55,58 @@ fun ZulvazaSellerTheme(
     }
 
     val colorScheme = if (isDark) {
-        ZulvazaDarkColorScheme.copy(
-            primary = themePreset.primary,
-            onPrimary = Color.White,
+        darkColorScheme(
+            primary = themePreset.primaryOnDark,
+            onPrimary = Color(0xFF0A0C10),
             primaryContainer = themePreset.softDark,
-            onPrimaryContainer = themePreset.onSoftDark
+            onPrimaryContainer = themePreset.onSoftDark,
+            secondary = themePreset.secondaryDark,
+            onSecondary = Color(0xFF0A0C10),
+            secondaryContainer = themePreset.softDark,
+            onSecondaryContainer = themePreset.onSoftDark,
+            tertiary = themePreset.tertiaryDark,
+            onTertiary = Color(0xFF0A0C10),
+            tertiaryContainer = themePreset.softDark,
+            onTertiaryContainer = themePreset.onSoftDark,
+            background = DarkBackground,
+            onBackground = DarkTextPrimary,
+            surface = DarkCard,
+            onSurface = DarkTextPrimary,
+            surfaceVariant = DarkSurface,
+            onSurfaceVariant = DarkTextSecondary,
+            outline = DarkBorder,
+            outlineVariant = Color(0xFF1E2533),
+            error = ErrorRedLight,
+            onError = Color(0xFF4C0519),
+            errorContainer = Color(0xFF3E1220),
+            onErrorContainer = Color(0xFFFFD6DD)
         )
     } else {
-        ZulvazaLightColorScheme.copy(
+        lightColorScheme(
             primary = themePreset.primary,
             onPrimary = Color.White,
             primaryContainer = themePreset.softLight,
-            onPrimaryContainer = themePreset.primaryDark
+            onPrimaryContainer = themePreset.primaryDark,
+            secondary = themePreset.secondaryLight,
+            onSecondary = Color.White,
+            secondaryContainer = themePreset.softLight,
+            onSecondaryContainer = themePreset.primaryDark,
+            tertiary = themePreset.tertiaryLight,
+            onTertiary = Color.White,
+            tertiaryContainer = themePreset.softLight,
+            onTertiaryContainer = themePreset.primaryDark,
+            background = LightBackground,
+            onBackground = CharcoalText,
+            surface = CardWhite,
+            onSurface = CharcoalText,
+            surfaceVariant = SurfaceWarm,
+            onSurfaceVariant = SlateMuted,
+            outline = SlateBorder,
+            outlineVariant = SlateBorder,
+            error = ErrorRed,
+            onError = Color.White,
+            errorContainer = ErrorRedSoft,
+            onErrorContainer = ErrorRed
         )
     }
 
@@ -123,11 +124,15 @@ fun ZulvazaSellerTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = ZulvazaTypography,
-        shapes = ZulvazaShapes,
-        content = content
-    )
+    CompositionLocalProvider(
+        LocalThemePreset provides themePreset,
+        LocalIsDarkTheme provides isDark
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = ZulvazaTypography,
+            shapes = ZulvazaShapes,
+            content = content
+        )
+    }
 }
-

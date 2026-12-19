@@ -129,7 +129,6 @@ import com.zulvaza.sellercenter.data.model.CnicCaptureResult
 import com.zulvaza.sellercenter.data.model.CnicDualScanResult
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
 import com.zulvaza.sellercenter.util.CardQuad
 import com.zulvaza.sellercenter.util.CnicMatchValidator
 import com.zulvaza.sellercenter.util.CnicQualityReport
@@ -337,7 +336,7 @@ private fun CnicFlipTransitionScreen(
                 } else {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(2.5.dp, ZulvazaOrange),
+                        border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary),
                         color = Color(0xFF131D33),
                         modifier = Modifier
                             .fillMaxSize()
@@ -356,14 +355,14 @@ private fun CnicFlipTransitionScreen(
                             ) {
                                 Text(
                                     text = "CNIC BACK SIDE",
-                                    color = ZulvazaOrange,
+                                    color = MaterialTheme.colorScheme.primary,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Icon(
                                     imageVector = Icons.Default.FlipCameraAndroid,
                                     contentDescription = null,
-                                    tint = ZulvazaOrange,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -633,14 +632,14 @@ fun CnicLiveCameraOverlayScreen(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = ZulvazaOrange.copy(alpha = 0.16f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                     modifier = Modifier.size(84.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.CameraAlt,
                             contentDescription = null,
-                            tint = ZulvazaOrange,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(40.dp)
                         )
                     }
@@ -674,7 +673,10 @@ fun CnicLiveCameraOverlayScreen(
                     }
                     Button(
                         onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                        colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
@@ -938,7 +940,7 @@ fun CnicLiveCameraOverlayScreen(
 
             val frameColor = when {
                 showSuccessTick || (cardDetectedState && featureReadyState) || detectedQuad != null -> SuccessGreen
-                else -> ZulvazaOrange
+                else -> MaterialTheme.colorScheme.primary
             }
 
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1051,7 +1053,7 @@ fun CnicLiveCameraOverlayScreen(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = ZulvazaOrange)
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(12.dp))
                         Text("Processing...", color = Color.White, style = MaterialTheme.typography.labelLarge)
                     }
@@ -1117,7 +1119,7 @@ fun CnicLiveCameraOverlayScreen(
                             Icon(
                                 imageVector = Icons.Default.Badge,
                                 contentDescription = null,
-                                tint = ZulvazaOrange,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -1143,7 +1145,7 @@ fun CnicLiveCameraOverlayScreen(
                         Icon(
                             imageVector = if (torchEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
                             contentDescription = "Toggle flash",
-                            tint = if (torchEnabled) ZulvazaOrange else Color.White
+                            tint = if (torchEnabled) MaterialTheme.colorScheme.primary else Color.White
                         )
                     }
                 }
@@ -1194,7 +1196,7 @@ fun CnicLiveCameraOverlayScreen(
                             Icon(
                                 imageVector = if (cardDetectedState && featureReadyState) Icons.Default.CheckCircle else Icons.Default.DocumentScanner,
                                 contentDescription = null,
-                                tint = if (cameraError != null) Color(0xFFFCA5A5) else if (cardDetectedState && featureReadyState) SuccessGreen else ZulvazaOrange,
+                                tint = if (cameraError != null) Color(0xFFFCA5A5) else if (cardDetectedState && featureReadyState) SuccessGreen else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -1223,7 +1225,7 @@ fun CnicLiveCameraOverlayScreen(
                             },
                             enabled = !isCapturing && !isProcessingCapture && imageCapture != null,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (detectedQuad != null) SuccessGreen else ZulvazaOrange,
+                                containerColor = if (detectedQuad != null) SuccessGreen else MaterialTheme.colorScheme.primary,
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(50),

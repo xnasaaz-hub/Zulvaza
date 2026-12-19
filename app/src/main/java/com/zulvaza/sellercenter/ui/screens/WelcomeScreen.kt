@@ -55,8 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zulvaza.sellercenter.R
 import com.zulvaza.sellercenter.ui.components.ZulvazaLogoImage
-import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
 import kotlinx.coroutines.launch
 
 private data class OnboardingSlide(
@@ -135,13 +133,13 @@ fun WelcomeScreen(
                     }
                 } else {
                     Surface(
-                        color = ZulvazaOrange.copy(alpha = 0.14f),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
                             text = "🇵🇰 Pakistan • PKR",
                             style = MaterialTheme.typography.labelMedium,
-                            color = ZulvazaOrange,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
@@ -183,13 +181,13 @@ fun WelcomeScreen(
                                         Brush.verticalGradient(
                                             colors = listOf(
                                                 Color.Transparent,
-                                                ZulvazaNavy.copy(alpha = 0.72f)
+                                                Color.Black.copy(alpha = 0.72f)
                                             )
                                         )
                                     )
                             )
                             Surface(
-                                color = ZulvazaOrange,
+                                color = MaterialTheme.colorScheme.primary,
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
@@ -198,7 +196,7 @@ fun WelcomeScreen(
                                 Text(
                                     text = slide.badge,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
@@ -223,14 +221,14 @@ fun WelcomeScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = ZulvazaOrange.copy(alpha = 0.12f),
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                                             modifier = Modifier.size(30.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = icon,
                                                     contentDescription = null,
-                                                    tint = ZulvazaOrange,
+                                                    tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                             }
@@ -271,7 +269,7 @@ fun WelcomeScreen(
                                 .height(8.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (active) ZulvazaOrange
+                                    if (active) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.outline
                                 )
                         )
@@ -296,7 +294,7 @@ fun WelcomeScreen(
                     Text(
                         text = "Ready to launch",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ZulvazaOrange,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -307,7 +305,10 @@ fun WelcomeScreen(
             Button(
                 onClick = onCreateAccount,
                 shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)

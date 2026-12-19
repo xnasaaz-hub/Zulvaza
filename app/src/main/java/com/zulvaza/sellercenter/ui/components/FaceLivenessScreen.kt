@@ -102,7 +102,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zulvaza.sellercenter.data.model.FaceLivenessCaptureResult
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
-import com.zulvaza.sellercenter.ui.theme.ZulvazaOrange
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
@@ -291,11 +290,11 @@ fun FaceLivenessScreen(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = ZulvazaOrange.copy(alpha = 0.16f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                     modifier = Modifier.size(84.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.CameraAlt, contentDescription = null, tint = ZulvazaOrange, modifier = Modifier.size(40.dp))
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
@@ -318,7 +317,10 @@ fun FaceLivenessScreen(
                     }
                     Button(
                         onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                        colors = ButtonDefaults.buttonColors(containerColor = ZulvazaOrange),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
                         Text("Allow Camera")
@@ -699,8 +701,8 @@ fun FaceLivenessScreen(
         val ringColor = when {
             isTooCloseOrBad -> ErrorRed
             livenessStage == LivenessStage.CAPTURE_STRAIGHT && faceReady -> SuccessGreen
-            faceReady -> ZulvazaOrange
-            else -> ZulvazaOrange
+            faceReady -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.primary
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
