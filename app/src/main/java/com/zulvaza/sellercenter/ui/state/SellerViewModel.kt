@@ -2555,7 +2555,47 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         val mergedLines = linkedSetOf<String>()
         rawText.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { mergedLines += it }
         enhancedText.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { mergedLines += it }
-        return mergedLines.joinToString("\n")
+
+        var merged = mergedLines.joinToString("\n")
+        val needsExtraPass = CnicMatchValidator.extractCnicDigits(merged) == null ||
+            CnicMatchValidator.extractIsoDates(merged).isEmpty() ||
+            mergedLines.size < 3
+
+        if (needsExtraPass) {
+            val adaptiveBmp = buildUpscaledAdaptiveBitmap(bitmap)
+            if (adaptiveBmp != null) {
+                val adaptiveText = runCatching {
+                    Tasks.await(
+                        recognizer.process(InputImage.fromBitmap(adaptiveBmp, 0)),
+                        6000,
+                        TimeUnit.MILLISECONDS
+                    ).text
+                }.getOrDefault("")
+                adaptiveText.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { mergedLines += it }
+                merged = mergedLines.joinToString("\n")
+            }
+        }
+
+        // If card was captured upside down with very little readable text, retry rotated 180 degrees
+        if (mergedLines.size < 2 && CnicMatchValidator.extractCnicDigits(merged) == null) {
+            val rotatedBmp = runCatching {
+                val m = android.graphics.Matrix().apply { postRotate(180f) }
+                Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
+            }.getOrNull()
+            if (rotatedBmp != null) {
+                val rotatedText = runCatching {
+                    Tasks.await(
+                        recognizer.process(InputImage.fromBitmap(rotatedBmp, 0)),
+                        6000,
+                        TimeUnit.MILLISECONDS
+                    ).text
+                }.getOrDefault("")
+                rotatedText.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { mergedLines += it }
+                merged = mergedLines.joinToString("\n")
+            }
+        }
+
+        return merged
     }
 
     private fun buildHighContrastGrayscaleBitmap(src: Bitmap): Bitmap? {
@@ -2563,7 +2603,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
             val gray = ColorMatrix().apply { setSaturation(0f) }
-            val contrast = 1.35f
+            val contrast = 1.38f
             val shift = (-0.5f * contrast + 0.5f) * 255f
             val contrastMatrix = ColorMatrix(
                 floatArrayOf(
@@ -2578,6 +2618,35 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 colorFilter = ColorMatrixColorFilter(gray)
             }
             canvas.drawBitmap(src, 0f, 0f, paint)
+            out
+        }.getOrNull()
+    }
+
+    private fun buildUpscaledAdaptiveBitmap(src: Bitmap): Bitmap? {
+        return runCatching {
+            val targetW = if (src.width < 1200) (src.width * 1.45f).toInt().coerceAtMost(1800) else src.width
+            val scale = targetW.toFloat() / src.width.coerceAtLeast(1)
+            val targetH = (src.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (targetW != src.width) Bitmap.createScaledBitmap(src, targetW, targetH, true) else src
+            val out = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val gray = ColorMatrix().apply { setSaturation(0f) }
+            val contrast = 1.72f
+            val brightness = -18f
+            val shift = (-0.5f * contrast + 0.5f) * 255f + brightness
+            val matrix = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, shift,
+                    0f, contrast, 0f, 0f, shift,
+                    0f, 0f, contrast, 0f, shift,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            gray.postConcat(matrix)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(gray)
+            }
+            canvas.drawBitmap(scaled, 0f, 0f, paint)
             out
         }.getOrNull()
     }

@@ -107,6 +107,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zulvaza.sellercenter.R
 import com.zulvaza.sellercenter.data.model.FaceLivenessCaptureResult
+import com.zulvaza.sellercenter.data.model.FaceMatchReport
+import com.zulvaza.sellercenter.data.model.FaceMatchVerdict
 import com.zulvaza.sellercenter.data.model.SellerIdentityDetails
 import com.zulvaza.sellercenter.data.model.SellerStore
 import com.zulvaza.sellercenter.data.model.SellerVerification
@@ -120,6 +122,7 @@ import com.zulvaza.sellercenter.ui.components.StoreUsernameField
 import com.zulvaza.sellercenter.ui.components.StoreUsernameUiState
 import com.zulvaza.sellercenter.ui.components.ZulvazaFieldShape
 import com.zulvaza.sellercenter.ui.components.zulvazaOutlinedFieldColors
+import com.zulvaza.sellercenter.ui.icons.Security
 import com.zulvaza.sellercenter.ui.state.CnicOcrBackgroundState
 import com.zulvaza.sellercenter.ui.state.CnicOcrStatus
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
@@ -127,15 +130,18 @@ import com.zulvaza.sellercenter.ui.theme.ErrorRedLight
 import com.zulvaza.sellercenter.ui.theme.ErrorRedSoft
 import com.zulvaza.sellercenter.ui.theme.SuccessGreen
 import com.zulvaza.sellercenter.ui.theme.SuccessGreenLight
+import com.zulvaza.sellercenter.ui.theme.WarningAmber
 import com.zulvaza.sellercenter.ui.theme.statusForeground
 import com.zulvaza.sellercenter.ui.theme.statusSoftContainer
 import com.zulvaza.sellercenter.util.BiometricCryptoVault
 import com.zulvaza.sellercenter.util.CnicMatchValidationResult
 import com.zulvaza.sellercenter.util.CnicMatchValidator
 import com.zulvaza.sellercenter.util.CnicVisualTransformation
+import com.zulvaza.sellercenter.util.FaceVerificationEngine
 import com.zulvaza.sellercenter.util.Formatters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -197,6 +203,8 @@ fun VerificationScreen(
     var frontQualitySummary by remember { mutableStateOf("") }
     var backQualitySummary by remember { mutableStateOf("") }
     var faceLivenessMethod by remember { mutableStateOf("") }
+    var faceMatchReport by remember { mutableStateOf<FaceMatchReport?>(null) }
+    var isCheckingFaceMatch by remember { mutableStateOf(false) }
     var vaultWipedManually by remember { mutableStateOf(false) }
     var showSecureWipeConfirm by remember { mutableStateOf(false) }
     var scanMismatches by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -405,6 +413,7 @@ fun VerificationScreen(
                 localFaceBytes = capture.portraitJpegBytes
                 localSelfieOriginalBytes = capture.originalSelfieBytes
                 faceLivenessMethod = if (capture.livenessPassed) capture.livenessMethod else "Liveness unconfirmed"
+                faceMatchReport = null
                 onSaveBiometricToVault(BiometricCryptoVault.SLOT_SELFIE_ORIGINAL, capture.originalSelfieBytes)
                 isUploadingFace = true
                 scope.launch {
@@ -416,6 +425,22 @@ fun VerificationScreen(
                         onToast(e.message ?: "Failed to upload face photo", true)
                     } finally {
                         isUploadingFace = false
+                    }
+                }
+                val cnicFrontForMatch = localFrontBytes ?: localFrontOriginalBytes
+                if (cnicFrontForMatch != null && cnicFrontForMatch.isNotEmpty()) {
+                    isCheckingFaceMatch = true
+                    scope.launch {
+                        try {
+                            faceMatchReport = FaceVerificationEngine.verifyCnicAgainstSelfie(
+                                cnicFrontBytes = cnicFrontForMatch,
+                                selfieBytes = capture.portraitJpegBytes
+                            )
+                        } catch (_: Exception) {
+                            faceMatchReport = null
+                        } finally {
+                            isCheckingFaceMatch = false
+                        }
                     }
                 }
             },
@@ -447,6 +472,8 @@ fun VerificationScreen(
                         frontQualitySummary = ""
                         backQualitySummary = ""
                         faceLivenessMethod = ""
+                        faceMatchReport = null
+                        isCheckingFaceMatch = false
                         if (verification.status == VerificationStatus.UNSUBMITTED) {
                             cnicFrontPath = ""
                             cnicBackPath = ""
@@ -786,7 +813,12 @@ fun VerificationScreen(
 
                     if (cnicReadyToContinue) {
                         Button(
-                            onClick = { step = 2 },
+                            onClick = {
+                                step = 2
+                                if (facePhotoPath.isBlank() && localFaceBytes == null && !isUploadingFace) {
+                                    showFaceScanner = true
+                                }
+                            },
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -857,9 +889,17 @@ fun VerificationScreen(
                 // ================= STEP 2: FACE VERIFICATION =================
                 2 -> {
                     val hasFaceCaptured = facePhotoPath.isNotBlank() || localFaceBytes != null
+                    val matchVerdict = faceMatchReport?.verdict
+                    val verdictAccent = when {
+                        matchVerdict == FaceMatchVerdict.MATCH -> SuccessGreen
+                        matchVerdict == FaceMatchVerdict.REVIEW -> WarningAmber
+                        matchVerdict == FaceMatchVerdict.NO_MATCH -> ErrorRed
+                        hasFaceCaptured -> SuccessGreen
+                        else -> MaterialTheme.colorScheme.primary
+                    }
 
                     Card(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -868,48 +908,269 @@ fun VerificationScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 24.dp),
+                                .padding(horizontal = 20.dp, vertical = 22.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(
-                                text = "Face Verification",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Face Verification",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (hasFaceCaptured) {
+                                            "Biometric selfie & liveness status"
+                                        } else {
+                                            "Live biometric selfie check"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = verdictAccent.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, verdictAccent.copy(alpha = 0.35f))
+                                ) {
+                                    Icon(
+                                        imageVector = if (hasFaceCaptured) Icons.Default.Security else Icons.Default.Face,
+                                        contentDescription = null,
+                                        tint = verdictAccent,
+                                        modifier = Modifier
+                                            .padding(9.dp)
+                                            .size(20.dp)
+                                    )
+                                }
+                            }
 
-                            Spacer(modifier = Modifier.height(22.dp))
+                            Spacer(modifier = Modifier.height(20.dp))
 
                             if (hasFaceCaptured) {
                                 val localFaceBmp = remember(localFaceBytes) {
                                     localFaceBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                                 }
+                                val cnicPortraitBmp = remember(faceMatchReport?.cnicPortraitBytes) {
+                                    faceMatchReport?.cnicPortraitBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                                }
                                 val remoteFaceUrl = resolveFaceUrl(facePhotoPath)
-                                Box(
-                                    modifier = Modifier
-                                        .size(168.dp)
-                                        .clip(CircleShape)
-                                        .border(3.5.dp, SuccessGreen, CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                    contentAlignment = Alignment.Center
+
+                                if (cnicPortraitBmp != null && localFaceBmp != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(104.dp)
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Image(
+                                                    bitmap = cnicPortraitBmp.asImageBitmap(),
+                                                    contentDescription = "CNIC portrait",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = "CNIC Photo",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = verdictAccent.copy(alpha = 0.14f),
+                                            border = BorderStroke(1.dp, verdictAccent.copy(alpha = 0.5f)),
+                                            modifier = Modifier.size(44.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = when (matchVerdict) {
+                                                        FaceMatchVerdict.MATCH -> Icons.Default.Check
+                                                        FaceMatchVerdict.REVIEW -> Icons.Default.Error
+                                                        FaceMatchVerdict.NO_MATCH -> Icons.Default.Error
+                                                        null -> Icons.Default.Security
+                                                    },
+                                                    contentDescription = null,
+                                                    tint = verdictAccent,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(104.dp)
+                                                    .clip(RoundedCornerShape(20.dp))
+                                                    .border(2.5.dp, verdictAccent, RoundedCornerShape(20.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Image(
+                                                    bitmap = localFaceBmp.asImageBitmap(),
+                                                    contentDescription = "Verified selfie",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = "Live Selfie",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(156.dp)
+                                            .clip(CircleShape)
+                                            .border(3.5.dp, verdictAccent, CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        when {
+                                            localFaceBmp != null -> {
+                                                Image(
+                                                    bitmap = localFaceBmp.asImageBitmap(),
+                                                    contentDescription = "Verified selfie",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            !remoteFaceUrl.isNullOrBlank() -> {
+                                                SignedRemoteImage(
+                                                    url = remoteFaceUrl,
+                                                    contentDescription = "Verified selfie",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                // Verification status pills row
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    when {
-                                        localFaceBmp != null -> {
-                                            Image(
-                                                bitmap = localFaceBmp.asImageBitmap(),
-                                                contentDescription = "Verified selfie",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
+                                    if (faceLivenessMethod.isNotBlank()) {
+                                        Surface(
+                                            color = SuccessGreen.copy(alpha = 0.12f),
+                                            shape = CircleShape,
+                                            border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = SuccessGreen,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = faceLivenessMethod,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = SuccessGreen,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (isCheckingFaceMatch) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                            shape = CircleShape
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(12.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = "Matching...",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    } else if (faceMatchReport != null) {
+                                        val report = faceMatchReport!!
+                                        val badgeLabel = when (report.verdict) {
+                                            FaceMatchVerdict.MATCH -> "Matched • ${report.scorePercent.roundToInt()}%"
+                                            FaceMatchVerdict.REVIEW -> "Review • ${report.scorePercent.roundToInt()}%"
+                                            FaceMatchVerdict.NO_MATCH -> "Low Match • ${report.scorePercent.roundToInt()}%"
+                                        }
+                                        Surface(
+                                            color = verdictAccent.copy(alpha = 0.12f),
+                                            shape = CircleShape,
+                                            border = BorderStroke(1.dp, verdictAccent.copy(alpha = 0.35f))
+                                        ) {
+                                            Text(
+                                                text = badgeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = verdictAccent,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                maxLines = 1
                                             )
                                         }
-                                        !remoteFaceUrl.isNullOrBlank() -> {
-                                            SignedRemoteImage(
-                                                url = remoteFaceUrl,
-                                                contentDescription = "Verified selfie",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
+                                    }
+                                }
+
+                                val reportDetail = faceMatchReport?.detail.orEmpty()
+                                if (reportDetail.isNotBlank() && matchVerdict != FaceMatchVerdict.MATCH) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Surface(
+                                        color = verdictAccent.copy(alpha = 0.10f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, verdictAccent.copy(alpha = 0.30f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = reportDetail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                        )
                                     }
                                 }
 
@@ -919,7 +1180,7 @@ fun VerificationScreen(
                                     onClick = { showFaceScanner = true },
                                     enabled = !isUploadingFace,
                                     shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
                                     contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
@@ -933,34 +1194,90 @@ fun VerificationScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Retake",
+                                        text = "Retake Selfie",
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             } else {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                    modifier = Modifier.size(136.dp)
+                                val pulseTransition = rememberInfiniteTransition(label = "faceHeroPulse")
+                                val ringScale by pulseTransition.animateFloat(
+                                    initialValue = 0.94f,
+                                    targetValue = 1.06f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(1400, easing = FastOutSlowInEasing),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "faceHeroRingScale"
+                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(152.dp)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Face,
-                                            contentDescription = "Face Verification",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(64.dp)
-                                        )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(144.dp)
+                                            .graphicsLayer {
+                                                scaleX = ringScale
+                                                scaleY = ringScale
+                                            }
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+                                        modifier = Modifier.size(116.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Face,
+                                                contentDescription = "Face Verification",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(56.dp)
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = "Live Selfie Scan",
+                                    text = "Ready for Face Scan",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Blink, smile, or gently turn your head to confirm liveness.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf("Good Light", "No Glare", "Look Straight").forEach { tip ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = tip,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1022,13 +1339,13 @@ fun VerificationScreen(
                                 .testTag("start_face_verification_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Face,
+                                imageVector = Icons.Default.CameraAlt,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Start Face Verification",
+                                text = "Open Face Scanner",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1

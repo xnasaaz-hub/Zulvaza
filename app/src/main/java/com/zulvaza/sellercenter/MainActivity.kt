@@ -13,6 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -52,9 +56,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -80,6 +81,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.widthIn
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -836,95 +838,60 @@ private fun MainSellerShell(
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (useRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxHeight()
-                        ) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            val railColors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val homeSelected = state.activeTab == MainTab.HOME
-                            NavigationRailItem(
-                                selected = homeSelected,
-                                onClick = { viewModel.selectTab(MainTab.HOME) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (homeSelected) R.drawable.ic_nav_home_filled else R.drawable.ic_nav_home_outlined
-                                        ),
-                                        contentDescription = "Home",
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                },
-                                label = { Text("Home", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                colors = railColors
-                            )
-                            val productsSelected = state.activeTab == MainTab.PRODUCTS || state.activeTab == MainTab.ADD_PRODUCT
-                            NavigationRailItem(
-                                selected = productsSelected,
-                                onClick = { viewModel.selectTab(MainTab.PRODUCTS) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (productsSelected) R.drawable.ic_nav_products_filled else R.drawable.ic_nav_products_outlined
-                                        ),
-                                        contentDescription = "Products",
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                },
-                                label = { Text("Products", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                colors = railColors
-                            )
-                            NavigationRailItem(
-                                selected = false,
-                                onClick = { showNotifications = true },
-                                icon = {
-                                    BadgedBox(
-                                        badge = {
-                                            if (state.unreadNotificationCount > 0) {
-                                                Badge(
-                                                    containerColor = MaterialTheme.colorScheme.primary,
-                                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                                ) {
-                                                    Text(
-                                                        text = if (state.unreadNotificationCount > 99) "99+" else state.unreadNotificationCount.toString(),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    ) {
+                        Row(modifier = Modifier.fillMaxHeight()) {
+                            NavigationRail(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxHeight()
+                            ) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                val railColors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val homeSelected = state.activeTab == MainTab.HOME
+                                NavigationRailItem(
+                                    selected = homeSelected,
+                                    onClick = { viewModel.selectTab(MainTab.HOME) },
+                                    icon = {
                                         Icon(
-                                            imageVector = Icons.Outlined.Notifications,
-                                            contentDescription = "Alerts",
-                                            modifier = Modifier.size(22.dp)
+                                            painter = painterResource(
+                                                id = if (homeSelected) R.drawable.ic_nav_home_filled else R.drawable.ic_nav_home_outlined
+                                            ),
+                                            contentDescription = "Home",
+                                            modifier = Modifier.size(24.dp)
                                         )
-                                    }
-                                },
-                                label = { Text("Alerts", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                colors = railColors
-                            )
-                            NavigationRailItem(
-                                selected = false,
-                                onClick = {
-                                    settingsInitialSubScreen = AccountSubScreen.MENU
-                                    showSettings = true
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Settings,
-                                        contentDescription = "Settings",
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                },
-                                label = { Text("Settings", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                colors = railColors
+                                    },
+                                    alwaysShowLabel = false,
+                                    colors = railColors,
+                                    modifier = Modifier.testTag("rail_home")
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                val productsSelected = state.activeTab == MainTab.PRODUCTS || state.activeTab == MainTab.ADD_PRODUCT
+                                NavigationRailItem(
+                                    selected = productsSelected,
+                                    onClick = { viewModel.selectTab(MainTab.PRODUCTS) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(
+                                                id = if (productsSelected) R.drawable.ic_nav_products_filled else R.drawable.ic_nav_products_outlined
+                                            ),
+                                            contentDescription = "Products",
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    },
+                                    alwaysShowLabel = false,
+                                    colors = railColors,
+                                    modifier = Modifier.testTag("rail_products")
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(1.dp)
+                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                             )
                         }
                     }
@@ -1019,17 +986,11 @@ private fun MainSellerShell(
                 }
             }
 
-            // Clean Bottom Navigation Bar (Home, Products, Alerts, Settings — My Store stays in header & Seller Tools)
+            // Clean Icon-Only Bottom Navigation Bar (Home & Products)
             if (!useRail && state.activeTab != MainTab.MY_STORE && state.activeTab != MainTab.ADD_PRODUCT) {
                 SellerBottomNavBar(
                     activeTab = state.activeTab,
-                    unreadCount = state.unreadNotificationCount,
-                    onSelectTab = viewModel::selectTab,
-                    onOpenAlerts = { showNotifications = true },
-                    onOpenSettings = {
-                        settingsInitialSubScreen = AccountSubScreen.MENU
-                        showSettings = true
-                    }
+                    onSelectTab = viewModel::selectTab
                 )
             }
         }
@@ -1194,10 +1155,7 @@ private fun SellerTopAppBar(
 @Composable
 private fun SellerBottomNavBar(
     activeTab: MainTab,
-    unreadCount: Int,
-    onSelectTab: (MainTab) -> Unit,
-    onOpenAlerts: () -> Unit,
-    onOpenSettings: () -> Unit
+    onSelectTab: (MainTab) -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surface
@@ -1206,26 +1164,31 @@ private fun SellerBottomNavBar(
 
     Surface(
         color = surface,
-        shadowElevation = 6.dp,
+        shadowElevation = 8.dp,
+        tonalElevation = 1.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(outline.copy(alpha = 0.7f))
+                    .background(outline.copy(alpha = 0.55f))
             )
             Row(
                 modifier = Modifier
+                    .widthIn(max = 360.dp)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceAround,
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SellerBottomNavItem(
-                    label = "Home",
+                    contentDescription = "Home",
                     selected = activeTab == MainTab.HOME,
                     primary = primary,
                     muted = muted,
@@ -1238,14 +1201,14 @@ private fun SellerBottomNavBar(
                             ),
                             contentDescription = "Home",
                             tint = tint,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(25.dp)
                         )
                     },
                     modifier = Modifier.weight(1f)
                 )
 
                 SellerBottomNavItem(
-                    label = "Products",
+                    contentDescription = "Products",
                     selected = activeTab == MainTab.PRODUCTS || activeTab == MainTab.ADD_PRODUCT,
                     primary = primary,
                     muted = muted,
@@ -1258,60 +1221,7 @@ private fun SellerBottomNavBar(
                             ),
                             contentDescription = "Products",
                             tint = tint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-
-                SellerBottomNavItem(
-                    label = "Alerts",
-                    selected = false,
-                    primary = primary,
-                    muted = muted,
-                    testTag = "nav_alerts",
-                    onClick = onOpenAlerts,
-                    icon = { _, tint ->
-                        BadgedBox(
-                            badge = {
-                                if (unreadCount > 0) {
-                                    Badge(
-                                        containerColor = primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ) {
-                                        Text(
-                                            text = if (unreadCount > 99) "99+" else unreadCount.toString(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Alerts",
-                                tint = tint,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-
-                SellerBottomNavItem(
-                    label = "Settings",
-                    selected = false,
-                    primary = primary,
-                    muted = muted,
-                    testTag = "nav_settings",
-                    onClick = onOpenSettings,
-                    icon = { _, tint ->
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Settings",
-                            tint = tint,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(25.dp)
                         )
                     },
                     modifier = Modifier.weight(1f)
@@ -1323,7 +1233,7 @@ private fun SellerBottomNavBar(
 
 @Composable
 private fun SellerBottomNavItem(
-    label: String,
+    contentDescription: String,
     selected: Boolean,
     primary: Color,
     muted: Color,
@@ -1332,36 +1242,67 @@ private fun SellerBottomNavItem(
     icon: @Composable (Boolean, Color) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val contentColor = if (selected) primary else muted
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) primary else muted,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "nav_icon_color_$contentDescription"
+    )
+    val pillColor by animateColorAsState(
+        targetValue = if (selected) primary.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "nav_pill_color_$contentDescription"
+    )
+    val pillBorderColor by animateColorAsState(
+        targetValue = if (selected) primary.copy(alpha = 0.24f) else Color.Transparent,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "nav_pill_border_$contentDescription"
+    )
+    val pillWidth by animateDpAsState(
+        targetValue = if (selected) 76.dp else 56.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "nav_pill_width_$contentDescription"
+    )
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (selected) 18.dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "nav_dot_width_$contentDescription"
+    )
+
     Column(
         modifier = modifier
             .defaultMinSize(minHeight = 52.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp)
+            .padding(vertical = 2.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Surface(
-            color = if (selected) primary.copy(alpha = 0.14f) else Color.Transparent,
-            shape = RoundedCornerShape(50),
+            color = pillColor,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, pillBorderColor),
             modifier = Modifier
-                .width(56.dp)
-                .height(30.dp)
+                .width(pillWidth)
+                .height(40.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 icon(selected, contentColor)
             }
         }
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .width(indicatorWidth)
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(primary)
         )
     }
 }

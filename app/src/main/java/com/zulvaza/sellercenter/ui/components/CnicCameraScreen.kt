@@ -536,14 +536,31 @@ fun CnicLiveCameraOverlayScreen(
                                 }
                             }
 
-                            // 3. Fast preview OCR on enhanced copy (English/numbers/dates; never guesses unreadable values)
-                            val previewOcr = runCatching {
+                            // 3. Fast dual-copy preview OCR (enhanced + original fallback when digits/dates missed)
+                            val enhancedOcr = runCatching {
                                 Tasks.await(
                                     textRecognizer.process(InputImage.fromBitmap(finalEnhancedBmp, 0)),
                                     2500,
                                     TimeUnit.MILLISECONDS
                                 ).text
                             }.getOrDefault("")
+                            val previewOcr = if (CnicMatchValidator.extractCnicDigits(enhancedOcr) == null ||
+                                CnicMatchValidator.extractIsoDates(enhancedOcr).isEmpty()
+                            ) {
+                                val origOcr = runCatching {
+                                    Tasks.await(
+                                        textRecognizer.process(InputImage.fromBitmap(finalOriginalBmp, 0)),
+                                        2500,
+                                        TimeUnit.MILLISECONDS
+                                    ).text
+                                }.getOrDefault("")
+                                val lines = linkedSetOf<String>()
+                                enhancedOcr.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { lines += it }
+                                origOcr.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { lines += it }
+                                lines.joinToString("\n")
+                            } else {
+                                enhancedOcr
+                            }
                             val extractedCnic = CnicMatchValidator.extractCnicDigits(previewOcr)
                             val extractedDates = CnicMatchValidator.extractIsoDates(previewOcr)
 

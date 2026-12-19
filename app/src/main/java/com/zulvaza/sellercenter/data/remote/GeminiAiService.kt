@@ -112,7 +112,8 @@ object GeminiAiService {
             appendLine("4. gender: Return 'male' if M/Male/مرد/مذکر or 13th digit is odd; 'female' if F/Female/عورت/خاتون/مونث or 13th digit is even; empty string if uncertain.")
             appendLine("5. address: If the back side is visible, extract Current Address ('موجودہ پتہ') or Permanent Address ('مستقل پتہ'). If in Urdu, transliterate cleanly to English (including house/street/city/district names) so it can be auto-filled.")
             appendLine("6. rawText: Include key readable lines in BOTH original Urdu and English so matching works for either script.")
-            appendLine("7. NEVER guess or fabricate any unreadable field. If blurry, cropped, or obscured, return an empty string \"\".")
+            appendLine("7. Handle laminated card glare, slight tilt, and faded Urdu Nastaliq printing carefully — cross-check Identity Number across front, back, and bottom zone when both sides are provided.")
+            appendLine("8. NEVER guess or fabricate any unreadable field. If blurry, cropped, or obscured, return an empty string \"\".")
         }
 
         val requestContent = content {

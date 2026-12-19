@@ -65,9 +65,10 @@ object CnicMatchValidator {
 
     private val URDU_CHAR_REGEX = Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
     private val BIDI_CONTROL_REGEX = Regex("[\\u200E\\u200F\\u202A-\\u202E\\u061C]")
-    private val CNIC_REGEX = Regex("\\b(\\d{5})[-\\s]?(\\d{7})[-\\s]?(\\d)\\b")
-    private val DATE_DMY_REGEX = Regex("\\b(\\d{1,2})\\s*[./\\-\\\\]\\s*(\\d{1,2})\\s*[./\\-\\\\]\\s*(\\d{4})\\b")
-    private val DATE_YMD_REGEX = Regex("\\b(\\d{4})\\s*[./\\-\\\\]\\s*(\\d{1,2})\\s*[./\\-\\\\]\\s*(\\d{1,2})\\b")
+    private val CNIC_REGEX = Regex("\\b(\\d{5})[-\\s._·]?(\\d{7})[-\\s._·]?(\\d)\\b")
+    private val CNIC_FUZZY_REGEX = Regex("(?<![A-Za-z0-9])([0-9OoQqDlI|SsBbZzGg]{5})[-\\s._·]([0-9OoQqDlI|SsBbZzGg]{7})[-\\s._·]([0-9OoQqDlI|SsBbZzGg])(?![A-Za-z0-9])")
+    private val DATE_DMY_REGEX = Regex("\\b(\\d{1,2})\\s*[./\\-\\\\,;_·]\\s*(\\d{1,2})\\s*[./\\-\\\\,;_·]\\s*(\\d{4})\\b")
+    private val DATE_YMD_REGEX = Regex("\\b(\\d{4})\\s*[./\\-\\\\,;_·]\\s*(\\d{1,2})\\s*[./\\-\\\\,;_·]\\s*(\\d{1,2})\\b")
 
     fun normalizeUrduDigits(raw: String): String {
         if (raw.isEmpty()) return raw
@@ -85,6 +86,22 @@ object CnicMatchValidator {
         return sb.toString()
     }
 
+    private fun repairOcrDigits(token: String): String {
+        val sb = StringBuilder(token.length)
+        for (ch in token) {
+            when (ch) {
+                'O', 'o', 'Q', 'D' -> sb.append('0')
+                'I', 'l', '|' -> sb.append('1')
+                'S', 's' -> sb.append('5')
+                'B' -> sb.append('8')
+                'Z', 'z' -> sb.append('2')
+                'G' -> sb.append('6')
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
     fun containsUrduScript(raw: String): Boolean = URDU_CHAR_REGEX.containsMatchIn(raw)
 
     fun extractCnicDigits(rawText: String): String? {
@@ -93,10 +110,15 @@ object CnicMatchValidator {
             .replace('o', '0')
         val directMatch = CNIC_REGEX.find(cleaned)
         if (directMatch != null) {
-            return directMatch.groupValues[1] + directMatch.groupValues[2] + directMatch.groupValues[3]
+            val candidate = directMatch.groupValues[1] + directMatch.groupValues[2] + directMatch.groupValues[3]
+            if (isValidPakistaniCnicNumber(candidate)) return candidate
         }
-        val compact = Regex("\\b\\d{13}\\b").find(cleaned.replace("-", "").replace(" ", ""))
-        return compact?.value
+        CNIC_FUZZY_REGEX.findAll(normalizeUrduDigits(rawText)).forEach { m ->
+            val repaired = repairOcrDigits(m.groupValues[1] + m.groupValues[2] + m.groupValues[3])
+            if (isValidPakistaniCnicNumber(repaired)) return repaired
+        }
+        val compact = Regex("\\b\\d{13}\\b").find(cleaned.replace("-", "").replace(" ", "").replace(".", ""))
+        return compact?.value?.takeIf { isValidPakistaniCnicNumber(it) } ?: compact?.value
     }
 
     fun isValidPakistaniCnicNumber(rawInput: String): Boolean {
@@ -159,20 +181,25 @@ object CnicMatchValidator {
     }
 
     fun extractAllCnicDigits(rawText: String): List<String> {
-        val cleaned = normalizeUrduDigits(rawText)
+        val normalized = normalizeUrduDigits(rawText)
+        val cleaned = normalized
             .replace('O', '0')
             .replace('o', '0')
         val formatted = CNIC_REGEX.findAll(cleaned)
             .map { it.groupValues[1] + it.groupValues[2] + it.groupValues[3] }
             .toMutableList()
-        Regex("\\b\\d{13}\\b").findAll(cleaned.replace("-", "").replace(" ", "")).forEach { m ->
+        CNIC_FUZZY_REGEX.findAll(normalized).forEach { m ->
+            val repaired = repairOcrDigits(m.groupValues[1] + m.groupValues[2] + m.groupValues[3])
+            if (isValidPakistaniCnicNumber(repaired)) formatted += repaired
+        }
+        Regex("\\b\\d{13}\\b").findAll(cleaned.replace("-", "").replace(" ", "").replace(".", "")).forEach { m ->
             formatted += m.value
         }
         return formatted.distinct()
     }
 
     fun extractIsoDates(rawText: String): List<String> {
-        val normalized = normalizeUrduDigits(rawText)
+        val normalized = repairOcrDatesInText(normalizeUrduDigits(rawText))
         val found = linkedSetOf<String>()
         DATE_DMY_REGEX.findAll(normalized).forEach { m ->
             val day = m.groupValues[1].toIntOrNull() ?: return@forEach
@@ -191,6 +218,17 @@ object CnicMatchValidator {
             }
         }
         return found.toList()
+    }
+
+    private fun repairOcrDatesInText(raw: String): String {
+        return raw.replace(
+            Regex("\\b([0-9OoIl|]{1,4})\\s*([./\\-\\\\,;_·])\\s*([0-9OoIl|]{1,2})\\s*([./\\-\\\\,;_·])\\s*([0-9OoIl|]{2,4})\\b")
+        ) { m ->
+            val p1 = repairOcrDigits(m.groupValues[1])
+            val p2 = repairOcrDigits(m.groupValues[3])
+            val p3 = repairOcrDigits(m.groupValues[5])
+            "$p1.${p2}.$p3"
+        }
     }
 
     fun extractCnicDetails(frontText: String, backText: String): ExtractedCnicDetails {
@@ -242,6 +280,7 @@ object CnicMatchValidator {
 
         val gender = detectGenderFromOcr(combined, cnicDigits)
         val fullName = extractNameFromOcr(frontText.ifBlank { combined })
+        val address = extractAddressFromOcr(backText.ifBlank { combined })
 
         return ExtractedCnicDetails(
             fullName = fullName,
@@ -249,8 +288,55 @@ object CnicMatchValidator {
             dateOfBirth = dob,
             issueDate = issueDate,
             expiryDate = expiryDate,
-            gender = gender
+            gender = gender,
+            address = address
         )
+    }
+
+    private fun extractAddressFromOcr(rawBackText: String): String {
+        if (rawBackText.isBlank()) return ""
+        val lines = rawBackText.lines()
+            .map { it.replace(BIDI_CONTROL_REGEX, "").trim() }
+            .filter { it.isNotBlank() }
+
+        for (i in lines.indices) {
+            val line = lines[i]
+            val upper = line.uppercase(Locale.US)
+            val isAddressHeader = upper.contains("CURRENT ADDRESS") ||
+                upper.contains("PERMANENT ADDRESS") ||
+                (upper.contains("ADDRESS") && !upper.contains("REGISTRAR")) ||
+                line.contains("موجودہ پتہ") ||
+                line.contains("مستقل پتہ") ||
+                line.startsWith("پتہ")
+            if (isAddressHeader) {
+                val inline = line.substringAfter(':', "").trim()
+                val collected = mutableListOf<String>()
+                if (inline.length >= 4) collected += inline
+                for (offset in 1..2) {
+                    val next = lines.getOrNull(i + offset).orEmpty()
+                    val nextUpper = next.uppercase(Locale.US)
+                    if (next.isBlank()) continue
+                    if (nextUpper.contains("PERMANENT") ||
+                        nextUpper.contains("REGISTRAR") ||
+                        nextUpper.contains("SIGNATURE") ||
+                        nextUpper.contains("LOST") ||
+                        nextUpper.contains("HOLDER") ||
+                        next.contains("رجسٹرار") ||
+                        next.contains("دستخط") ||
+                        next.contains("مستقل پتہ") ||
+                        extractCnicDigits(next) != null
+                    ) {
+                        break
+                    }
+                    collected += next
+                }
+                val joined = collected.joinToString(", ")
+                    .replace(Regex("\\s{2,}"), " ")
+                    .trim(' ', ',', '-', ':')
+                if (joined.length >= 6) return joined.take(180)
+            }
+        }
+        return ""
     }
 
     private data class LabeledCnicDates(
@@ -281,13 +367,32 @@ object CnicMatchValidator {
             if (dateInSameOrNext.isBlank()) continue
 
             when {
-                dob.isBlank() && (upper.contains("BIRTH") || line.contains("پیدائش")) -> {
+                dob.isBlank() && (
+                    upper.contains("BIRTH") ||
+                        upper.contains("D.O.B") ||
+                        Regex("\\bDOB\\b").containsMatchIn(upper) ||
+                        line.contains("پیدائش")
+                    ) -> {
                     dob = dateInSameOrNext
                 }
-                issueDate.isBlank() && (upper.contains("ISSUE") || line.contains("اجراء") || line.contains("اجرا")) -> {
+                issueDate.isBlank() && (
+                    upper.contains("ISSUE") ||
+                        upper.contains("ISSUED") ||
+                        upper.contains("D.O.I") ||
+                        Regex("\\bDOI\\b").containsMatchIn(upper) ||
+                        line.contains("اجراء") ||
+                        line.contains("اجرا")
+                    ) -> {
                     issueDate = dateInSameOrNext
                 }
-                expiryDate.isBlank() && (upper.contains("EXPIRY") || line.contains("تنسیخ") || line.contains("میعاد")) -> {
+                expiryDate.isBlank() && (
+                    upper.contains("EXPIRY") ||
+                        upper.contains("EXPIRE") ||
+                        upper.contains("D.O.E") ||
+                        Regex("\\b(DOE|EXP|VALID\\s+UNTIL)\\b").containsMatchIn(upper) ||
+                        line.contains("تنسیخ") ||
+                        line.contains("میعاد")
+                    ) -> {
                     expiryDate = dateInSameOrNext
                 }
             }
@@ -333,7 +438,7 @@ object CnicMatchValidator {
         for (i in lines.indices) {
             val line = lines[i]
             val upper = line.uppercase(Locale.US)
-            val isEnglishNameHeader = Regex("^N[A4]ME\\b.*").matches(upper) &&
+            val isEnglishNameHeader = Regex("^[NH][A4R][MNB][E3]\\b.*").matches(upper) &&
                 !upper.contains("FATHER") &&
                 !upper.contains("HUSBAND")
             if (isEnglishNameHeader) {
@@ -341,7 +446,7 @@ object CnicMatchValidator {
                 if (inline.length >= 3 && isLikelyLatinPersonName(inline)) {
                     return formatDisplayName(inline)
                 }
-                val afterWord = line.replace(Regex("(?i)^N[A4]ME\\b[:\\s-]*"), "").trim()
+                val afterWord = line.replace(Regex("(?i)^[NH][A4R][MNB][E3]\\b[:\\s-]*"), "").trim()
                 if (afterWord.length >= 3 && isLikelyLatinPersonName(afterWord)) {
                     return formatDisplayName(afterWord)
                 }
@@ -592,6 +697,8 @@ object CnicMatchValidator {
             }
         }
 
+        val combinedUpper = combinedText.uppercase(Locale.US)
+        val isLifetimeCard = combinedUpper.contains("LIFETIME") || combinedText.contains("تاحیات")
         val cardDates = extractIsoDates(combinedText)
         val modernCardDates = cardDates.filter { date ->
             val year = date.take(4).toIntOrNull() ?: 0
@@ -599,12 +706,12 @@ object CnicMatchValidator {
         }
         if (modernCardDates.size >= 2) {
             val issueMatches = issueDateIso in modernCardDates
-            val expiryMatches = expiryDateIso in modernCardDates
+            val expiryMatches = isLifetimeCard || expiryDateIso in modernCardDates
             if (!issueMatches && !expiryMatches) {
                 mismatches += "Issue Date or Expiry Date does not match the dates scanned on your CNIC (${modernCardDates.joinToString(", ")})."
             } else if (!issueMatches && modernCardDates.size >= 3) {
                 mismatches += "Issue Date ($issueDateIso) was not matched on the scanned CNIC dates (${modernCardDates.joinToString(", ")})."
-            } else if (!expiryMatches && modernCardDates.size >= 3) {
+            } else if (!isLifetimeCard && !expiryMatches && modernCardDates.size >= 3) {
                 mismatches += "Expiry Date ($expiryDateIso) was not matched on the scanned CNIC dates (${modernCardDates.joinToString(", ")})."
             }
         }
@@ -649,6 +756,9 @@ object CnicMatchValidator {
             .replace('0', 'O')
             .replace('1', 'I')
             .replace('5', 'S')
+            .replace('8', 'B')
+            .replace('2', 'Z')
+            .replace('6', 'G')
     }
 
     private fun levenshtein(a: String, b: String): Int {

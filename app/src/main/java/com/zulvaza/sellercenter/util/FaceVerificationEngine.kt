@@ -59,11 +59,25 @@ object FaceVerificationEngine {
                 .build()
         )
         try {
-            val cnicFaces = runCatching {
-                Tasks.await(detector.process(InputImage.fromBitmap(cnicBitmap, 0)), 3500, TimeUnit.MILLISECONDS)
-            }.getOrDefault(emptyList())
-
-            val cnicFace = cnicFaces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+            var resolvedCnicBmp = cnicBitmap
+            var cnicFace: Face? = null
+            for (deg in intArrayOf(0, 180, 90, 270)) {
+                val candidateBmp = if (deg == 0) {
+                    cnicBitmap
+                } else {
+                    val m = Matrix().apply { postRotate(deg.toFloat()) }
+                    Bitmap.createBitmap(cnicBitmap, 0, 0, cnicBitmap.width, cnicBitmap.height, m, true)
+                }
+                val faces = runCatching {
+                    Tasks.await(detector.process(InputImage.fromBitmap(candidateBmp, 0)), 3500, TimeUnit.MILLISECONDS)
+                }.getOrDefault(emptyList())
+                val best = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+                if (best != null) {
+                    resolvedCnicBmp = candidateBmp
+                    cnicFace = best
+                    break
+                }
+            }
             if (cnicFace == null) {
                 return@withContext FaceMatchReport(
                     scorePercent = 0f,
@@ -85,17 +99,22 @@ object FaceVerificationEngine {
                 )
             }
 
-            val portraitCrop = cropPortraitForDisplay(cnicBitmap, cnicFace.boundingBox)
+            val portraitCrop = cropPortraitForDisplay(resolvedCnicBmp, cnicFace.boundingBox)
             val portraitBytes = ByteArrayOutputStream().also { out ->
                 portraitCrop.compress(Bitmap.CompressFormat.JPEG, 92, out)
             }.toByteArray()
 
-            val alignedCnic = alignFaceGrid(cnicBitmap, cnicFace)
+            val alignedCnic = alignFaceGrid(resolvedCnicBmp, cnicFace)
             val alignedSelfie = alignFaceGrid(selfieBitmap, selfieFace)
 
-            val edgeA = extractNormalizedGradientGrid(alignedCnic, ALIGNED_SIZE, ALIGNED_SIZE)
-            val edgeB = extractNormalizedGradientGrid(alignedSelfie, ALIGNED_SIZE, ALIGNED_SIZE)
-            val edgeCosine = computeCosineSimilarity(edgeA, edgeB).coerceIn(-1f, 1f)
+            // Blend coarse (8px) + fine (4px) gradient cosine similarities for stronger glare/print resilience
+            val edgeCoarseA = extractNormalizedGradientGrid(alignedCnic, ALIGNED_SIZE, ALIGNED_SIZE)
+            val edgeCoarseB = extractNormalizedGradientGrid(alignedSelfie, ALIGNED_SIZE, ALIGNED_SIZE)
+            val edgeFineA = extractNormalizedGradientGridWithCell(alignedCnic, ALIGNED_SIZE, ALIGNED_SIZE, 4)
+            val edgeFineB = extractNormalizedGradientGridWithCell(alignedSelfie, ALIGNED_SIZE, ALIGNED_SIZE, 4)
+            val coarseCosine = computeCosineSimilarity(edgeCoarseA, edgeCoarseB).coerceIn(-1f, 1f)
+            val fineCosine = computeCosineSimilarity(edgeFineA, edgeFineB).coerceIn(-1f, 1f)
+            val edgeCosine = (0.65f * coarseCosine + 0.35f * fineCosine).coerceIn(-1f, 1f)
             val intensityZncc = computeZeroMeanNormalizedCrossCorrelation(alignedCnic, alignedSelfie).coerceIn(-1f, 1f)
             val geomScore = computeLandmarkGeometrySimilarity(cnicFace, selfieFace)
 
@@ -246,7 +265,15 @@ object FaceVerificationEngine {
     }
 
     fun extractNormalizedGradientGrid(gray: FloatArray, w: Int, h: Int): FloatArray {
-        val cellSize = 8
+        return extractNormalizedGradientGridWithCell(gray, w, h, 8)
+    }
+
+    private fun extractNormalizedGradientGridWithCell(
+        gray: FloatArray,
+        w: Int,
+        h: Int,
+        cellSize: Int
+    ): FloatArray {
         val cols = w / cellSize
         val rows = h / cellSize
         val feat = FloatArray(cols * rows * 4)
@@ -254,8 +281,11 @@ object FaceVerificationEngine {
             val cellR = min(r / cellSize, rows - 1)
             for (c in 1 until (w - 1)) {
                 val cellC = min(c / cellSize, cols - 1)
-                val gx = gray[r * w + (c + 1)] - gray[r * w + (c - 1)]
-                val gy = gray[(r + 1) * w + c] - gray[(r - 1) * w + c]
+                // Mild Sobel weighting suppresses single-pixel print halftoning noise on CNIC portraits
+                val gx = (gray[(r - 1) * w + (c + 1)] + 2f * gray[r * w + (c + 1)] + gray[(r + 1) * w + (c + 1)]) -
+                    (gray[(r - 1) * w + (c - 1)] + 2f * gray[r * w + (c - 1)] + gray[(r + 1) * w + (c - 1)])
+                val gy = (gray[(r + 1) * w + (c - 1)] + 2f * gray[(r + 1) * w + c] + gray[(r + 1) * w + (c + 1)]) -
+                    (gray[(r - 1) * w + (c - 1)] + 2f * gray[(r - 1) * w + c] + gray[(r - 1) * w + (c + 1)])
                 val base = (cellR * cols + cellC) * 4
                 feat[base] += max(0f, gx)
                 feat[base + 1] += max(0f, -gx)
