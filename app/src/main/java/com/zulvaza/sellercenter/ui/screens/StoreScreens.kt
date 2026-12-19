@@ -41,7 +41,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import com.zulvaza.sellercenter.ui.icons.CameraAlt
 import androidx.compose.material.icons.filled.Close
-import com.zulvaza.sellercenter.ui.icons.ContentCopy
 import com.zulvaza.sellercenter.ui.icons.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import com.zulvaza.sellercenter.ui.icons.Inventory2
@@ -65,6 +64,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -104,7 +104,6 @@ import com.zulvaza.sellercenter.ui.components.SocialBrandBadge
 import com.zulvaza.sellercenter.ui.components.StoreUsernameField
 import com.zulvaza.sellercenter.ui.components.StoreUsernameUiState
 import com.zulvaza.sellercenter.ui.components.ZulvazaFieldShape
-import com.zulvaza.sellercenter.ui.components.copyToClipboard
 import com.zulvaza.sellercenter.ui.components.openExternalUrl
 import com.zulvaza.sellercenter.ui.components.zulvazaOutlinedFieldColors
 import com.zulvaza.sellercenter.ui.theme.ErrorRed
@@ -141,11 +140,6 @@ fun StoreProfileScreen(
     val activeSocials = store?.socialProfiles?.filter { it.active && it.url.isNotBlank() }.orEmpty()
     val approvedProducts = remember(products) { products.filter { it.status == ProductStatus.APPROVED } }
     val slugHandle = store?.slug?.takeIf { it.isNotBlank() }
-    val storefrontUrl = if (slugHandle != null) {
-        "https://zulvaza.com/shop/$slugHandle"
-    } else {
-        "https://zulvaza.com"
-    }
 
     val sellerLocationLabel = remember(verification.details) {
         listOf(verification.details.city.trim(), verification.details.state.trim())
@@ -481,61 +475,90 @@ fun StoreProfileScreen(
                         Spacer(modifier = Modifier.size(48.dp))
                     }
 
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.48f),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.48f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .clickable(enabled = !uploadingBanner) {
+                                    mediaSheetTarget = false to bannerUrl
+                                }
                         ) {
-                            if (uploadingBanner) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(13.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.CameraAlt,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (uploadingBanner) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(13.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Default.CameraAlt,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (uploadingBanner) "Uploading..." else "Cover",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (uploadingBanner) "Uploading..." else "Cover",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
+                        }
+
+                        IconButton(
+                            onClick = onEditStore,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.48f))
+                                .testTag("edit_store_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit store",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Centered Overlapping Avatar & Store Identity (proper negative offset without trailing gap)
-            Box(
+            // Left-aligned Larger Logo + Clean Store Identity Section (overlapping banner seamlessly)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset(y = (-46).dp)
+                    .offset(y = (-42).dp)
                     .padding(horizontal = 16.dp)
             ) {
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(modifier = Modifier.size(96.dp)) {
+                    // Larger Store Logo on the LEFT
+                    Box(modifier = Modifier.size(110.dp)) {
                         Surface(
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(28.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(3.5.dp, bgColor),
-                            shadowElevation = 6.dp,
+                            shadowElevation = 8.dp,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(28.dp))
                                 .clickable(enabled = !uploadingLogo) {
                                     mediaSheetTarget = true to logoUrl
                                 }
@@ -545,7 +568,7 @@ fun StoreProfileScreen(
                                 uploadingLogo -> {
                                     Box(contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(26.dp),
+                                            modifier = Modifier.size(28.dp),
                                             strokeWidth = 2.5.dp,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -568,7 +591,7 @@ fun StoreProfileScreen(
                                             imageVector = Icons.Default.Storefront,
                                             contentDescription = "Upload store logo",
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.size(46.dp)
                                         )
                                     }
                                 }
@@ -581,309 +604,285 @@ fun StoreProfileScreen(
                             border = BorderStroke(2.dp, bgColor),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .size(30.dp)
+                                .size(32.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.CameraAlt,
                                     contentDescription = "Change logo",
                                     tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    // Store Name, Handle & Location aligned neatly to the RIGHT of logo
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = store?.shopName?.takeIf { it.isNotBlank() } ?: "My Store",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (verification.status == VerificationStatus.APPROVED) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Default.Verified,
-                                contentDescription = "Verified seller",
-                                tint = verifiedColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    if (slugHandle != null || sellerLocationLabel.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Text(
+                                text = store?.shopName?.takeIf { it.isNotBlank() } ?: "My Store",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (verification.status == VerificationStatus.APPROVED) {
+                                Icon(
+                                    imageVector = Icons.Default.Verified,
+                                    contentDescription = "Verified seller",
+                                    tint = verifiedColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        if (slugHandle != null || sellerLocationLabel.isNotBlank()) {
                             Text(
                                 text = listOfNotNull(
                                     slugHandle?.let { "@$it" },
                                     sellerLocationLabel.takeIf { it.isNotBlank() }
-                                ).joinToString("  •  "),
+                                ).joinToString(" • "),
                                 style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
 
-                    val storeBio = store?.bio?.trim().orEmpty()
-                    if (storeBio.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = storeBio,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Clean Action Bar (Edit • Copy • Share)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = onEditStore,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("edit_store_button")
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Edit Store", fontWeight = FontWeight.Bold, maxLines = 1)
+                        val storeStatusLabel = if (verification.status == VerificationStatus.APPROVED) {
+                            "Verified Store"
+                        } else {
+                            verification.status.label
                         }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    copyToClipboard(context, "Storefront URL", storefrontUrl)
-                                    onToast("Link copied", false)
-                                }
-                                .testTag("copy_store_handle_pill")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Copy store link",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = (if (verification.status == VerificationStatus.APPROVED) verifiedColor else MaterialTheme.colorScheme.primary)
+                                    .copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = storeStatusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (verification.status == VerificationStatus.APPROVED) verifiedColor else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    maxLines = 1
                                 )
                             }
                         }
+                    }
+                }
 
+                val storeBio = store?.bio?.trim().orEmpty()
+                if (storeBio.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = storeBio,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Clean Store Snapshot Card with subtle inline Share action
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StoreStatCell(
+                            value = approvedProducts.size.toString(),
+                            label = "Live",
+                            valueColor = MaterialTheme.colorScheme.primary,
+                            isMono = true
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(28.dp)
+                                .background(MaterialTheme.colorScheme.outline)
+                        )
+                        StoreStatCell(
+                            value = products.size.toString(),
+                            label = "Products",
+                            valueColor = MaterialTheme.colorScheme.onSurface,
+                            isMono = true
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(28.dp)
+                                .background(MaterialTheme.colorScheme.outline)
+                        )
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable(onClick = onShareStore)
                                 .testTag("share_store_button")
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Share,
                                     contentDescription = "Share store",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Share",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Clean Store Snapshot Card
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            StoreStatCell(
-                                value = approvedProducts.size.toString(),
-                                label = "Live",
-                                valueColor = MaterialTheme.colorScheme.primary,
-                                isMono = true
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(28.dp)
-                                    .background(MaterialTheme.colorScheme.outline)
-                            )
-                            StoreStatCell(
-                                value = products.size.toString(),
-                                label = "Products",
-                                valueColor = MaterialTheme.colorScheme.onSurface,
-                                isMono = true
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(28.dp)
-                                    .background(MaterialTheme.colorScheme.outline)
-                            )
-                            StoreStatCell(
-                                value = if (verification.status == VerificationStatus.APPROVED) "Verified" else verification.status.label,
-                                label = "Status",
-                                valueColor = if (verification.status == VerificationStatus.APPROVED) verifiedColor else MaterialTheme.colorScheme.onSurface,
-                                isMono = false
-                            )
-                        }
-                    }
-
-                    if (activeSocials.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            activeSocials.forEach { sp ->
-                                SocialBrandBadge(
-                                    platform = sp.platform,
-                                    label = SocialPlatform.fromKey(sp.platform).displayName,
-                                    onClick = { openExternalUrl(context, sp.url) }
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Storefront Live Products Section
+                if (activeSocials.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        activeSocials.forEach { sp ->
+                            SocialBrandBadge(
+                                platform = sp.platform,
+                                label = SocialPlatform.fromKey(sp.platform).displayName,
+                                onClick = { openExternalUrl(context, sp.url) }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Storefront Live Products Section
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Live Products",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                     ) {
                         Text(
-                            text = "Live Products",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "${approvedProducts.size}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                         )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                        ) {
-                            Text(
-                                text = "${approvedProducts.size}",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                            )
-                        }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                    if (approvedProducts.isEmpty()) {
-                        EmptyStateCard(
-                            icon = Icons.Default.Inventory2,
-                            title = "No live products",
-                            subtitle = if (products.isEmpty()) "Add products to display them in your store." else "Pending approval."
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            approvedProducts.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    pair.forEach { product ->
-                                        Card(
-                                            shape = RoundedCornerShape(18.dp),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(18.dp))
-                                                .clickable { onOpenProductDetail(product) }
-                                                .testTag("store_product_card_${product.id}")
-                                        ) {
-                                            Column {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .aspectRatio(1f)
-                                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                                ) {
-                                                    SignedRemoteImage(
-                                                        url = product.imagePaths.firstOrNull()?.let(resolveProductImage),
-                                                        contentDescription = product.name,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
-                                                    )
-                                                }
-                                                Column(
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Text(
-                                                        text = product.name,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = Formatters.formatPkr(product.price),
-                                                        fontFamily = JetBrainsMonoFontFamily,
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
+                if (approvedProducts.isEmpty()) {
+                    EmptyStateCard(
+                        icon = Icons.Default.Inventory2,
+                        title = "No live products",
+                        subtitle = if (products.isEmpty()) "Add products to display them in your store." else "Pending approval."
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        approvedProducts.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                pair.forEach { product ->
+                                    Card(
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable { onOpenProductDetail(product) }
+                                            .testTag("store_product_card_${product.id}")
+                                    ) {
+                                        Column {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(1f)
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            ) {
+                                                SignedRemoteImage(
+                                                    url = product.imagePaths.firstOrNull()?.let(resolveProductImage),
+                                                    contentDescription = product.name,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = product.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = Formatters.formatPkr(product.price),
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             }
                                         }
                                     }
-                                    if (pair.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }

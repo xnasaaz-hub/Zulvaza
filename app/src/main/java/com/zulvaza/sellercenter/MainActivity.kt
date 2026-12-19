@@ -982,16 +982,20 @@ private fun MainSellerShell(
                                 onToast = viewModel::showToast
                             )
                         }
+
+                        // Floating transparent pill Bottom Navigation (Home & Products — icons only)
+                        if (!useRail && state.activeTab != MainTab.MY_STORE && state.activeTab != MainTab.ADD_PRODUCT) {
+                            SellerBottomNavBar(
+                                activeTab = state.activeTab,
+                                onSelectTab = viewModel::selectTab,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 14.dp, start = 24.dp, end = 24.dp)
+                            )
+                        }
                     }
                 }
-            }
-
-            // Clean Icon-Only Bottom Navigation Bar (Home & Products)
-            if (!useRail && state.activeTab != MainTab.MY_STORE && state.activeTab != MainTab.ADD_PRODUCT) {
-                SellerBottomNavBar(
-                    activeTab = state.activeTab,
-                    onSelectTab = viewModel::selectTab
-                )
             }
         }
     }
@@ -1155,7 +1159,8 @@ private fun SellerTopAppBar(
 @Composable
 private fun SellerBottomNavBar(
     activeTab: MainTab,
-    onSelectTab: (MainTab) -> Unit
+    onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surface
@@ -1163,70 +1168,57 @@ private fun SellerBottomNavBar(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
-        color = surface,
-        shadowElevation = 8.dp,
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        color = surface.copy(alpha = 0.78f),
+        shape = CircleShape,
+        border = BorderStroke(1.dp, outline.copy(alpha = 0.42f)),
+        shadowElevation = 14.dp,
+        tonalElevation = 0.dp,
+        modifier = modifier.widthIn(min = 188.dp, max = 240.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(outline.copy(alpha = 0.55f))
+            SellerBottomNavItem(
+                contentDescription = "Home",
+                selected = activeTab == MainTab.HOME,
+                primary = primary,
+                muted = muted,
+                testTag = "nav_home",
+                onClick = { onSelectTab(MainTab.HOME) },
+                icon = { selected, tint ->
+                    Icon(
+                        painter = painterResource(
+                            id = if (selected) R.drawable.ic_nav_home_filled else R.drawable.ic_nav_home_outlined
+                        ),
+                        contentDescription = "Home",
+                        tint = tint,
+                        modifier = Modifier.size(25.dp)
+                    )
+                },
+                modifier = Modifier.weight(1f)
             )
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 360.dp)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SellerBottomNavItem(
-                    contentDescription = "Home",
-                    selected = activeTab == MainTab.HOME,
-                    primary = primary,
-                    muted = muted,
-                    testTag = "nav_home",
-                    onClick = { onSelectTab(MainTab.HOME) },
-                    icon = { selected, tint ->
-                        Icon(
-                            painter = painterResource(
-                                id = if (selected) R.drawable.ic_nav_home_filled else R.drawable.ic_nav_home_outlined
-                            ),
-                            contentDescription = "Home",
-                            tint = tint,
-                            modifier = Modifier.size(25.dp)
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
 
-                SellerBottomNavItem(
-                    contentDescription = "Products",
-                    selected = activeTab == MainTab.PRODUCTS || activeTab == MainTab.ADD_PRODUCT,
-                    primary = primary,
-                    muted = muted,
-                    testTag = "nav_products",
-                    onClick = { onSelectTab(MainTab.PRODUCTS) },
-                    icon = { selected, tint ->
-                        Icon(
-                            painter = painterResource(
-                                id = if (selected) R.drawable.ic_nav_products_filled else R.drawable.ic_nav_products_outlined
-                            ),
-                            contentDescription = "Products",
-                            tint = tint,
-                            modifier = Modifier.size(25.dp)
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            SellerBottomNavItem(
+                contentDescription = "Products",
+                selected = activeTab == MainTab.PRODUCTS || activeTab == MainTab.ADD_PRODUCT,
+                primary = primary,
+                muted = muted,
+                testTag = "nav_products",
+                onClick = { onSelectTab(MainTab.PRODUCTS) },
+                icon = { selected, tint ->
+                    Icon(
+                        painter = painterResource(
+                            id = if (selected) R.drawable.ic_nav_products_filled else R.drawable.ic_nav_products_outlined
+                        ),
+                        contentDescription = "Products",
+                        tint = tint,
+                        modifier = Modifier.size(25.dp)
+                    )
+                },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -1248,25 +1240,17 @@ private fun SellerBottomNavItem(
         label = "nav_icon_color_$contentDescription"
     )
     val pillColor by animateColorAsState(
-        targetValue = if (selected) primary.copy(alpha = 0.14f) else Color.Transparent,
+        targetValue = if (selected) primary.copy(alpha = 0.16f) else Color.Transparent,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "nav_pill_color_$contentDescription"
     )
     val pillBorderColor by animateColorAsState(
-        targetValue = if (selected) primary.copy(alpha = 0.24f) else Color.Transparent,
+        targetValue = if (selected) primary.copy(alpha = 0.28f) else Color.Transparent,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "nav_pill_border_$contentDescription"
     )
-    val pillWidth by animateDpAsState(
-        targetValue = if (selected) 76.dp else 56.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "nav_pill_width_$contentDescription"
-    )
     val indicatorWidth by animateDpAsState(
-        targetValue = if (selected) 18.dp else 0.dp,
+        targetValue = if (selected) 16.dp else 0.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -1274,36 +1258,38 @@ private fun SellerBottomNavItem(
         label = "nav_dot_width_$contentDescription"
     )
 
-    Column(
+    Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 52.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
+            .clip(CircleShape)
+            .background(pillColor)
             .clickable(onClick = onClick)
-            .padding(vertical = 2.dp)
             .testTag(testTag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        contentAlignment = Alignment.Center
     ) {
         Surface(
-            color = pillColor,
+            color = Color.Transparent,
             shape = CircleShape,
             border = BorderStroke(1.dp, pillBorderColor),
-            modifier = Modifier
-                .width(pillWidth)
-                .height(40.dp)
+            modifier = Modifier.matchParentSize()
+        ) {}
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(vertical = 8.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                icon(selected, contentColor)
+            icon(selected, contentColor)
+            if (indicatorWidth > 0.dp) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Box(
+                    modifier = Modifier
+                        .width(indicatorWidth)
+                        .height(2.5.dp)
+                        .clip(CircleShape)
+                        .background(primary)
+                )
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .width(indicatorWidth)
-                .height(3.dp)
-                .clip(CircleShape)
-                .background(primary)
-        )
     }
 }
 
