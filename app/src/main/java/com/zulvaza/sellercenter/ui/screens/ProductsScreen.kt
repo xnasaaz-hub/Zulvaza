@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import com.zulvaza.sellercenter.ui.icons.Sort
 import com.zulvaza.sellercenter.ui.icons.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -249,9 +250,9 @@ fun ProductsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Catalog (${products.size})",
+                        text = "Products (${products.size})",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -261,87 +262,113 @@ fun ProductsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Button(
+                    onClick = onAddProduct,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("products_add_product_button")
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Add Product",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    IconButton(
+                        onClick = { isGridView = !isGridView },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isGridView) Icons.Default.ViewAgenda else Icons.Default.GridView,
+                            contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Box {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         IconButton(
-                            onClick = { isGridView = !isGridView },
+                            onClick = { showSortMenu = true },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
                             Icon(
-                                imageVector = if (isGridView) Icons.Default.ViewAgenda else Icons.Default.GridView,
-                                contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
-                                tint = ZulvazaNavy
+                                Icons.AutoMirrored.Filled.Sort,
+                                contentDescription = "Sort products",
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
-                    Box {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            IconButton(
-                                onClick = { showSortMenu = true },
-                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Sort,
-                                    contentDescription = "Sort products",
-                                    tint = ZulvazaNavy
-                                )
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false }
-                        ) {
-                            CatalogSort.entries.forEach { opt ->
-                                DropdownMenuItem(
-                                    text = { Text(opt.label) },
-                                    onClick = {
-                                        sortOption = opt
-                                        showSortMenu = false
-                                    }
-                                )
-                            }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false }
+                    ) {
+                        CatalogSort.entries.forEach { opt ->
+                            DropdownMenuItem(
+                                text = { Text(opt.label) },
+                                onClick = {
+                                    sortOption = opt
+                                    showSortMenu = false
+                                }
+                            )
                         }
                     }
-                    OutlinedButton(
-                        onClick = { showDraftsSheet = true },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("products_drafts_button")
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (drafts.isNotEmpty()) {
-                                    Badge(containerColor = ZulvazaOrange) {
-                                        Text(drafts.size.toString())
-                                    }
+                }
+                OutlinedButton(
+                    onClick = { showDraftsSheet = true },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("products_drafts_button")
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (drafts.isNotEmpty()) {
+                                Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                                    Text(drafts.size.toString())
                                 }
                             }
-                        ) {
-                            Icon(Icons.Default.Drafts, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            "Drafts",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    ) {
+                        Icon(Icons.Default.Drafts, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Drafts",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

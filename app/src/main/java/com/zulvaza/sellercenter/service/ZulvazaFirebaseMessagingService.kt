@@ -106,14 +106,26 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                         return@runCatching
                     }
 
-                    val isPublicUpdate = eventKey.equals("app_update_available", ignoreCase = true)
+                    val isPublicUpdate = eventKey.equals("app_update_available", ignoreCase = true) ||
+                        data["path"]?.trim()?.equals("/app-update", ignoreCase = true) == true
                     if (session == null && !isPublicUpdate) return@runCatching
-                    val scopeKey = session?.userId ?: "public"
+                    val scopeKey = if (isPublicUpdate) SessionStore.DEVICE_PUSH_SCOPE else (session?.userId ?: "public")
+
+                    if (isPublicUpdate) {
+                        val installedVer = NotificationHelper.getInstalledVersionCode(applicationContext)
+                        val candidateVer = versionCode
+                            ?: data["versionCode"]?.trim()?.takeIf { it.isNotBlank() }
+                            ?: NotificationHelper.extractVersionCodeFromText("${title.orEmpty()} ${body.orEmpty()}")?.toString()
+                        if (!NotificationHelper.isAppUpdateVersionNewer(candidateVer, installedVer)) {
+                            return@runCatching
+                        }
+                    }
 
                     val safeTitle = title?.trim().orEmpty().ifBlank { "ZULVAZA Seller Center" }
                     val safeBody = body?.trim().orEmpty()
+                    val effectiveEventKey = if (isPublicUpdate) "app_update_available" else eventKey
                     val dedupeKey = NotificationHelper.buildNotificationDedupeKey(
-                        eventKey = eventKey,
+                        eventKey = effectiveEventKey,
                         eventId = eventId,
                         versionCode = versionCode,
                         title = safeTitle,
@@ -121,7 +133,7 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                     )
                     val contentKey = if (eventId != null) {
                         NotificationHelper.buildNotificationDedupeKey(
-                            eventKey = eventKey,
+                            eventKey = effectiveEventKey,
                             eventId = null,
                             versionCode = versionCode,
                             title = safeTitle,
@@ -130,13 +142,13 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                     } else {
                         null
                     }
+                    val keysToCheck = listOfNotNull(dedupeKey, contentKey)
 
-                    val alreadyPosted = sessionStore.hasAnyPushDedupe(
-                        scopeKey,
-                        listOfNotNull(dedupeKey, contentKey)
-                    )
+                    val alreadyPosted = sessionStore.hasAnyPushDedupe(scopeKey, keysToCheck) ||
+                        sessionStore.hasAnyPushDedupe(SessionStore.DEVICE_PUSH_SCOPE, keysToCheck) ||
+                        (session != null && sessionStore.hasAnyPushDedupe(session.userId, keysToCheck))
                     if (alreadyPosted) {
-                        PushEventBus.emitEvent(eventKey.ifBlank { "general" })
+                        PushEventBus.emitEvent(effectiveEventKey.ifBlank { "general" })
                         return@runCatching
                     }
 
@@ -162,13 +174,14 @@ class ZulvazaFirebaseMessagingService : FirebaseMessagingService() {
                     )
 
                     if (posted) {
-                        sessionStore.recordPushDedupeKeys(
-                            scopeKey,
-                            listOfNotNull(dedupeKey, contentKey)
-                        )
+                        sessionStore.recordPushDedupeKeys(scopeKey, keysToCheck)
+                        sessionStore.recordPushDedupeKeys(SessionStore.DEVICE_PUSH_SCOPE, keysToCheck)
+                        if (session != null && scopeKey != session.userId) {
+                            sessionStore.recordPushDedupeKeys(session.userId, keysToCheck)
+                        }
                     }
 
-                    PushEventBus.emitEvent(eventKey.ifBlank { "general" })
+                    PushEventBus.emitEvent(effectiveEventKey.ifBlank { "general" })
                 }.onFailure { err ->
                     Log.w("ZulvazaFcmService", "Error processing incoming FCM message", err)
                     ApkUpdateCheckWorker.enqueueImmediateSync(applicationContext)

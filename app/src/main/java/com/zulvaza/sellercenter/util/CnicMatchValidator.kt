@@ -17,7 +17,8 @@ data class ExtractedCnicDetails(
     val dateOfBirth: String = "",
     val issueDate: String = "",
     val expiryDate: String = "",
-    val gender: String = "male"
+    val gender: String = "male",
+    val address: String = ""
 )
 
 object CnicMatchValidator {

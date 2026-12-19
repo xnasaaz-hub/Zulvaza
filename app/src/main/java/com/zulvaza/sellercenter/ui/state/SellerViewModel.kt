@@ -53,6 +53,7 @@ import com.zulvaza.sellercenter.data.remote.SupabaseConfig
 import com.zulvaza.sellercenter.data.remote.SupabaseException
 import com.zulvaza.sellercenter.data.remote.SupabaseRealtimeSessions
 import com.zulvaza.sellercenter.ui.theme.ThemeMode
+import com.zulvaza.sellercenter.ui.theme.ThemePreset
 import com.zulvaza.sellercenter.util.ApkUpdateManager
 import com.zulvaza.sellercenter.util.ApkUpdateUiState
 import com.zulvaza.sellercenter.util.BiometricAuthHelper
@@ -171,6 +172,7 @@ data class SellerUiState(
     val isOnline: Boolean = true,
     val isOfflineMode: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themePreset: ThemePreset = ThemePreset.SUNSET,
     val toast: ToastBanner? = null,
     val openStoreProfileRequest: Boolean = false,
     val openVerificationFromAccount: Boolean = false,
@@ -305,6 +307,13 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update { it.copy(themeMode = mode) }
                 }
         }
+        viewModelScope.launch {
+            sessionStore.themePresetFlow
+                .catch { emit(ThemePreset.SUNSET) }
+                .collect { preset ->
+                    _uiState.update { it.copy(themePreset = preset) }
+                }
+        }
         bootstrapSession()
     }
 
@@ -390,8 +399,15 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun applyNotificationPath(safePath: String) {
         val current = _uiState.value
-        if (current.verification.status == VerificationStatus.UNSUBMITTED && safePath != "/app-update") {
-            _uiState.update { it.copy(rootDestination = RootDestination.VERIFICATION) }
+        if (current.verification.status == VerificationStatus.UNSUBMITTED) {
+            _uiState.update {
+                it.copy(
+                    rootDestination = RootDestination.VERIFICATION,
+                    openNotificationsRequest = false,
+                    openSettingsRouteRequest = null,
+                    openStoreProfileRequest = false
+                )
+            }
             return
         }
         when (safePath) {
@@ -446,8 +462,16 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setThemeMode(mode: ThemeMode) {
+        _uiState.update { it.copy(themeMode = mode) }
         viewModelScope.launch {
             sessionStore.setThemeMode(mode)
+        }
+    }
+
+    fun setThemePreset(preset: ThemePreset) {
+        _uiState.update { it.copy(themePreset = preset) }
+        viewModelScope.launch {
+            sessionStore.setThemePreset(preset)
         }
     }
 
@@ -456,10 +480,37 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun navigateRoot(dest: RootDestination) {
-        _uiState.update { it.copy(rootDestination = dest, authErrorMessage = null) }
+        val current = _uiState.value
+        val safeDest = if (dest == RootDestination.MAIN &&
+            current.session != null &&
+            current.verification.status == VerificationStatus.UNSUBMITTED
+        ) {
+            RootDestination.VERIFICATION
+        } else {
+            dest
+        }
+        _uiState.update {
+            it.copy(
+                rootDestination = safeDest,
+                authErrorMessage = null,
+                openNotificationsRequest = if (safeDest == RootDestination.VERIFICATION) false else it.openNotificationsRequest,
+                openSettingsRouteRequest = if (safeDest == RootDestination.VERIFICATION) null else it.openSettingsRouteRequest
+            )
+        }
     }
 
     fun selectTab(tab: MainTab) {
+        if (_uiState.value.verification.status == VerificationStatus.UNSUBMITTED) {
+            _uiState.update {
+                it.copy(
+                    rootDestination = RootDestination.VERIFICATION,
+                    openNotificationsRequest = false,
+                    openSettingsRouteRequest = null,
+                    openStoreProfileRequest = false
+                )
+            }
+            return
+        }
         _uiState.update {
             it.copy(
                 activeTab = tab,
@@ -1561,6 +1612,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 rootDestination = RootDestination.LOGIN,
                 isOnline = it.isOnline,
                 themeMode = it.themeMode,
+                themePreset = it.themePreset,
                 permissionsPromptCompleted = it.permissionsPromptCompleted,
                 hasAppPin = pinExists,
                 isAppPinEnabled = pinEnabled,
@@ -2464,7 +2516,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             dateOfBirth = finalDob,
             issueDate = finalIssue,
             expiryDate = finalExpiry,
-            gender = finalGender
+            gender = finalGender,
+            address = gemini.address.ifBlank { localExtracted.address }
         )
 
         CnicOcrBackgroundState(

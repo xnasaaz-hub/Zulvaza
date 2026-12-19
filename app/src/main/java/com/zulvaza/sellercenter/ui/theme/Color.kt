@@ -45,3 +45,52 @@ val SocialYouTube = Color(0xFFFF0000)
 val SocialX = Color(0xFF0F1419)
 val SocialLinkedIn = Color(0xFF0A66C2)
 val SocialTelegram = Color(0xFF229ED9)
+
+// Appearance Theme Presets
+enum class ThemePreset(
+    val displayName: String,
+    val subtitle: String,
+    val primary: Color,
+    val primaryDark: Color,
+    val softLight: Color,
+    val softDark: Color,
+    val onSoftDark: Color
+) {
+    SUNSET(
+        displayName = "Sunset Orange",
+        subtitle = "Signature ZULVAZA",
+        primary = Color(0xFFFF5500),
+        primaryDark = Color(0xFFD94400),
+        softLight = Color(0xFFFFF0E8),
+        softDark = Color(0xFF431607),
+        onSoftDark = Color(0xFFFFD8C8)
+    ),
+    OCEAN(
+        displayName = "Ocean Blue",
+        subtitle = "Crisp commerce blue",
+        primary = Color(0xFF2563EB),
+        primaryDark = Color(0xFF1D4ED8),
+        softLight = Color(0xFFEFF6FF),
+        softDark = Color(0xFF172554),
+        onSoftDark = Color(0xFFDBEAFE)
+    ),
+    EMERALD(
+        displayName = "Emerald Green",
+        subtitle = "Fresh studio green",
+        primary = Color(0xFF059669),
+        primaryDark = Color(0xFF047857),
+        softLight = Color(0xFFECFDF5),
+        softDark = Color(0xFF064E3B),
+        onSoftDark = Color(0xFFD1FAE5)
+    ),
+    VIOLET(
+        displayName = "Royal Violet",
+        subtitle = "Elevated modern purple",
+        primary = Color(0xFF7C3AED),
+        primaryDark = Color(0xFF6D28D9),
+        softLight = Color(0xFFF5F3FF),
+        softDark = Color(0xFF2E1065),
+        onSoftDark = Color(0xFFEDE9FE)
+    )
+}
+

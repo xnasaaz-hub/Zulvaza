@@ -12,6 +12,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,13 +21,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -40,6 +45,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,6 +55,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,9 +64,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -66,6 +77,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -92,8 +105,13 @@ sealed class ProductMediaSlide {
 
 private data class VideoPreviewMeta(
     val thumbnail: Bitmap? = null,
-    val durationLabel: String? = null
-)
+    val durationLabel: String? = null,
+    val width: Int = 0,
+    val height: Int = 0
+) {
+    val resolutionLabel: String?
+        get() = if (width > 0 && height > 0) "$width × $height" else null
+}
 
 @Composable
 private fun rememberVideoPreviewMeta(videoUrl: String): VideoPreviewMeta {
@@ -122,10 +140,19 @@ private fun rememberVideoPreviewMeta(videoUrl: String): VideoPreviewMeta {
                 } else {
                     null
                 }
+                val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                val (trueW, trueH) = if (rotation == 90 || rotation == 270) rawH to rawW else rawW to rawH
                 val frame = runCatching {
                     retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 }.getOrNull()
-                VideoPreviewMeta(thumbnail = frame, durationLabel = durationLabel)
+                VideoPreviewMeta(
+                    thumbnail = frame,
+                    durationLabel = durationLabel,
+                    width = trueW.takeIf { it > 0 } ?: (frame?.width ?: 0),
+                    height = trueH.takeIf { it > 0 } ?: (frame?.height ?: 0)
+                )
             } catch (_: Exception) {
                 VideoPreviewMeta()
             } finally {
@@ -142,7 +169,8 @@ fun SignedRemoteImage(
     url: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    onIntrinsicSize: ((Int, Int) -> Unit)? = null
 ) {
     if (url.isNullOrBlank()) {
         Box(
@@ -156,6 +184,12 @@ fun SignedRemoteImage(
             model = url,
             contentDescription = contentDescription,
             contentScale = contentScale,
+            onSuccess = { state ->
+                val d = state.result.drawable
+                if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+                    onIntrinsicSize?.invoke(d.intrinsicWidth, d.intrinsicHeight)
+                }
+            },
             loading = {
                 ShimmerBox(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp))
             },
@@ -220,6 +254,32 @@ fun ProductMediaGallery(
     val scope = rememberCoroutineScope()
     val videoMeta = if (!videoUrl.isNullOrBlank()) rememberVideoPreviewMeta(videoUrl) else null
     val isEditable = onRemovePhoto != null || onRemoveVideo != null
+    val photoResolutions = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
+    var fullScreenPhotoIndex by remember { mutableStateOf<Int?>(null) }
+    var fullScreenVideoUrl by remember { mutableStateOf<String?>(null) }
+
+    val activeFullScreenPhotoIdx = fullScreenPhotoIndex
+    if (activeFullScreenPhotoIdx != null) {
+        val validPhotoUrls = imageUrls.filterNotNull().filter { it.isNotBlank() }
+        if (validPhotoUrls.isNotEmpty()) {
+            FullScreenImagePreviewDialog(
+                imageUrls = validPhotoUrls,
+                initialIndex = activeFullScreenPhotoIdx.coerceIn(0, validPhotoUrls.lastIndex),
+                knownResolutions = photoResolutions,
+                onDismiss = { fullScreenPhotoIndex = null }
+            )
+        }
+    }
+
+    val activeFullScreenVideo = fullScreenVideoUrl
+    if (activeFullScreenVideo != null) {
+        FullScreenVideoPreviewDialog(
+            videoUrl = activeFullScreenVideo,
+            initialWidth = videoMeta?.width ?: 0,
+            initialHeight = videoMeta?.height ?: 0,
+            onDismiss = { fullScreenVideoUrl = null }
+        )
+    }
 
     LaunchedEffect(slides.size) {
         if (pagerState.currentPage >= slides.size) {
@@ -237,13 +297,13 @@ fun ProductMediaGallery(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Large Hero Swipeable Preview (Clean — NO duplicate remove button here)
+        // Large Hero Swipeable Preview — ContentScale.Fit preserves exact native resolution & framing
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(290.dp)
+                .height(300.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(Color(0xFF0E1420))
                 .testTag("product_media_gallery_hero")
         ) {
             HorizontalPager(
@@ -252,13 +312,41 @@ fun ProductMediaGallery(
             ) { page ->
                 when (val slide = slides[page]) {
                     is ProductMediaSlide.Photo -> {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(enabled = !slide.isUploading && !slide.url.isNullOrBlank()) {
+                                    fullScreenPhotoIndex = page
+                                }
+                                .testTag("gallery_hero_photo_$page")
+                        ) {
                             SignedRemoteImage(
                                 url = slide.url,
-                                contentDescription = "Product image ${page + 1}",
-                                contentScale = ContentScale.Crop,
+                                contentDescription = "Product image ${page + 1} — tap to preview full screen",
+                                contentScale = ContentScale.Fit,
+                                onIntrinsicSize = { w, h -> photoResolutions[page] = w to h },
                                 modifier = Modifier.fillMaxSize()
                             )
+                            val res = photoResolutions[page]
+                            if (res != null && !slide.isUploading) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.62f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = "${res.first} × ${res.second}",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.sp
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                             if (slide.isUploading) {
                                 Box(
                                     modifier = Modifier
@@ -277,78 +365,74 @@ fun ProductMediaGallery(
                     }
 
                     is ProductMediaSlide.Video -> {
-                        var isPlayingInline by remember(slide.url) { mutableStateOf(false) }
-                        if (isPlayingInline && !slide.isUploading) {
-                            ProductVideoPlayer(
-                                videoUrl = slide.url,
-                                autoPlay = true,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(20.dp))
-                            )
-                        } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xFF0E1726))
+                                .clickable(enabled = !slide.isUploading) {
+                                    fullScreenVideoUrl = slide.url
+                                }
+                                .testTag("product_gallery_video_play"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val thumbBitmap = videoMeta?.thumbnail
+                            if (thumbBitmap != null) {
+                                Image(
+                                    bitmap = thumbBitmap.asImageBitmap(),
+                                    contentDescription = "Product video preview — tap to play full screen",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color(0xFF0E1726))
-                                    .clickable(enabled = !slide.isUploading) { isPlayingInline = true }
-                                    .testTag("product_gallery_video_play"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val thumbBitmap = videoMeta?.thumbnail
-                                if (thumbBitmap != null) {
-                                    Image(
-                                        bitmap = thumbBitmap.asImageBitmap(),
-                                        contentDescription = "Product video preview",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.34f))
+                                    .background(Color.Black.copy(alpha = 0.28f))
+                            )
+                            if (slide.isUploading) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(34.dp)
                                 )
-                                if (slide.isUploading) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 2.5.dp,
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                } else {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.55f),
-                                        border = BorderStroke(2.dp, Color.White),
-                                        modifier = Modifier.size(64.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.PlayArrow,
-                                                contentDescription = "Play product video",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(34.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                if (!videoMeta?.durationLabel.isNullOrBlank()) {
-                                    Surface(
-                                        color = Color.Black.copy(alpha = 0.72f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(12.dp)
-                                    ) {
-                                        Text(
-                                            text = videoMeta?.durationLabel.orEmpty(),
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            } else {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.58f),
+                                    border = BorderStroke(2.dp, Color.White),
+                                    modifier = Modifier.size(64.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = "Play product video full screen",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(34.dp)
                                         )
                                     }
+                                }
+                            }
+                            val videoMetaBadge = listOfNotNull(
+                                videoMeta?.durationLabel,
+                                videoMeta?.resolutionLabel
+                            ).joinToString(" • ")
+                            if (videoMetaBadge.isNotBlank()) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.72f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = videoMetaBadge,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
                                 }
                             }
                         }
@@ -742,3 +826,244 @@ fun VideoUploadThumbnailCard(
         }
     }
 }
+
+@Composable
+fun FullScreenImagePreviewDialog(
+    imageUrls: List<String>,
+    initialIndex: Int = 0,
+    knownResolutions: Map<Int, Pair<Int, Int>> = emptyMap(),
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        val pagerState = rememberPagerState(
+            initialPage = initialIndex.coerceIn(0, (imageUrls.size - 1).coerceAtLeast(0)),
+            pageCount = { imageUrls.size }
+        )
+        val liveResolutions = remember { mutableStateMapOf<Int, Pair<Int, Int>>().apply { putAll(knownResolutions) } }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .testTag("fullscreen_image_preview_dialog")
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                var scale by remember(page) { mutableFloatStateOf(1f) }
+                var offset by remember(page) { mutableStateOf(Offset.Zero) }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(page) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.2f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.4f
+                                    }
+                                }
+                            )
+                        }
+                        .pointerInput(page, scale) {
+                            if (scale > 1.05f) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val newScale = (scale * zoom).coerceIn(1f, 4f)
+                                    scale = newScale
+                                    offset = if (newScale > 1.05f) offset + pan else Offset.Zero
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    SignedRemoteImage(
+                        url = imageUrls[page],
+                        contentDescription = "Full screen image ${page + 1}",
+                        contentScale = ContentScale.Fit,
+                        onIntrinsicSize = { w, h -> liveResolutions[page] = w to h },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = scale,
+                                scaleY = scale,
+                                translationX = offset.x,
+                                translationY = offset.y
+                            )
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    val activeRes = liveResolutions[pagerState.currentPage]
+                    val label = buildString {
+                        append("${pagerState.currentPage + 1}/${imageUrls.size}")
+                        if (activeRes != null) {
+                            append("  •  ${activeRes.first} × ${activeRes.second}")
+                        }
+                    }
+                    Text(
+                        text = label,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .testTag("fullscreen_image_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close image preview",
+                        tint = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun FullScreenVideoPreviewDialog(
+    videoUrl: String,
+    initialWidth: Int = 0,
+    initialHeight: Int = 0,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        val context = LocalContext.current
+        var videoWidth by remember(videoUrl) { mutableIntStateOf(initialWidth) }
+        var videoHeight by remember(videoUrl) { mutableIntStateOf(initialHeight) }
+
+        val exoPlayer = remember(videoUrl) {
+            ExoPlayer.Builder(context).build().apply {
+                setMediaItem(MediaItem.fromUri(Uri.parse(videoUrl)))
+                prepare()
+                playWhenReady = true
+            }
+        }
+
+        DisposableEffect(exoPlayer) {
+            val listener = object : Player.Listener {
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        videoWidth = videoSize.width
+                        videoHeight = videoSize.height
+                    }
+                }
+            }
+            exoPlayer.addListener(listener)
+            onDispose {
+                exoPlayer.removeListener(listener)
+                exoPlayer.release()
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .testTag("fullscreen_video_preview_dialog")
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = true
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                update = { view ->
+                    if (view.player !== exoPlayer) {
+                        view.player = exoPlayer
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    val label = if (videoWidth > 0 && videoHeight > 0) {
+                        "Video  •  $videoWidth × $videoHeight"
+                    } else {
+                        "Video Preview"
+                    }
+                    Text(
+                        text = label,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .testTag("fullscreen_video_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close video preview",
+                        tint = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+

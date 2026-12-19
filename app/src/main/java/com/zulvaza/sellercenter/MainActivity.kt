@@ -226,7 +226,13 @@ class MainActivity : FragmentActivity() {
             }
 
             var homeLightOverlayOpen by remember { mutableStateOf(false) }
+            val isAppDark = when (state.themeMode) {
+                com.zulvaza.sellercenter.ui.theme.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                com.zulvaza.sellercenter.ui.theme.ThemeMode.LIGHT -> false
+                com.zulvaza.sellercenter.ui.theme.ThemeMode.DARK -> true
+            }
             val darkStatusBarIcons = when {
+                isAppDark -> false
                 state.rootDestination == RootDestination.MAIN &&
                     state.activeTab == MainTab.HOME &&
                     !state.isAppLocked &&
@@ -237,6 +243,7 @@ class MainActivity : FragmentActivity() {
 
             ZulvazaSellerTheme(
                 themeMode = state.themeMode,
+                themePreset = state.themePreset,
                 darkStatusBarIcons = darkStatusBarIcons
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -386,14 +393,40 @@ private fun ZulvazaRootContent(
             )
         }
         RootDestination.MAIN -> {
-            MainSellerShell(
-                state = state,
-                updateState = updateState,
-                viewModel = viewModel,
-                systemNotificationsReady = systemNotificationsReady,
-                onEnableSystemNotifications = onEnableSystemNotifications,
-                onOverlayOpenChange = onOverlayOpenChange
-            )
+            if (state.session != null && state.verification.status == VerificationStatus.UNSUBMITTED) {
+                VerificationScreen(
+                    verification = state.verification,
+                    store = state.store,
+                    cnicOcrState = state.cnicOcrState,
+                    canNavigateBack = false,
+                    isBusy = state.isBusy,
+                    usernameConflictNonce = state.usernameConflictNonce,
+                    resolveDocUrl = viewModel::resolveVerificationDocUrl,
+                    resolveFaceUrl = viewModel::resolveFacePhotoUrl,
+                    resolveStoreMedia = viewModel::resolveStoreMediaUrl,
+                    onUploadCnic = viewModel::uploadCnicCapture,
+                    onProcessCnicOcrBackground = viewModel::processUploadedCnicOcrInBackground,
+                    onVerifyCnicMatchWithBackend = viewModel::verifyIdentityMatchWithBackendOcr,
+                    onUploadFacePhoto = viewModel::uploadFacePhoto,
+                    onSaveBiometricToVault = viewModel::saveBiometricToVault,
+                    onSecureDeleteBiometrics = viewModel::secureDeleteLocalBiometrics,
+                    onUploadStoreMediaBytes = viewModel::uploadStoreMediaBytes,
+                    onCheckStoreUsername = viewModel::checkStoreUsername,
+                    onSubmit = viewModel::submitVerification,
+                    onToast = viewModel::showToast,
+                    onBack = {},
+                    onSignOut = viewModel::signOut
+                )
+            } else {
+                MainSellerShell(
+                    state = state,
+                    updateState = updateState,
+                    viewModel = viewModel,
+                    systemNotificationsReady = systemNotificationsReady,
+                    onEnableSystemNotifications = onEnableSystemNotifications,
+                    onOverlayOpenChange = onOverlayOpenChange
+                )
+            }
         }
     }
 }
@@ -480,7 +513,11 @@ private fun MainSellerShell(
     }
 
     BackHandler(enabled = state.activeTab != MainTab.HOME) {
-        viewModel.selectTab(MainTab.HOME)
+        if (state.activeTab == MainTab.ADD_PRODUCT) {
+            viewModel.selectTab(MainTab.PRODUCTS)
+        } else {
+            viewModel.selectTab(MainTab.HOME)
+        }
     }
 
     if (state.isAppLocked) {
@@ -647,6 +684,10 @@ private fun MainSellerShell(
                 onRetryUpdateDownload = viewModel::retryAppUpdateDownload,
                 onInstallUpdate = { viewModel.installDownloadedAppUpdate(context) },
                 onToggleAutoDownloadUpdates = viewModel::setAutoDownloadUpdates,
+                themeMode = state.themeMode,
+                themePreset = state.themePreset,
+                onSetThemeMode = viewModel::setThemeMode,
+                onSetThemePreset = viewModel::setThemePreset,
                 onSignOut = viewModel::signOut,
                 onToast = viewModel::showToast,
                 onBack = {
@@ -796,11 +837,11 @@ private fun MainSellerShell(
                             Spacer(modifier = Modifier.height(12.dp))
                             val railItems = listOf(
                                 Triple(MainTab.HOME, "Home", Pair(R.drawable.ic_nav_home_filled, R.drawable.ic_nav_home_outlined)),
-                                Triple(MainTab.PRODUCTS, "All Products", Pair(R.drawable.ic_nav_products_filled, R.drawable.ic_nav_products_outlined)),
-                                Triple(MainTab.ADD_PRODUCT, "Add Product", Pair(R.drawable.ic_nav_add_filled, R.drawable.ic_nav_add_outlined))
+                                Triple(MainTab.PRODUCTS, "Products", Pair(R.drawable.ic_nav_products_filled, R.drawable.ic_nav_products_outlined)),
+                                Triple(MainTab.MY_STORE, "My Store", Pair(R.drawable.ic_nav_store_filled, R.drawable.ic_nav_store_outlined))
                             )
                             railItems.forEach { (tab, label, iconResPair) ->
-                                val selected = state.activeTab == tab
+                                val selected = state.activeTab == tab || (tab == MainTab.PRODUCTS && state.activeTab == MainTab.ADD_PRODUCT)
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { viewModel.selectTab(tab) },
@@ -815,9 +856,9 @@ private fun MainSellerShell(
                                     },
                                     label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = ZulvazaOrange,
-                                        selectedTextColor = ZulvazaOrange,
-                                        indicatorColor = ZulvazaOrange.copy(alpha = 0.14f)
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                                     )
                                 )
                             }
@@ -1085,14 +1126,19 @@ private fun SellerBottomNavBar(
 ) {
     val navItems = listOf(
         Triple(MainTab.HOME, "Home", Pair(R.drawable.ic_nav_home_filled, R.drawable.ic_nav_home_outlined)),
-        Triple(MainTab.PRODUCTS, "Catalog", Pair(R.drawable.ic_nav_products_filled, R.drawable.ic_nav_products_outlined)),
-        Triple(MainTab.ADD_PRODUCT, "Add", Pair(R.drawable.ic_nav_add_filled, R.drawable.ic_nav_add_outlined))
+        Triple(MainTab.PRODUCTS, "Products", Pair(R.drawable.ic_nav_products_filled, R.drawable.ic_nav_products_outlined)),
+        Triple(MainTab.MY_STORE, "My Store", Pair(R.drawable.ic_nav_store_filled, R.drawable.ic_nav_store_outlined))
     )
     val navTags = mapOf(
         MainTab.HOME to "nav_home",
         MainTab.PRODUCTS to "nav_products",
-        MainTab.ADD_PRODUCT to "nav_add_product"
+        MainTab.MY_STORE to "nav_my_store"
     )
+
+    val primary = MaterialTheme.colorScheme.primary
+    val surface = MaterialTheme.colorScheme.surface
+    val outline = MaterialTheme.colorScheme.outline
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = Modifier
@@ -1103,10 +1149,10 @@ private fun SellerBottomNavBar(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            color = Color.White,
+            color = surface,
             shape = RoundedCornerShape(28.dp),
             shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)),
+            border = BorderStroke(1.dp, outline.copy(alpha = 0.85f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -1117,20 +1163,9 @@ private fun SellerBottomNavBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 navItems.forEach { (tab, label, iconResPair) ->
-                    val selected = activeTab == tab
-                    val isAddTab = tab == MainTab.ADD_PRODUCT
-                    val bgColor = when {
-                        selected && isAddTab -> ZulvazaOrange
-                        selected -> ZulvazaOrange.copy(alpha = 0.12f)
-                        isAddTab -> ZulvazaOrange.copy(alpha = 0.08f)
-                        else -> Color.Transparent
-                    }
-                    val contentColor = when {
-                        selected && isAddTab -> Color.White
-                        selected -> ZulvazaOrange
-                        isAddTab -> ZulvazaOrange
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    val selected = activeTab == tab || (tab == MainTab.PRODUCTS && activeTab == MainTab.ADD_PRODUCT)
+                    val bgColor = if (selected) primary.copy(alpha = 0.13f) else Color.Transparent
+                    val contentColor = if (selected) primary else muted
 
                     Surface(
                         color = bgColor,
@@ -1159,7 +1194,7 @@ private fun SellerBottomNavBar(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected || isAddTab) FontWeight.Bold else FontWeight.SemiBold,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 color = contentColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1171,3 +1206,4 @@ private fun SellerBottomNavBar(
         }
     }
 }
+

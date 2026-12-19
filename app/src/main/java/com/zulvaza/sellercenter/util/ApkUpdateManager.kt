@@ -172,8 +172,9 @@ class ApkUpdateManager(
 
             val packageMatches = rel != null &&
                 (rel.packageName.isNullOrBlank() || rel.packageName == context.packageName)
+            val isStrictlyNewer = rel != null && rel.versionCode.toLong() > installedVersionCode
 
-            if (!response.updateAvailable || rel == null || !packageMatches) {
+            if (!response.updateAvailable || rel == null || !packageMatches || !isStrictlyNewer) {
                 cleanupUnusedApks(keepVersionCode = null)
                 cachedVerifiedApkKey = null
                 _state.update {

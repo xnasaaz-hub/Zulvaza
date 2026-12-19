@@ -220,21 +220,6 @@ fun VerificationScreen(
     var userEditedExpiry by remember(verification) { mutableStateOf(false) }
     var userEditedGender by remember(verification) { mutableStateOf(false) }
 
-    // Apply OCR extraction automatically as soon as available without locking out partial side updates
-    LaunchedEffect(cnicOcrState.status, cnicOcrState.extracted, cnicOcrState.frontText, cnicOcrState.backText) {
-        if (cnicOcrState.status == CnicOcrStatus.COMPLETED) {
-            if (cnicOcrState.frontText.isNotBlank()) frontScanOcrText = cnicOcrState.frontText
-            if (cnicOcrState.backText.isNotBlank()) backScanOcrText = cnicOcrState.backText
-            val ex = cnicOcrState.extracted
-            if (ex.fullName.isNotBlank() && (!userEditedName || fullName.isBlank())) fullName = ex.fullName
-            if (ex.cnicDigits.length == 13 && (!userEditedCnic || cnicDigits.length != 13)) cnicDigits = ex.cnicDigits
-            if (ex.dateOfBirth.isNotBlank() && (!userEditedDob || dateOfBirth.isBlank())) dateOfBirth = ex.dateOfBirth
-            if (ex.issueDate.isNotBlank() && (!userEditedIssue || issueDate.isBlank())) issueDate = ex.issueDate
-            if (ex.expiryDate.isNotBlank() && (!userEditedExpiry || expiryDate.isBlank())) expiryDate = ex.expiryDate
-            if (ex.gender.isNotBlank() && !userEditedGender) gender = ex.gender
-        }
-    }
-
     // Contact (Step 4) & Location (Step 5)
     var phoneDigits by remember(verification) { mutableStateOf(Formatters.formatLocalPakistanPhone(initial.phone)) }
     var whatsappDigits10 by remember(verification) { mutableStateOf(Formatters.stripPakistanPrefix(initial.whatsapp)) }
@@ -247,6 +232,23 @@ fun VerificationScreen(
     var latitude by remember(verification) { mutableStateOf<Double?>(initial.latitude) }
     var longitude by remember(verification) { mutableStateOf<Double?>(initial.longitude) }
     var genderExpanded by remember { mutableStateOf(false) }
+
+    // Apply OCR extraction automatically (English & Urdu CNIC) without locking out partial side updates
+    LaunchedEffect(cnicOcrState.status, cnicOcrState.extracted, cnicOcrState.frontText, cnicOcrState.backText) {
+        if (cnicOcrState.status == CnicOcrStatus.COMPLETED) {
+            if (cnicOcrState.frontText.isNotBlank()) frontScanOcrText = cnicOcrState.frontText
+            if (cnicOcrState.backText.isNotBlank()) backScanOcrText = cnicOcrState.backText
+            val ex = cnicOcrState.extracted
+            val normalizedCnic = CnicMatchValidator.normalizeUrduDigits(ex.cnicDigits).filter { it.isDigit() }
+            if (ex.fullName.isNotBlank() && (!userEditedName || fullName.isBlank())) fullName = ex.fullName
+            if (normalizedCnic.length == 13 && (!userEditedCnic || cnicDigits.length != 13)) cnicDigits = normalizedCnic
+            if (ex.dateOfBirth.isNotBlank() && (!userEditedDob || dateOfBirth.isBlank())) dateOfBirth = CnicMatchValidator.normalizeUrduDigits(ex.dateOfBirth)
+            if (ex.issueDate.isNotBlank() && (!userEditedIssue || issueDate.isBlank())) issueDate = CnicMatchValidator.normalizeUrduDigits(ex.issueDate)
+            if (ex.expiryDate.isNotBlank() && (!userEditedExpiry || expiryDate.isBlank())) expiryDate = CnicMatchValidator.normalizeUrduDigits(ex.expiryDate)
+            if (ex.gender.isNotBlank() && !userEditedGender) gender = ex.gender
+            if (ex.address.isNotBlank() && address.isBlank()) address = ex.address
+        }
+    }
 
     // Store setup (Step 6)
     var shopName by remember(store) { mutableStateOf(store?.shopName.orEmpty()) }
@@ -696,11 +698,18 @@ fun VerificationScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = "CNIC Scan",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Column {
+                                    Text(
+                                        text = "CNIC Scan",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "English & Urdu CNIC auto-fill supported",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 if (cnicOcrState.encryptedVaultCount > 0) {
                                     TextButton(
                                         onClick = { showSecureWipeConfirm = true },

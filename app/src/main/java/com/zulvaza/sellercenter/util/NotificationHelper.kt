@@ -16,6 +16,8 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
+import com.zulvaza.sellercenter.BuildConfig
 import com.zulvaza.sellercenter.MainActivity
 import com.zulvaza.sellercenter.R
 import com.zulvaza.sellercenter.data.local.SessionStore
@@ -197,6 +199,32 @@ object NotificationHelper {
         return "$cleanEventKey:$identifier"
     }
 
+    @Suppress("DEPRECATION")
+    fun getInstalledVersionCode(context: Context): Long {
+        val pkgInfo = runCatching {
+            val pm = context.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                pm.getPackageInfo(context.packageName, 0)
+            }
+        }.getOrNull()
+        return pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it) }
+            ?: BuildConfig.VERSION_CODE.toLong()
+    }
+
+    fun isAppUpdateVersionNewer(rawVersionCode: String?, installedVersionCode: Long): Boolean {
+        val parsed = rawVersionCode?.trim()?.filter { it.isDigit() }?.toLongOrNull() ?: return false
+        return parsed > installedVersionCode
+    }
+
+    fun extractVersionCodeFromText(text: String?): Long? {
+        if (text.isNullOrBlank()) return null
+        val match = Regex("\\b(?:build|code|vcode)\\s*[:#]?\\s*(\\d{1,6})\\b", RegexOption.IGNORE_CASE)
+            .find(text)
+        return match?.groupValues?.getOrNull(1)?.toLongOrNull()
+    }
+
     suspend fun fetchBoundedImageBitmap(imageUrl: String?): Bitmap? = withContext(Dispatchers.IO) {
         val cleanUrl = imageUrl?.trim().orEmpty()
         if (!cleanUrl.startsWith("https://", ignoreCase = true)) return@withContext null
@@ -349,15 +377,28 @@ object NotificationHelper {
             .toList()
             .asReversed()
 
+        val installedVersionCode = getInstalledVersionCode(context)
         var postedCount = 0
         for (item in recentUnread) {
-            val eventKey = item.eventKey.raw
+            val eventKey = item.eventKey.raw.trim().lowercase(Locale.US)
+            val isAppUpdateEvent = eventKey == "app_update_available" ||
+                item.path?.trim()?.equals("/app-update", ignoreCase = true) == true
             val explicitEventId = item.extraData["event_id"]?.trim()?.takeIf { it.isNotBlank() }
             val versionCode = item.extraData["version_code"]?.trim()?.takeIf { it.isNotBlank() }
+                ?: item.extraData["versionCode"]?.trim()?.takeIf { it.isNotBlank() }
+                ?: if (isAppUpdateEvent) {
+                    extractVersionCodeFromText("${item.heading} ${item.message}")?.toString()
+                } else null
             val title = item.heading.trim().ifBlank { "ZULVAZA Seller Center" }
             val body = item.message.trim()
+
+            // Never post an app-update alert unless version_code is strictly newer than the installed APK
+            if (isAppUpdateEvent && !isAppUpdateVersionNewer(versionCode, installedVersionCode)) {
+                continue
+            }
+
             val primaryKey = buildNotificationDedupeKey(
-                eventKey = eventKey,
+                eventKey = if (isAppUpdateEvent) "app_update_available" else eventKey,
                 eventId = explicitEventId ?: item.id,
                 versionCode = versionCode,
                 title = title,
@@ -365,7 +406,7 @@ object NotificationHelper {
             )
             val fallbackContentKey = if (explicitEventId == null) {
                 buildNotificationDedupeKey(
-                    eventKey = eventKey,
+                    eventKey = if (isAppUpdateEvent) "app_update_available" else eventKey,
                     eventId = null,
                     versionCode = versionCode,
                     title = title,
@@ -374,8 +415,13 @@ object NotificationHelper {
             } else {
                 null
             }
+            val keysToCheck = listOfNotNull(primaryKey, fallbackContentKey)
 
-            if (sessionStore.hasAnyPushDedupe(userId, listOfNotNull(primaryKey, fallbackContentKey))) {
+            // Dedupe both per-user and device-wide so logging into another account on this phone
+            // never re-fires already-shown update/device notifications.
+            if (sessionStore.hasAnyPushDedupe(userId, keysToCheck) ||
+                sessionStore.hasAnyPushDedupe(SessionStore.DEVICE_PUSH_SCOPE, keysToCheck)
+            ) {
                 continue
             }
 
@@ -387,7 +433,8 @@ object NotificationHelper {
                 null
             }
 
-            val notificationId = "$userId:$primaryKey".hashCode()
+            val notifScope = if (isAppUpdateEvent) SessionStore.DEVICE_PUSH_SCOPE else userId
+            val notificationId = "$notifScope:$primaryKey".hashCode()
             val posted = postPushNotification(
                 context = context,
                 notificationId = notificationId,
@@ -397,7 +444,12 @@ object NotificationHelper {
                 productBitmap = bitmap
             )
             if (posted) {
-                sessionStore.recordPushDedupeKeys(userId, listOf(primaryKey))
+                sessionStore.recordPushDedupeKeys(userId, keysToCheck)
+                if (isAppUpdateEvent) {
+                    sessionStore.recordPushDedupeKeys(SessionStore.DEVICE_PUSH_SCOPE, keysToCheck)
+                } else if (fallbackContentKey != null) {
+                    sessionStore.recordPushDedupeKeys(SessionStore.DEVICE_PUSH_SCOPE, listOf(fallbackContentKey))
+                }
                 postedCount++
             }
         }

@@ -74,11 +74,7 @@ import com.zulvaza.sellercenter.ui.theme.ZulvazaNavy
 import com.zulvaza.sellercenter.util.ApkUpdateUiState
 import com.zulvaza.sellercenter.util.Formatters
 
-private val DashboardHairlineBorder = Color(0xFFE3E8F2)
-private val DashboardOrangePrimary = Color(0xFFFF5500)
-private val DashboardOrangeLink = Color(0xFFD94400)
-private val DashboardHeadingDark = Color(0xFF0F172A)
-private val DashboardMutedText = Color(0xFF64748B)
+// Dashboard uses MaterialTheme.colorScheme tokens so Dark Mode & Theme Presets apply live.
 
 @Composable
 fun DashboardScreen(
@@ -115,8 +111,8 @@ fun DashboardScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, DashboardHairlineBorder),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -125,7 +121,7 @@ fun DashboardScreen(
                             text = "Seller Tools",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = DashboardHeadingDark,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 6.dp)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -136,14 +132,14 @@ fun DashboardScreen(
                             SellerQuickToolItem(
                                 label = "Add Product",
                                 icon = Icons.Default.AddCircleOutline,
-                                accent = DashboardOrangePrimary,
+                                accent = MaterialTheme.colorScheme.primary,
                                 onClick = onAddProduct,
                                 modifier = Modifier.weight(1f)
                             )
                             SellerQuickToolItem(
                                 label = "Products",
                                 icon = Icons.Default.ShoppingBag,
-                                accent = ZulvazaNavy,
+                                accent = MaterialTheme.colorScheme.secondary,
                                 onClick = onOpenProducts,
                                 modifier = Modifier.weight(1f)
                             )
@@ -157,7 +153,7 @@ fun DashboardScreen(
                             SellerQuickToolItem(
                                 label = if (verification.status == VerificationStatus.APPROVED) "Settings" else "Verify KYC",
                                 icon = if (verification.status == VerificationStatus.APPROVED) Icons.Default.Settings else Icons.Default.VerifiedUser,
-                                accent = if (verification.status == VerificationStatus.APPROVED) DashboardMutedText else WarningAmber,
+                                accent = if (verification.status == VerificationStatus.APPROVED) MaterialTheme.colorScheme.onSurfaceVariant else WarningAmber,
                                 onClick = if (verification.status == VerificationStatus.APPROVED) onOpenSettings else onFixVerification,
                                 modifier = Modifier.weight(1f)
                             )
@@ -227,7 +223,7 @@ fun DashboardScreen(
                                 Button(
                                     onClick = onFixVerification,
                                     shape = ZulvazaPillFieldShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = DashboardOrangePrimary),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Text("Update & Resubmit KYC", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -242,9 +238,9 @@ fun DashboardScreen(
             if (updateState.updateAvailable && pendingRelease != null) {
                 item {
                     Surface(
-                        color = DashboardOrangePrimary.copy(alpha = 0.08f),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
                         shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, DashboardOrangePrimary.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
@@ -257,14 +253,14 @@ fun DashboardScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = DashboardOrangePrimary.copy(alpha = 0.14f),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                                 modifier = Modifier.size(40.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.SystemUpdate,
                                         contentDescription = "App update available",
-                                        tint = DashboardOrangePrimary,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -275,7 +271,7 @@ fun DashboardScreen(
                                     text = "App Update Available (v${pendingRelease.versionName})",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = DashboardHeadingDark
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (pendingRelease.mandatory) {
@@ -284,7 +280,7 @@ fun DashboardScreen(
                                         "New Seller Center version is ready to download."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = DashboardMutedText,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -294,7 +290,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Store Overview Header + 2x2 Bento KPI Grid
+            // Store Overview Header + KPI Grid
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -305,13 +301,13 @@ fun DashboardScreen(
                         text = "Store Overview",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = DashboardHeadingDark
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     TextButton(
                         onClick = onOpenProducts,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Manage Catalog", color = DashboardOrangeLink, fontWeight = FontWeight.SemiBold)
+                        Text("Manage Products", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -334,7 +330,7 @@ fun DashboardScreen(
                             label = "All Products",
                             value = totalProducts.toString(),
                             icon = Icons.Default.ShoppingBag,
-                            accent = ZulvazaNavy,
+                            accent = MaterialTheme.colorScheme.secondary,
                             onClick = onOpenProducts,
                             modifier = Modifier.weight(1f)
                         )
@@ -369,14 +365,14 @@ fun DashboardScreen(
                         text = "Recent Listings",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = DashboardHeadingDark
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     if (products.isNotEmpty()) {
                         TextButton(
                             onClick = onOpenProducts,
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Text("See All", color = DashboardOrangeLink, fontWeight = FontWeight.SemiBold)
+                            Text("See All", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -386,8 +382,8 @@ fun DashboardScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, DashboardHairlineBorder),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -409,14 +405,14 @@ fun DashboardScreen(
                                 text = "Ready to launch your first listing?",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = DashboardHeadingDark,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "Upload 2+ crisp photos, a showcase video, and set your PKR price.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = DashboardMutedText,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(16.dp))
@@ -424,7 +420,7 @@ fun DashboardScreen(
                                 onClick = onAddProduct,
                                 shape = ZulvazaPillFieldShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = DashboardOrangePrimary,
+                                    containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = Color.White
                                 ),
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
@@ -447,8 +443,8 @@ fun DashboardScreen(
                 items(products.take(4), key = { it.id }) { product ->
                     Card(
                         shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, DashboardHairlineBorder),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -471,7 +467,7 @@ fun DashboardScreen(
                                     text = product.name,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = DashboardHeadingDark,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -480,12 +476,12 @@ fun DashboardScreen(
                                     text = Formatters.formatPkr(product.price),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = DashboardOrangeLink
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = "Stock: ${product.stock}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = DashboardMutedText
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
@@ -535,7 +531,7 @@ private fun SellerQuickToolItem(
             fontSize = 11.5.sp,
             lineHeight = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = DashboardHeadingDark,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             textAlign = TextAlign.Center
         )
@@ -553,8 +549,8 @@ private fun StatKpiCard(
 ) {
     Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, DashboardHairlineBorder),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
@@ -573,7 +569,7 @@ private fun StatKpiCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = accent.copy(alpha = 0.11f),
+                    color = accent.copy(alpha = 0.13f),
                     modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -590,14 +586,14 @@ private fun StatKpiCard(
                     fontFamily = JetBrainsMonoFontFamily,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = DashboardHeadingDark
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
             Text(
                 text = label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = DashboardMutedText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
         }

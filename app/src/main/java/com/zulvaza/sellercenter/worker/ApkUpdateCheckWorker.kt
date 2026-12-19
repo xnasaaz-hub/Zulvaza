@@ -95,9 +95,11 @@ class ApkUpdateCheckWorker(
                 val rel = response.release
                 val packageMatches = rel != null &&
                     (rel.packageName.isNullOrBlank() || rel.packageName == applicationContext.packageName)
+                val isStrictlyNewer = rel != null && rel.versionCode.toLong() > installedVersionCode
                 if (response.updateAvailable &&
                     rel != null &&
                     packageMatches &&
+                    isStrictlyNewer &&
                     rel.apkUrl.startsWith("https://", ignoreCase = true)
                 ) {
                     val dedupeKey = NotificationHelper.buildNotificationDedupeKey(
@@ -107,20 +109,22 @@ class ApkUpdateCheckWorker(
                         title = "Update available",
                         body = rel.releaseNotes
                     )
-                    val alreadyNotified = sessionStore.hasAnyPushDedupe(session.userId, listOf(dedupeKey))
+                    val alreadyNotified = sessionStore.hasAnyPushDedupe(session.userId, listOf(dedupeKey)) ||
+                        sessionStore.hasAnyPushDedupe(SessionStore.DEVICE_PUSH_SCOPE, listOf(dedupeKey))
                     if (!alreadyNotified) {
                         val notesSnippet = rel.releaseNotes.trim().ifBlank {
                             "ZULVAZA Seller Center v${rel.versionName} is ready to download."
                         }
                         val posted = NotificationHelper.postPushNotification(
                             context = applicationContext,
-                            notificationId = "${session.userId}:$dedupeKey".hashCode(),
+                            notificationId = "${SessionStore.DEVICE_PUSH_SCOPE}:$dedupeKey".hashCode(),
                             title = "ZULVAZA Seller Center v${rel.versionName} available",
                             body = notesSnippet,
                             routePath = "/app-update"
                         )
                         if (posted) {
                             sessionStore.recordPushDedupeKeys(session.userId, listOf(dedupeKey))
+                            sessionStore.recordPushDedupeKeys(SessionStore.DEVICE_PUSH_SCOPE, listOf(dedupeKey))
                         }
                     }
                 }

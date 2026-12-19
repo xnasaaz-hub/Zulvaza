@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import com.zulvaza.sellercenter.ui.icons.LockReset
 import com.zulvaza.sellercenter.ui.icons.MarkEmailRead
+import com.zulvaza.sellercenter.ui.icons.Palette
 import com.zulvaza.sellercenter.ui.icons.PhoneAndroid
 import com.zulvaza.sellercenter.ui.icons.PhonelinkLock
 import com.zulvaza.sellercenter.ui.icons.Public
@@ -146,6 +147,7 @@ import java.util.Locale
 enum class AccountSubScreen {
     MENU,
     VERIFICATION,
+    APPEARANCE,
     APP_UPDATE,
     SECURITY_HUB,
     SECURITY_PIN,
@@ -192,6 +194,10 @@ fun AccountScreen(
     onRetryUpdateDownload: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
     onToggleAutoDownloadUpdates: (Boolean) -> Unit = {},
+    themeMode: com.zulvaza.sellercenter.ui.theme.ThemeMode = com.zulvaza.sellercenter.ui.theme.ThemeMode.LIGHT,
+    themePreset: com.zulvaza.sellercenter.ui.theme.ThemePreset = com.zulvaza.sellercenter.ui.theme.ThemePreset.SUNSET,
+    onSetThemeMode: (com.zulvaza.sellercenter.ui.theme.ThemeMode) -> Unit = {},
+    onSetThemePreset: (com.zulvaza.sellercenter.ui.theme.ThemePreset) -> Unit = {},
     onSignOut: () -> Unit,
     onToast: (String, Boolean) -> Unit,
     onBack: () -> Unit
@@ -231,6 +237,14 @@ fun AccountScreen(
             resolveDocUrl = resolveDocUrl,
             resolveFaceUrl = resolveFaceUrl,
             onOpenEditor = onOpenVerificationEditor,
+            onBack = { subScreen = AccountSubScreen.MENU }
+        )
+
+        AccountSubScreen.APPEARANCE -> AppearancePage(
+            themeMode = themeMode,
+            themePreset = themePreset,
+            onSetThemeMode = onSetThemeMode,
+            onSetThemePreset = onSetThemePreset,
             onBack = { subScreen = AccountSubScreen.MENU }
         )
 
@@ -414,6 +428,25 @@ fun AccountScreen(
                         subtitle = "App Lock PIN, Two-Factor, Password & Device logins",
                         onClick = { subScreen = AccountSubScreen.SECURITY_HUB },
                         testTag = "account_security"
+                    )
+                }
+
+                // Appearance & Themes Entry
+                item {
+                    val modeLabel = when (themeMode) {
+                        com.zulvaza.sellercenter.ui.theme.ThemeMode.DARK -> "Dark"
+                        com.zulvaza.sellercenter.ui.theme.ThemeMode.LIGHT -> "Light"
+                        com.zulvaza.sellercenter.ui.theme.ThemeMode.SYSTEM -> "System"
+                    }
+                    SettingsMenuNavigationCard(
+                        icon = Icons.Default.Palette,
+                        iconTint = themePreset.primary,
+                        title = "Appearance",
+                        subtitle = "$modeLabel mode • ${themePreset.displayName} theme",
+                        badgeText = modeLabel,
+                        badgePositive = themeMode == com.zulvaza.sellercenter.ui.theme.ThemeMode.DARK,
+                        onClick = { subScreen = AccountSubScreen.APPEARANCE },
+                        testTag = "account_appearance"
                     )
                 }
 
@@ -2954,3 +2987,229 @@ private fun AppUpdatePage(
         }
     }
 }
+
+@Composable
+private fun AppearancePage(
+    themeMode: com.zulvaza.sellercenter.ui.theme.ThemeMode,
+    themePreset: com.zulvaza.sellercenter.ui.theme.ThemePreset,
+    onSetThemeMode: (com.zulvaza.sellercenter.ui.theme.ThemeMode) -> Unit,
+    onSetThemePreset: (com.zulvaza.sellercenter.ui.theme.ThemePreset) -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler { onBack() }
+    val isDarkActive = when (themeMode) {
+        com.zulvaza.sellercenter.ui.theme.ThemeMode.DARK -> true
+        com.zulvaza.sellercenter.ui.theme.ThemeMode.LIGHT -> false
+        com.zulvaza.sellercenter.ui.theme.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("appearance_back_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Appearance",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // Dark Mode Switch Card
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Dark Mode",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (isDarkActive) "Midnight surface active" else "Light surface active",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = themeMode == com.zulvaza.sellercenter.ui.theme.ThemeMode.DARK,
+                            onCheckedChange = { enabled ->
+                                onSetThemeMode(
+                                    if (enabled) com.zulvaza.sellercenter.ui.theme.ThemeMode.DARK
+                                    else com.zulvaza.sellercenter.ui.theme.ThemeMode.LIGHT
+                                )
+                            },
+                            modifier = Modifier.testTag("dark_mode_switch")
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val modes = listOf(
+                            com.zulvaza.sellercenter.ui.theme.ThemeMode.LIGHT to "Light",
+                            com.zulvaza.sellercenter.ui.theme.ThemeMode.DARK to "Dark",
+                            com.zulvaza.sellercenter.ui.theme.ThemeMode.SYSTEM to "System"
+                        )
+                        modes.forEach { (mode, label) ->
+                            val selected = themeMode == mode
+                            Surface(
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSetThemeMode(mode) }
+                                    .testTag("theme_mode_${mode.name.lowercase()}")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Theme Designs 2x2 Grid
+            Text(
+                text = "Theme Design",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                com.zulvaza.sellercenter.ui.theme.ThemePreset.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        pair.forEach { preset ->
+                            val selected = themePreset == preset
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) preset.primary else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable { onSetThemePreset(preset) }
+                                    .testTag("theme_preset_${preset.name.lowercase()}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    // Mini preview bar
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(preset.primary)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(preset.softLight)
+                                            )
+                                        }
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = "Selected theme",
+                                                tint = preset.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(10.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(preset.primary.copy(alpha = 0.85f))
+                                    )
+
+                                    Column {
+                                        Text(
+                                            text = preset.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = preset.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+

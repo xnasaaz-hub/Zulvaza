@@ -29,6 +29,7 @@ data class GeminiCnicExtractionResult(
     val issueDate: String = "",
     val expiryDate: String = "",
     val gender: String = "",
+    val address: String = "",
     val rawText: String = "",
     val usedGemini: Boolean = false
 )
@@ -42,13 +43,14 @@ object GeminiAiService {
 
     private val cnicSchema = Schema.obj(
         properties = mapOf(
-            "fullName" to Schema.string("Cardholder legal full name only (never Father Name / Husband Name), or empty string if unreadable."),
-            "cnicDigits" to Schema.string("Exact 13 digits of Identity Number (digits only, no dashes), or empty string if unreadable."),
-            "dateOfBirth" to Schema.string("Date of birth formatted strictly as yyyy-MM-dd, or empty string if unreadable."),
-            "issueDate" to Schema.string("Date of issue formatted strictly as yyyy-MM-dd, or empty string if unreadable."),
-            "expiryDate" to Schema.string("Date of expiry formatted strictly as yyyy-MM-dd, or empty string if unreadable."),
+            "fullName" to Schema.string("Cardholder legal full name only (never Father Name / Husband Name). If printed only in Urdu (e.g. نام), provide accurate English Latin transliteration in Title Case. Empty string if unreadable."),
+            "cnicDigits" to Schema.string("Exact 13 digits of Identity Number using Western ASCII digits 0-9 only (no dashes), converting any Urdu/Arabic-Indic digits (۰-۹ / ٠-٩) to 0-9. Empty string if unreadable."),
+            "dateOfBirth" to Schema.string("Date of birth formatted strictly as yyyy-MM-dd using ASCII digits 0-9, or empty string if unreadable."),
+            "issueDate" to Schema.string("Date of issue formatted strictly as yyyy-MM-dd using ASCII digits 0-9, or empty string if unreadable."),
+            "expiryDate" to Schema.string("Date of expiry formatted strictly as yyyy-MM-dd using ASCII digits 0-9, or empty string if unreadable."),
             "gender" to Schema.string("Gender: 'male' or 'female', or empty string if unclear."),
-            "rawText" to Schema.string("Key readable text lines from the CNIC in English and Urdu.")
+            "address" to Schema.string("Current or permanent address read from the back side (transliterate Urdu address cleanly into English if printed in Urdu), or empty string if absent/unreadable."),
+            "rawText" to Schema.string("Key readable text lines from the CNIC in both English and Urdu.")
         ),
         optionalProperties = emptyList()
     )
@@ -100,14 +102,17 @@ object GeminiAiService {
         }
 
         val prompt = buildString {
-            appendLine("You are an expert NADRA Pakistani CNIC (National Identity Card / Smart Card) document OCR system.")
-            appendLine("Read both English and Urdu text carefully from the provided CNIC front and/or back image(s).")
+            appendLine("You are an expert NADRA Pakistani CNIC (National Identity Card — BOTH old Urdu Nastaliq CNIC and modern Smart Card) document OCR system.")
+            appendLine("Read BOTH Urdu (Nastaliq script) AND English text carefully from the provided CNIC front and/or back image(s).")
+            appendLine("Many Pakistani CNICs are printed purely in Urdu! You MUST read Urdu labels and values accurately.")
             appendLine("STRICT RULES:")
-            appendLine("1. fullName: Extract ONLY the cardholder's personal Name ('Name' / 'نام'). NEVER extract 'Father Name', 'Husband Name', 'ولدیت', or 'شوہر کا نام' as fullName. Use proper Title Case if in English, or preserve readable Latin spelling if printed.")
-            appendLine("2. cnicDigits: Extract the exact 13-digit Identity Number (digits only, e.g. 3520212345671) from 'Identity Number' / 'شناختی کارڈ نمبر' or back/barcode area. Must be strictly 13 digits; return empty string if not clearly readable.")
-            appendLine("3. Dates: On NADRA cards, dates appear as dd.MM.yyyy or dd/MM/yyyy or dd-MM-yyyy. Convert Date of Birth ('تاریخ پیدائش'), Date of Issue ('تاریخ اجراء'), and Date of Expiry ('تاریخ تنسیخ') strictly into yyyy-MM-dd format.")
-            appendLine("4. gender: Return 'male' if M/Male/مرد or 13th digit is odd; 'female' if F/Female/عورت or 13th digit is even; empty string if uncertain.")
-            appendLine("5. NEVER guess or fabricate any unreadable field. If a field is blurry, cropped, or obscured, return an empty string \"\".")
+            appendLine("1. fullName: Extract ONLY the cardholder's personal Name ('Name' / 'نام'). NEVER extract 'Father Name', 'Husband Name', 'ولدیت', or 'شوہر کا نام'. If the name is printed in Urdu Nastaliq only, accurately transliterate it into clean English Title Case (e.g. 'محمد علی' -> 'Muhammad Ali').")
+            appendLine("2. cnicDigits: Extract the exact 13-digit Identity Number from 'Identity Number' / 'شناختی کارڈ نمبر' or back/barcode area. Convert Urdu/Eastern Arabic numerals (۰۱۲۳۴۵۶۷۸۹ and ٠١٢٣٤٥٦٧٨٩) into standard ASCII digits 0-9. Return strictly 13 digits with no dashes, or empty string if not clearly readable.")
+            appendLine("3. Dates: On Urdu/English NADRA cards, dates appear as dd.MM.yyyy, dd/MM/yyyy, or dd-MM-yyyy (sometimes in Urdu digits). Convert Date of Birth ('تاریخ پیدائش'), Date of Issue ('تاریخ اجراء'), and Date of Expiry ('تاریخ تنسیخ' / 'تاریخ میعاد') strictly into yyyy-MM-dd ASCII digits. If lifetime ('تاحیات'), return empty string for expiryDate.")
+            appendLine("4. gender: Return 'male' if M/Male/مرد/مذکر or 13th digit is odd; 'female' if F/Female/عورت/خاتون/مونث or 13th digit is even; empty string if uncertain.")
+            appendLine("5. address: If the back side is visible, extract Current Address ('موجودہ پتہ') or Permanent Address ('مستقل پتہ'). If in Urdu, transliterate cleanly to English (including house/street/city/district names) so it can be auto-filled.")
+            appendLine("6. rawText: Include key readable lines in BOTH original Urdu and English so matching works for either script.")
+            appendLine("7. NEVER guess or fabricate any unreadable field. If blurry, cropped, or obscured, return an empty string \"\".")
         }
 
         val requestContent = content {
@@ -185,20 +190,24 @@ object GeminiAiService {
 
     internal fun parseCnicAiJson(rawJson: String): GeminiCnicExtractionResult {
         val obj = extractFlatJsonStrings(rawJson) ?: return GeminiCnicExtractionResult()
-        val rawDigits = obj["cnicDigits"].orEmpty().filter { it.isDigit() }
+        val rawDigits = CnicMatchValidator.normalizeUrduDigits(obj["cnicDigits"].orEmpty())
+            .filter { it.isDigit() }
         val validDigits = if (CnicMatchValidator.isValidPakistaniCnicNumber(rawDigits)) rawDigits else ""
-        val dob = normalizeIsoDate(obj["dateOfBirth"].orEmpty())
-        val issue = normalizeIsoDate(obj["issueDate"].orEmpty())
-        val expiry = normalizeIsoDate(obj["expiryDate"].orEmpty())
+        val dob = normalizeIsoDate(CnicMatchValidator.normalizeUrduDigits(obj["dateOfBirth"].orEmpty()))
+        val issue = normalizeIsoDate(CnicMatchValidator.normalizeUrduDigits(obj["issueDate"].orEmpty()))
+        val expiry = normalizeIsoDate(CnicMatchValidator.normalizeUrduDigits(obj["expiryDate"].orEmpty()))
         val name = obj["fullName"].orEmpty().trim()
             .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
             .orEmpty()
         val genderRaw = obj["gender"].orEmpty().trim().lowercase()
         val gender = when {
-            genderRaw == "male" || genderRaw == "m" -> "male"
-            genderRaw == "female" || genderRaw == "f" -> "female"
+            genderRaw == "male" || genderRaw == "m" || genderRaw.contains("مرد") || genderRaw.contains("مذکر") -> "male"
+            genderRaw == "female" || genderRaw == "f" || genderRaw.contains("عورت") || genderRaw.contains("خاتون") || genderRaw.contains("مونث") -> "female"
             else -> ""
         }
+        val address = obj["address"].orEmpty().trim()
+            .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            .orEmpty()
         val rawText = obj["rawText"].orEmpty().trim()
         return GeminiCnicExtractionResult(
             fullName = name,
@@ -207,6 +216,7 @@ object GeminiAiService {
             issueDate = issue,
             expiryDate = expiry,
             gender = gender,
+            address = address,
             rawText = rawText,
             usedGemini = true
         )

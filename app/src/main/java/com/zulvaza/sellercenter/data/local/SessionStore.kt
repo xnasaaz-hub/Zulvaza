@@ -22,6 +22,7 @@ import com.zulvaza.sellercenter.data.model.SocialProfile
 import com.zulvaza.sellercenter.data.model.UserSession
 import com.zulvaza.sellercenter.data.model.VerificationStatus
 import com.zulvaza.sellercenter.ui.theme.ThemeMode
+import com.zulvaza.sellercenter.ui.theme.ThemePreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -49,6 +50,7 @@ class SessionStore(private val context: Context) {
         val USER_ID = stringPreferencesKey("user_id")
         val USER_EMAIL = stringPreferencesKey("user_email")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
         val DEVICE_ID = stringPreferencesKey("device_id")
         val CACHE_VERIFICATION = stringPreferencesKey("cache_verification")
         val CACHE_STORE = stringPreferencesKey("cache_store")
@@ -98,7 +100,17 @@ class SessionStore(private val context: Context) {
         }
     }
 
-    val themeModeFlow: Flow<ThemeMode> = safePrefsFlow.map { ThemeMode.LIGHT }
+    val themeModeFlow: Flow<ThemeMode> = safePrefsFlow.map { prefs ->
+        val raw = prefs[Keys.THEME_MODE]
+        runCatching { ThemeMode.valueOf(raw ?: ThemeMode.LIGHT.name) }
+            .getOrDefault(ThemeMode.LIGHT)
+    }
+
+    val themePresetFlow: Flow<ThemePreset> = safePrefsFlow.map { prefs ->
+        val raw = prefs[Keys.THEME_PRESET]
+        runCatching { ThemePreset.valueOf(raw ?: ThemePreset.SUNSET.name) }
+            .getOrDefault(ThemePreset.SUNSET)
+    }
 
     val autoDownloadUpdatesFlow: Flow<Boolean> = safePrefsFlow.map {
         it[Keys.AUTO_DOWNLOAD_UPDATES] ?: true
@@ -559,7 +571,17 @@ class SessionStore(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         safeEdit { prefs ->
-            prefs[Keys.THEME_MODE] = ThemeMode.LIGHT.name
+            prefs[Keys.THEME_MODE] = mode.name
         }
+    }
+
+    suspend fun setThemePreset(preset: ThemePreset) {
+        safeEdit { prefs ->
+            prefs[Keys.THEME_PRESET] = preset.name
+        }
+    }
+
+    companion object {
+        const val DEVICE_PUSH_SCOPE = "__device__"
     }
 }

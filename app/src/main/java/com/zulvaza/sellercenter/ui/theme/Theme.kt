@@ -83,17 +83,42 @@ enum class ThemeMode {
 @Composable
 fun ZulvazaSellerTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
-    darkStatusBarIcons: Boolean = true,
+    themePreset: ThemePreset = ThemePreset.SUNSET,
+    darkStatusBarIcons: Boolean? = null,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = ZulvazaLightColorScheme
+    val isDark = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    val colorScheme = if (isDark) {
+        ZulvazaDarkColorScheme.copy(
+            primary = themePreset.primary,
+            onPrimary = Color.White,
+            primaryContainer = themePreset.softDark,
+            onPrimaryContainer = themePreset.onSoftDark
+        )
+    } else {
+        ZulvazaLightColorScheme.copy(
+            primary = themePreset.primary,
+            onPrimary = Color.White,
+            primaryContainer = themePreset.softLight,
+            onPrimaryContainer = themePreset.primaryDark
+        )
+    }
+
+    val resolvedLightStatusBars = darkStatusBarIcons ?: !isDark
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = darkStatusBarIcons
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = resolvedLightStatusBars
+                controller.isAppearanceLightNavigationBars = !isDark
             }
         }
     }
@@ -105,3 +130,4 @@ fun ZulvazaSellerTheme(
         content = content
     )
 }
+
