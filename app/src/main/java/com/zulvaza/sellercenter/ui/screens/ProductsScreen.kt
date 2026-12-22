@@ -550,9 +550,9 @@ private fun ProductGridCard(
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.ExtraBold
                 )
-                if (product.category.isNotBlank()) {
+                if (product.categoryLabel.isNotBlank()) {
                     Text(
-                        text = product.category,
+                        text = product.categoryLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -671,9 +671,9 @@ private fun ProductListCard(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    if (product.category.isNotBlank()) {
+                    if (product.categoryLabel.isNotBlank()) {
                         Text(
-                            text = product.category,
+                            text = product.categoryLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -883,12 +883,14 @@ fun ProductDetailView(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    if (product.category.isNotBlank()) {
+                    if (product.categoryLabel.isNotBlank()) {
                         Text(
-                            text = product.category,
+                            text = product.categoryLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 

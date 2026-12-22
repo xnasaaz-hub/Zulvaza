@@ -714,4 +714,42 @@ class ExampleUnitTest {
             ) == null
         )
     }
+
+    @Test
+    fun productCategoryLabel_andDraftDefaults() {
+        assertEquals(
+            "Electronics › Smartphones",
+            com.zulvaza.sellercenter.data.model.formatCategoryLabel("Electronics", "Smartphones")
+        )
+        assertEquals(
+            "Electronics",
+            com.zulvaza.sellercenter.data.model.formatCategoryLabel("Electronics", "")
+        )
+        assertEquals(
+            "",
+            com.zulvaza.sellercenter.data.model.formatCategoryLabel("", "Smartphones")
+        )
+
+        val item = com.zulvaza.sellercenter.data.model.ProductItem(
+            id = "p1",
+            sellerId = "s1",
+            name = "Phone",
+            description = "Nice smartphone description",
+            price = 45000.0,
+            stock = 10,
+            sales = 0,
+            status = com.zulvaza.sellercenter.data.model.ProductStatus.PENDING,
+            category = "Electronics",
+            subcategory = "Smartphones"
+        )
+        assertEquals("Electronics › Smartphones", item.categoryLabel)
+
+        val oldDraft = com.zulvaza.sellercenter.data.model.ProductDraft(
+            id = "d1",
+            sellerId = "s1",
+            name = "Legacy Draft"
+        )
+        assertEquals("", oldDraft.category)
+        assertEquals("", oldDraft.subcategory)
+    }
 }

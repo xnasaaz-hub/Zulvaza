@@ -30,6 +30,8 @@ import com.zulvaza.sellercenter.data.local.OfflineWorkspaceCache
 import com.zulvaza.sellercenter.data.local.SessionStore
 import com.zulvaza.sellercenter.data.model.ActiveDeviceSession
 import com.zulvaza.sellercenter.data.model.DeepLinkDestination
+import com.zulvaza.sellercenter.data.model.MarketplaceCategory
+import com.zulvaza.sellercenter.data.model.MarketplaceSubcategory
 import com.zulvaza.sellercenter.data.model.MfaFactor
 import com.zulvaza.sellercenter.data.model.MfaTotpEnrollment
 import com.zulvaza.sellercenter.data.model.ProductDraft
@@ -150,6 +152,11 @@ data class SellerUiState(
     val store: SellerStore? = null,
     val products: List<ProductItem> = emptyList(),
     val drafts: List<ProductDraft> = emptyList(),
+    val marketplaceCategories: List<MarketplaceCategory> = emptyList(),
+    val marketplaceSubcategories: List<MarketplaceSubcategory> = emptyList(),
+    val isCategoriesLoading: Boolean = false,
+    val categoriesLoaded: Boolean = false,
+    val categoriesError: String? = null,
     val signedUrls: Map<String, String> = emptyMap(),
     val localPreviewUrls: Map<String, String> = emptyMap(),
     val mfaFactors: List<MfaFactor> = emptyList(),
@@ -3053,10 +3060,49 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun loadMarketplaceCategories(forceRefresh: Boolean = false) {
+        val current = _uiState.value
+        if (current.isCategoriesLoading) return
+        if (!forceRefresh && current.categoriesLoaded && current.categoriesError == null) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCategoriesLoading = true, categoriesError = null) }
+            try {
+                val (cats, subs) = withValidSession { session ->
+                    coroutineScope {
+                        val catsDeferred = async { supabase.fetchMarketplaceCategories(session) }
+                        val subsDeferred = async { supabase.fetchMarketplaceSubcategories(session) }
+                        catsDeferred.await() to subsDeferred.await()
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        marketplaceCategories = cats,
+                        marketplaceSubcategories = subs,
+                        isCategoriesLoading = false,
+                        categoriesLoaded = true,
+                        categoriesError = null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SellerViewModel", "Failed to load marketplace categories: ${e.message}")
+                _uiState.update {
+                    it.copy(
+                        isCategoriesLoading = false,
+                        categoriesError = "Could not load categories"
+                    )
+                }
+            }
+        }
+    }
+
     fun submitProduct(
         editingProduct: ProductItem?,
         name: String,
         category: String,
+        subcategory: String = "",
         price: Double,
         stock: Int,
         description: String,
@@ -3066,9 +3112,13 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         draftIdToDelete: String? = null,
         onSuccess: () -> Unit
     ) {
+        val cleanCategory = category.trim()
+        val cleanSubcategory = subcategory.trim()
+
         if (editingProduct != null) {
             val unchanged = editingProduct.name.trim() == name.trim() &&
-                editingProduct.category.ifBlank { "Electronics" } == category.ifBlank { "Electronics" } &&
+                editingProduct.category.trim() == cleanCategory &&
+                editingProduct.subcategory.trim() == cleanSubcategory &&
                 editingProduct.price == price &&
                 editingProduct.stock == stock &&
                 editingProduct.description.trim() == description.trim() &&
@@ -3101,7 +3151,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         imagePaths = imagePaths,
                         videoPath = videoPath,
                         productCode = code,
-                        category = category.ifBlank { "Electronics" },
+                        category = cleanCategory,
+                        subcategory = cleanSubcategory,
                         attributes = attributes
                     )
                     if (editingProduct == null) {
@@ -3126,15 +3177,26 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 onSuccess()
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
-                val message = if (e is SupabaseException && (e.pgCode == "42501" || e.statusCode == 403)) {
-                    val verStatus = _uiState.value.verification.status
-                    if (verStatus != VerificationStatus.APPROVED) {
-                        "Verification must be approved to publish products (Current: ${verStatus.label})."
-                    } else {
-                        "Permission denied (${e.message ?: "RLS policy check failed"}). Please sign in again."
+                val rawMessage = e.message.orEmpty()
+                val isCategoryRejected = rawMessage.contains("Choose an available category", ignoreCase = true) ||
+                    rawMessage.contains("Choose an available sub-category", ignoreCase = true)
+                if (isCategoryRejected) {
+                    loadMarketplaceCategories(forceRefresh = true)
+                }
+                val message = when {
+                    rawMessage.contains("Choose an available sub-category", ignoreCase = true) ->
+                        "Choose an available sub-category"
+                    rawMessage.contains("Choose an available category", ignoreCase = true) ->
+                        "Choose an available category"
+                    e is SupabaseException && (e.pgCode == "42501" || e.statusCode == 403) -> {
+                        val verStatus = _uiState.value.verification.status
+                        if (verStatus != VerificationStatus.APPROVED) {
+                            "Verification must be approved to publish products (Current: ${verStatus.label})."
+                        } else {
+                            "Permission denied (${e.message ?: "RLS policy check failed"}). Please sign in again."
+                        }
                     }
-                } else {
-                    e.message ?: "Failed to submit product"
+                    else -> e.message ?: "Failed to submit product"
                 }
                 showToast(message, isError = true)
             }

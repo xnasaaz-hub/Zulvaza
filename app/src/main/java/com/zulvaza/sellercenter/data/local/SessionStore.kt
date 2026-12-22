@@ -454,6 +454,7 @@ class SessionStore(private val context: Context) {
                         put("videoPath", p.videoPath ?: "")
                         put("productCode", p.productCode)
                         put("category", p.category)
+                        put("subcategory", p.subcategory)
                         put("attributes", JSONObject(p.attributes))
                         put("createdAt", p.createdAt ?: "")
                     })
@@ -556,6 +557,7 @@ class SessionStore(private val context: Context) {
                                 videoPath = pObj.optString("videoPath").takeIf { it.isNotBlank() },
                                 productCode = pObj.optString("productCode"),
                                 category = pObj.optString("category"),
+                                subcategory = pObj.optString("subcategory"),
                                 attributes = attrs,
                                 createdAt = pObj.optString("createdAt").takeIf { it.isNotBlank() }
                             )

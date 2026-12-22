@@ -171,6 +171,32 @@ enum class ProductStatus(val raw: String, val label: String) {
     }
 }
 
+data class MarketplaceCategory(
+    val slug: String,
+    val name: String,
+    val icon: String = "",
+    val sortOrder: Int = 0,
+    val enabled: Boolean = true
+)
+
+data class MarketplaceSubcategory(
+    val id: String,
+    val categorySlug: String,
+    val name: String,
+    val sortOrder: Int = 0,
+    val enabled: Boolean = true
+)
+
+fun formatCategoryLabel(category: String, subcategory: String): String {
+    val cleanCat = category.trim()
+    val cleanSub = subcategory.trim()
+    return when {
+        cleanCat.isBlank() -> ""
+        cleanSub.isBlank() -> cleanCat
+        else -> "$cleanCat › $cleanSub"
+    }
+}
+
 data class ProductItem(
     val id: String,
     val sellerId: String,
@@ -185,9 +211,13 @@ data class ProductItem(
     val videoPath: String? = null,
     val productCode: String = "",
     val category: String = "",
+    val subcategory: String = "",
     val attributes: Map<String, String> = emptyMap(),
     val createdAt: String? = null
-)
+) {
+    val categoryLabel: String
+        get() = formatCategoryLabel(category, subcategory)
+}
 
 data class ProductDraft(
     val id: String,
@@ -197,6 +227,7 @@ data class ProductDraft(
     val price: Double? = null,
     val stock: Int? = null,
     val category: String = "",
+    val subcategory: String = "",
     val imagePaths: List<String> = emptyList(),
     val videoPath: String? = null,
     val attributes: Map<String, String> = emptyMap(),

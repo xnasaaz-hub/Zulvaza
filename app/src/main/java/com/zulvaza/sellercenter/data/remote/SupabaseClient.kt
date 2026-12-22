@@ -4,6 +4,8 @@ import android.util.Base64
 import android.util.Log
 import com.zulvaza.sellercenter.data.model.ActiveDeviceSession
 import com.zulvaza.sellercenter.data.model.LoginResult
+import com.zulvaza.sellercenter.data.model.MarketplaceCategory
+import com.zulvaza.sellercenter.data.model.MarketplaceSubcategory
 import com.zulvaza.sellercenter.data.model.MfaFactor
 import com.zulvaza.sellercenter.data.model.MfaTotpEnrollment
 import com.zulvaza.sellercenter.data.model.ProductDraft
@@ -832,6 +834,63 @@ class SupabaseClient {
         )
     }
 
+    // ==================== MARKETPLACE CATEGORIES (READ-ONLY) ====================
+
+    suspend fun fetchMarketplaceCategories(session: UserSession?): List<MarketplaceCategory> {
+        val resp = executeJson(
+            method = "GET",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/marketplace_categories?select=slug,name,icon,sort_order,enabled&enabled=eq.true&order=sort_order.asc,name.asc",
+            accessToken = session?.accessToken
+        )
+        val arr = JSONArray(resp)
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (!obj.optBoolean("enabled", true)) continue
+                val slug = obj.optString("slug").takeUnless { it == "null" }.orEmpty().trim()
+                val name = obj.optString("name").takeUnless { it == "null" }.orEmpty().trim()
+                if (slug.isBlank() || name.isBlank()) continue
+                add(
+                    MarketplaceCategory(
+                        slug = slug,
+                        name = name,
+                        icon = obj.optString("icon").takeUnless { it == "null" }.orEmpty().trim(),
+                        sortOrder = obj.optInt("sort_order", 0),
+                        enabled = true
+                    )
+                )
+            }
+        }.sortedWith(compareBy<MarketplaceCategory> { it.sortOrder }.thenBy { it.name.lowercase(Locale.US) })
+    }
+
+    suspend fun fetchMarketplaceSubcategories(session: UserSession?): List<MarketplaceSubcategory> {
+        val resp = executeJson(
+            method = "GET",
+            url = "${SupabaseConfig.SUPABASE_URL}/rest/v1/marketplace_subcategories?select=id,category_slug,name,sort_order,enabled&enabled=eq.true&order=sort_order.asc,name.asc",
+            accessToken = session?.accessToken
+        )
+        val arr = JSONArray(resp)
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (!obj.optBoolean("enabled", true)) continue
+                val id = obj.optString("id").takeUnless { it == "null" }.orEmpty().trim()
+                val categorySlug = obj.optString("category_slug").takeUnless { it == "null" }.orEmpty().trim()
+                val name = obj.optString("name").takeUnless { it == "null" }.orEmpty().trim()
+                if (categorySlug.isBlank() || name.isBlank()) continue
+                add(
+                    MarketplaceSubcategory(
+                        id = id,
+                        categorySlug = categorySlug,
+                        name = name,
+                        sortOrder = obj.optInt("sort_order", 0),
+                        enabled = true
+                    )
+                )
+            }
+        }.sortedWith(compareBy<MarketplaceSubcategory> { it.sortOrder }.thenBy { it.name.lowercase(Locale.US) })
+    }
+
     // ==================== PRODUCTS & DRAFTS ====================
 
     suspend fun fetchProducts(session: UserSession): List<ProductItem> {
@@ -923,7 +982,8 @@ class SupabaseClient {
             put("image_paths", images)
             put("video_path", product.videoPath?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
             put("product_code", product.productCode.trim())
-            put("category", product.category.ifBlank { "Electronics" })
+            put("category", product.category.trim())
+            put("subcategory", product.subcategory.trim())
             put("attributes", attrs)
         }
     }
@@ -959,7 +1019,8 @@ class SupabaseClient {
             imagePaths = images,
             videoPath = obj.optString("video_path").takeIf { it.isNotBlank() && it != "null" },
             productCode = obj.optString("product_code"),
-            category = obj.optString("category"),
+            category = if (obj.isNull("category")) "" else obj.optString("category").takeUnless { it == "null" }.orEmpty(),
+            subcategory = if (obj.isNull("subcategory")) "" else obj.optString("subcategory").takeUnless { it == "null" }.orEmpty(),
             attributes = attrs,
             createdAt = obj.optString("created_at").takeIf { it.isNotBlank() && it != "null" }
         )
@@ -1000,7 +1061,8 @@ class SupabaseClient {
             put("stock", draft.stock ?: JSONObject.NULL)
             put("image_paths", images)
             put("video_path", draft.videoPath?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
-            put("category", draft.category.ifBlank { "Electronics" })
+            put("category", draft.category.trim())
+            put("subcategory", draft.subcategory.trim())
             put("attributes", attrs)
         }
         if (draft.id.isNotBlank()) {
@@ -1067,13 +1129,23 @@ class SupabaseClient {
             description = dataObj.optString("description", obj.optString("description")),
             price = if (dataObj.isNull("price")) null else dataObj.optDouble("price"),
             stock = if (dataObj.isNull("stock")) null else dataObj.optInt("stock"),
-            category = dataObj.optString("category", obj.optString("category")),
+            category = extractOptionalText(dataObj, obj, "category"),
+            subcategory = extractOptionalText(dataObj, obj, "subcategory"),
             imagePaths = images,
             videoPath = dataObj.optString("video_path").takeIf { it.isNotBlank() && it != "null" },
             attributes = attrs,
             updatedAt = obj.optString("updated_at").takeIf { it.isNotBlank() && it != "null" },
             createdAt = obj.optString("created_at").takeIf { it.isNotBlank() && it != "null" }
         )
+    }
+
+    private fun extractOptionalText(primary: JSONObject, fallback: JSONObject, key: String): String {
+        val raw = when {
+            primary.has(key) && !primary.isNull(key) -> primary.optString(key)
+            fallback.has(key) && !fallback.isNull(key) -> fallback.optString(key)
+            else -> ""
+        }
+        return raw.takeUnless { it == "null" }.orEmpty()
     }
 
     // ==================== STORAGE ====================
