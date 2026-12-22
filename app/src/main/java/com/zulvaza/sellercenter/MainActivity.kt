@@ -347,6 +347,7 @@ private fun ZulvazaRootContent(
         RootDestination.WELCOME, RootDestination.LOGIN -> {
             LoginScreen(
                 requiresMfa = state.pendingMfaSession != null,
+                loginLockedUntilEpochMs = state.loginLockedUntilEpochMs,
                 recoveryStep = state.recoveryStep,
                 recoveryEmail = state.recoveryEmail,
                 recoveryErrorMessage = state.recoveryErrorMessage,
@@ -363,6 +364,7 @@ private fun ZulvazaRootContent(
                 onChangeRecoveryEmail = viewModel::changeRecoveryEmail,
                 onCancelRecovery = viewModel::clearRecoveryPending,
                 onVerifyMfa = viewModel::verifyLoginMfa,
+                onRecoverWithBackupCode = viewModel::recoverWithBackupCode,
                 onCancelMfa = viewModel::cancelLoginMfa,
                 onGoToSignUp = { viewModel.navigateRoot(RootDestination.SIGNUP) },
                 onBack = {}
@@ -588,6 +590,32 @@ private fun MainSellerShell(
         }
     }
 
+    if (!state.recoveryNoticeMessage.isNullOrBlank() && !showSettings) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = viewModel::dismissRecoveryNotice,
+            title = { Text("Authenticator Removed") },
+            text = { Text(state.recoveryNoticeMessage) },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        viewModel.dismissRecoveryNotice()
+                        settingsInitialSubScreen = AccountSubScreen.SECURITY_TWO_FACTOR
+                        showSettings = true
+                    }
+                ) {
+                    Text("Set Up Authenticator")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = viewModel::dismissRecoveryNotice
+                ) {
+                    Text("Later")
+                }
+            }
+        )
+    }
+
     // Full-screen Notifications Center overlay
     if (showNotifications) {
         Column(
@@ -600,10 +628,15 @@ private fun MainSellerShell(
             NotificationsScreen(
                 notifications = state.notifications,
                 isLoading = state.isNotificationsLoading,
+                isActionBusy = state.isNotificationActionBusy,
                 errorMessage = state.notificationsError,
                 systemNotificationsReady = systemNotificationsReady,
                 onEnableSystemNotifications = onEnableSystemNotifications,
                 onRefresh = { viewModel.refreshServerNotifications(silent = false) },
+                onMarkRead = { ids -> viewModel.markNotificationsRead(ids) },
+                onMarkAllRead = { viewModel.markAllNotificationsRead() },
+                onDeleteNotifications = { ids -> viewModel.deleteNotifications(ids) },
+                onClearAll = { viewModel.clearAllNotifications() },
                 onNotificationClick = { item ->
                     viewModel.markServerNotificationRead(item.id)
                     val safePath = NotificationHelper.sanitizeAllowlistedPath(item.path)
@@ -651,6 +684,11 @@ private fun MainSellerShell(
                 mfaFactors = state.mfaFactors,
                 mfaEnrollment = state.mfaEnrollment,
                 activeDevices = state.activeDevices,
+                securityState = state.securityState,
+                isSecurityLoading = state.isSecurityLoading,
+                securityError = state.securityError,
+                oneTimeBackupCodes = state.oneTimeBackupCodes,
+                recoveryNoticeMessage = state.recoveryNoticeMessage,
                 hasAppPin = state.hasAppPin,
                 isAppPinEnabled = state.isAppPinEnabled,
                 isAppBiometricEnabled = state.isAppBiometricEnabled,
@@ -677,7 +715,12 @@ private fun MainSellerShell(
                 onConfirmTotpEnroll = viewModel::confirmTotpEnrollment,
                 onCancelTotpEnroll = viewModel::cancelTotpEnrollment,
                 onDisableTotp = viewModel::disableTotpWithCode,
+                onLoadSecurity = { viewModel.loadSellerSecurity(silent = false) },
+                onGenerateBackupCodes = { viewModel.generateBackupCodes() },
+                onClearBackupCodes = viewModel::clearOneTimeBackupCodes,
+                onDismissRecoveryNotice = viewModel::dismissRecoveryNotice,
                 onRefreshDevices = viewModel::refreshActiveDevices,
+                onLogoutOtherDevices = { viewModel.logoutOtherDevices() },
                 onRemoveDevice = viewModel::removeDeviceSession,
                 updateState = updateState,
                 onCheckForUpdate = { force -> viewModel.checkForAppUpdate(force) },

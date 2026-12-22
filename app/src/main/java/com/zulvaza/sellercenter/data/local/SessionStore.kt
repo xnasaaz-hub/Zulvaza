@@ -136,9 +136,19 @@ class SessionStore(private val context: Context) {
     }
 
     suspend fun saveSession(session: UserSession) {
+        val encAccess = runCatching {
+            com.zulvaza.sellercenter.util.SecureTokenVault.protectToken(session.accessToken)
+        }.getOrNull()
+        val encRefresh = runCatching {
+            com.zulvaza.sellercenter.util.SecureTokenVault.protectToken(session.refreshToken)
+        }.getOrNull()
+        if (encAccess.isNullOrBlank() || encRefresh.isNullOrBlank()) {
+            // Never fall back to persisting unencrypted auth tokens.
+            return
+        }
         safeEdit { prefs ->
-            prefs[Keys.ACCESS_TOKEN] = session.accessToken
-            prefs[Keys.REFRESH_TOKEN] = session.refreshToken
+            prefs[Keys.ACCESS_TOKEN] = encAccess
+            prefs[Keys.REFRESH_TOKEN] = encRefresh
             prefs[Keys.EXPIRES_AT] = session.expiresAtEpochSec
             prefs[Keys.USER_ID] = session.userId
             prefs[Keys.USER_EMAIL] = session.email
@@ -147,19 +157,28 @@ class SessionStore(private val context: Context) {
 
     suspend fun loadSession(): UserSession? {
         val prefs = readPrefsSafely()
-        val access = prefs[Keys.ACCESS_TOKEN] ?: return null
-        val refresh = prefs[Keys.REFRESH_TOKEN] ?: return null
+        val storedAccess = prefs[Keys.ACCESS_TOKEN] ?: return null
+        val storedRefresh = prefs[Keys.REFRESH_TOKEN] ?: return null
         val userId = prefs[Keys.USER_ID] ?: return null
         val email = prefs[Keys.USER_EMAIL] ?: ""
         val expiresAt = prefs[Keys.EXPIRES_AT] ?: 0L
+        val access = com.zulvaza.sellercenter.util.SecureTokenVault.revealToken(storedAccess) ?: return null
+        val refresh = com.zulvaza.sellercenter.util.SecureTokenVault.revealToken(storedRefresh) ?: return null
         if (access.isBlank() || userId.isBlank()) return null
-        return UserSession(
+        val loaded = UserSession(
             accessToken = access,
             refreshToken = refresh,
             expiresAtEpochSec = expiresAt,
             userId = userId,
             email = email
         )
+        // Seamlessly migrate any legacy plaintext tokens to Keystore-encrypted storage
+        if (!com.zulvaza.sellercenter.util.SecureTokenVault.isEncrypted(storedAccess) ||
+            !com.zulvaza.sellercenter.util.SecureTokenVault.isEncrypted(storedRefresh)
+        ) {
+            saveSession(loaded)
+        }
+        return loaded
     }
 
     suspend fun clearSession() {

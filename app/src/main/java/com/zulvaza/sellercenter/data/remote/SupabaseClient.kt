@@ -188,6 +188,20 @@ class SupabaseClient {
         return session
     }
 
+    suspend fun checkMfaChallengeForSession(session: UserSession): LoginResult {
+        val aal = decodeJwtAal(session.accessToken)
+        val factors = getMfaFactors(session)
+        val verifiedTotp = factors.firstOrNull {
+            it.factorType.equals("totp", ignoreCase = true) && it.status.equals("verified", ignoreCase = true)
+        }
+        val needsMfa = verifiedTotp != null && aal != "aal2"
+        return LoginResult(
+            session = session,
+            requiresMfa = needsMfa,
+            verifiedTotpFactorId = verifiedTotp?.id
+        )
+    }
+
     suspend fun signInWithPassword(email: String, password: String): LoginResult {
         val payload = JSONObject().apply {
             put("email", email.trim())
@@ -200,17 +214,7 @@ class SupabaseClient {
         )
         val json = JSONObject(resp)
         val session = parseSession(json)
-        val aal = decodeJwtAal(session.accessToken)
-        val factors = getMfaFactors(session)
-        val verifiedTotp = factors.firstOrNull {
-            it.factorType.equals("totp", ignoreCase = true) && it.status.equals("verified", ignoreCase = true)
-        }
-        val needsMfa = verifiedTotp != null && aal != "aal2"
-        return LoginResult(
-            session = session,
-            requiresMfa = needsMfa,
-            verifiedTotpFactorId = verifiedTotp?.id
-        )
+        return checkMfaChallengeForSession(session)
     }
 
     suspend fun sendEmailLoginOtp(email: String) {

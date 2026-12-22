@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import com.zulvaza.sellercenter.R
 import com.zulvaza.sellercenter.data.model.PasswordStrength
 import com.zulvaza.sellercenter.ui.components.OtpCodeBoxes
+import com.zulvaza.sellercenter.ui.components.SecureScreenEffect
 import com.zulvaza.sellercenter.ui.components.ZulvazaFieldShape
 import com.zulvaza.sellercenter.ui.components.zulvazaOutlinedFieldColors
 import com.zulvaza.sellercenter.ui.state.RecoveryStep
@@ -136,6 +137,9 @@ fun SignUpScreen(
 ) {
     BackHandler {
         if (otpPendingEmail != null) onCancelOtp() else onGoToLogin()
+    }
+    if (otpPendingEmail == null) {
+        SecureScreenEffect()
     }
 
     val scope = rememberCoroutineScope()
@@ -477,6 +481,7 @@ fun SignUpScreen(
 @Composable
 fun LoginScreen(
     requiresMfa: Boolean,
+    loginLockedUntilEpochMs: Long = 0L,
     recoveryStep: RecoveryStep,
     recoveryEmail: String,
     recoveryErrorMessage: String?,
@@ -493,11 +498,19 @@ fun LoginScreen(
     onChangeRecoveryEmail: () -> Unit,
     onCancelRecovery: () -> Unit,
     onVerifyMfa: (code: String) -> Unit,
+    onRecoverWithBackupCode: (code: String) -> Unit = {},
     onCancelMfa: () -> Unit,
     onGoToSignUp: () -> Unit,
     onBack: () -> Unit
 ) {
     val inSubFlow = requiresMfa || recoveryStep != RecoveryStep.NONE
+    val needsSecureScreen = requiresMfa ||
+        recoveryStep == RecoveryStep.NONE ||
+        recoveryStep == RecoveryStep.NEW_PASSWORD
+    if (needsSecureScreen) {
+        SecureScreenEffect()
+    }
+
     if (inSubFlow) {
         BackHandler {
             when {
@@ -514,6 +527,12 @@ fun LoginScreen(
     var showPassword by remember { mutableStateOf(false) }
     var loginValidationError by remember { mutableStateOf<String?>(null) }
     var totpCode by remember { mutableStateOf("") }
+    var useBackupCodeMode by remember(requiresMfa) { mutableStateOf(false) }
+    var backupCodeInput by remember(requiresMfa) { mutableStateOf("") }
+    var remainingLockSeconds by remember(loginLockedUntilEpochMs) {
+        val diff = ((loginLockedUntilEpochMs - System.currentTimeMillis()) / 1000L).toInt()
+        mutableIntStateOf(diff.coerceAtLeast(0))
+    }
 
     var emailInput by remember(recoveryStep, recoveryEmail) { mutableStateOf(recoveryEmail) }
     var recoveryOtp by remember(recoveryStep, recoveryEmail) { mutableStateOf("") }
@@ -522,6 +541,19 @@ fun LoginScreen(
     var confirmNewPassword by remember(recoveryStep) { mutableStateOf("") }
     var showNewPassword by remember { mutableStateOf(false) }
     var showConfirmNewPassword by remember { mutableStateOf(false) }
+
+    LaunchedEffect(loginLockedUntilEpochMs) {
+        if (loginLockedUntilEpochMs > System.currentTimeMillis()) {
+            while (true) {
+                val left = ((loginLockedUntilEpochMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
+                remainingLockSeconds = left
+                if (left <= 0) break
+                delay(1000)
+            }
+        } else {
+            remainingLockSeconds = 0
+        }
+    }
 
     LaunchedEffect(recoveryOtpErrorNonce) {
         if (recoveryOtpErrorNonce > 0 && recoveryStep == RecoveryStep.OTP) {
@@ -614,14 +646,18 @@ fun LoginScreen(
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Two-Factor Verification",
+                        text = if (useBackupCodeMode) "Use a Backup Code" else "Two-Factor Verification",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = SellerHeadingInk
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Enter the 6-digit code from your authenticator app.",
+                        text = if (useBackupCodeMode) {
+                            "Enter one of your 8 one-time recovery codes (XXXX-XXXX). This removes your authenticator so you can set up a new one."
+                        } else {
+                            "Enter the 6-digit code from your authenticator app."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = SellerMutedInk,
                         textAlign = TextAlign.Center
@@ -631,23 +667,79 @@ fun LoginScreen(
                         AuthErrorCallout(authErrorMessage)
                     }
                     Spacer(modifier = Modifier.height(18.dp))
-                    OtpCodeBoxes(
-                        code = totpCode,
-                        onCodeChange = {
-                            totpCode = it
+                    if (useBackupCodeMode) {
+                        OutlinedTextField(
+                            value = backupCodeInput,
+                            onValueChange = { raw ->
+                                backupCodeInput = raw.uppercase().take(12)
+                                onClearAuthError()
+                            },
+                            label = { Text("Backup Code") },
+                            placeholder = { Text("XXXX-XXXX") },
+                            singleLine = true,
+                            enabled = !isBusy,
+                            shape = ZulvazaFieldShape,
+                            colors = zulvazaOutlinedFieldColors(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Ascii,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (backupCodeInput.trim().length >= 6 && !isBusy) {
+                                        onRecoverWithBackupCode(backupCodeInput.trim())
+                                    }
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("backup_code_recovery_input")
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        SellerPrimaryButton(
+                            text = "Recover Account",
+                            busyText = "Verifying code...",
+                            isBusy = isBusy,
+                            enabled = backupCodeInput.trim().length >= 6 && !isBusy,
+                            onClick = { onRecoverWithBackupCode(backupCodeInput.trim()) },
+                            testTag = "backup_code_recovery_submit_button"
+                        )
+                    } else {
+                        OtpCodeBoxes(
+                            code = totpCode,
+                            onCodeChange = {
+                                totpCode = it
+                                onClearAuthError()
+                            },
+                            onComplete = { code -> if (!isBusy) onVerifyMfa(code) },
+                            enabled = !isBusy
+                        )
+                        Spacer(modifier = Modifier.height(22.dp))
+                        SellerPrimaryButton(
+                            text = "Verify Authenticator",
+                            isBusy = isBusy,
+                            enabled = totpCode.length == 6 && !isBusy,
+                            onClick = { onVerifyMfa(totpCode) },
+                            testTag = "mfa_verify_button"
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            useBackupCodeMode = !useBackupCodeMode
                             onClearAuthError()
                         },
-                        onComplete = { code -> if (!isBusy) onVerifyMfa(code) },
-                        enabled = !isBusy
-                    )
-                    Spacer(modifier = Modifier.height(22.dp))
-                    SellerPrimaryButton(
-                        text = "Verify Authenticator",
-                        isBusy = isBusy,
-                        enabled = totpCode.length == 6 && !isBusy,
-                        onClick = { onVerifyMfa(totpCode) },
-                        testTag = "mfa_verify_button"
-                    )
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("mfa_backup_code_toggle_button")
+                    ) {
+                        Text(
+                            text = if (useBackupCodeMode) "Use authenticator app instead" else "Use a backup code",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 
@@ -991,7 +1083,47 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                if (!displayLoginError.isNullOrBlank()) {
+                if (remainingLockSeconds > 0) {
+                    val mins = remainingLockSeconds / 60
+                    val secs = remainingLockSeconds % 60
+                    val countdownText = String.format("%02d:%02d", mins, secs)
+                    val warnFg = statusForeground(WarningAmber, WarningAmberLight)
+                    Surface(
+                        color = statusSoftContainer(WarningAmberLight, WarningAmber.copy(alpha = 0.16f)),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, warnFg.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_locked_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = "Login locked",
+                                tint = warnFg,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Too many wrong attempts — locked ($countdownText)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = warnFg
+                                )
+                                Text(
+                                    text = "Temporary lock is enforced by the server. Existing signed-in devices stay active.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                } else if (!displayLoginError.isNullOrBlank()) {
                     AuthErrorCallout(displayLoginError)
                     Spacer(modifier = Modifier.height(12.dp))
                 }
@@ -1126,9 +1258,14 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 SellerPrimaryButton(
-                    text = "Sign In",
+                    text = if (remainingLockSeconds > 0) {
+                        String.format("Locked (%02d:%02d)", remainingLockSeconds / 60, remainingLockSeconds % 60)
+                    } else {
+                        "Sign In"
+                    },
                     busyText = "Signing in...",
                     isBusy = isBusy,
+                    enabled = remainingLockSeconds == 0 && !isBusy,
                     onClick = ::submitLogin,
                     testTag = "login_submit_button"
                 )

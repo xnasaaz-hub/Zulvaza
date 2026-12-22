@@ -38,7 +38,9 @@ import com.zulvaza.sellercenter.data.model.ProductDraft
 import com.zulvaza.sellercenter.data.model.ProductItem
 import com.zulvaza.sellercenter.data.model.ProductStatus
 import com.zulvaza.sellercenter.data.model.SellerIdentityDetails
+import com.zulvaza.sellercenter.data.model.SellerLoginApiResult
 import com.zulvaza.sellercenter.data.model.SellerNotificationItem
+import com.zulvaza.sellercenter.data.model.SellerSecurityState
 import com.zulvaza.sellercenter.data.model.SellerStore
 import com.zulvaza.sellercenter.data.model.SellerVerification
 import com.zulvaza.sellercenter.data.model.UserSession
@@ -164,7 +166,13 @@ data class SellerUiState(
     val isDevicesRefreshing: Boolean = false,
     val pendingMfaSession: UserSession? = null,
     val pendingMfaFactorId: String? = null,
+    val loginLockedUntilEpochMs: Long = 0L,
+    val recoveryNoticeMessage: String? = null,
     val mfaEnrollment: MfaTotpEnrollment? = null,
+    val securityState: SellerSecurityState? = null,
+    val isSecurityLoading: Boolean = false,
+    val securityError: String? = null,
+    val oneTimeBackupCodes: List<String>? = null,
     val otpPendingEmail: String? = null,
     val otpErrorNonce: Int = 0,
     val loginOtpPendingEmail: String? = null,
@@ -185,6 +193,7 @@ data class SellerUiState(
     val openVerificationFromAccount: Boolean = false,
     val notifications: List<SellerNotificationItem> = emptyList(),
     val isNotificationsLoading: Boolean = false,
+    val isNotificationActionBusy: Boolean = false,
     val notificationsError: String? = null,
     val openNotificationsRequest: Boolean = false,
     val openSettingsRouteRequest: String? = null,
@@ -1242,19 +1251,65 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, authErrorMessage = null) }
             try {
-                val result = supabase.signInWithPassword(email, password)
-                if (result.requiresMfa && result.verifiedTotpFactorId != null) {
-                    _uiState.update {
-                        it.copy(
-                            pendingMfaSession = result.session,
-                            pendingMfaFactorId = result.verifiedTotpFactorId,
-                            authErrorMessage = null,
-                            isOnline = true,
-                            isBusy = false
-                        )
+                // Strictly route password login through /api/public/seller-login (NO direct fallback that bypasses lock)
+                when (val apiResult = dashboardApi.sellerPasswordLogin(email, password)) {
+                    is SellerLoginApiResult.Success -> {
+                        val mfaResult = supabase.checkMfaChallengeForSession(apiResult.session)
+                        if (mfaResult.requiresMfa && mfaResult.verifiedTotpFactorId != null) {
+                            _uiState.update {
+                                it.copy(
+                                    pendingMfaSession = mfaResult.session,
+                                    pendingMfaFactorId = mfaResult.verifiedTotpFactorId,
+                                    loginLockedUntilEpochMs = 0L,
+                                    authErrorMessage = null,
+                                    isOnline = true,
+                                    isBusy = false
+                                )
+                            }
+                        } else {
+                            _uiState.update { it.copy(loginLockedUntilEpochMs = 0L) }
+                            completeSignIn(mfaResult.session)
+                        }
                     }
-                } else {
-                    completeSignIn(result.session)
+                    is SellerLoginApiResult.WrongPassword -> {
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                loginLockedUntilEpochMs = 0L,
+                                authErrorMessage = apiResult.message
+                            )
+                        }
+                        showToast(apiResult.message, isError = true)
+                    }
+                    is SellerLoginApiResult.Locked -> {
+                        val lockUntil = System.currentTimeMillis() + (apiResult.retryAfterSeconds.coerceAtLeast(1) * 1000L)
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                loginLockedUntilEpochMs = lockUntil,
+                                authErrorMessage = apiResult.message
+                            )
+                        }
+                        showToast(apiResult.message, isError = true)
+                    }
+                    is SellerLoginApiResult.ServerUnavailable -> {
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                authErrorMessage = apiResult.message
+                            )
+                        }
+                        showToast(apiResult.message, isError = true)
+                    }
+                    is SellerLoginApiResult.Error -> {
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                authErrorMessage = apiResult.message
+                            )
+                        }
+                        showToast(apiResult.message, isError = true)
+                    }
                 }
             } catch (e: Exception) {
                 val msg = e.message ?: "Login failed"
@@ -1285,6 +1340,56 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 showToast(msg, isError = true)
             }
         }
+    }
+
+    fun recoverWithBackupCode(code: String) {
+        val tempSession = _uiState.value.pendingMfaSession ?: return
+        val cleanCode = code.trim().uppercase(Locale.US)
+        if (cleanCode.length < 6) {
+            _uiState.update { it.copy(authErrorMessage = "Enter a valid backup code (e.g. XXXX-XXXX).") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, authErrorMessage = null) }
+            try {
+                val recovery = dashboardApi.recoverWithBackupCode(tempSession, cleanCode)
+                if (!recovery.recovered) {
+                    val msg = "Backup code could not be verified."
+                    _uiState.update { it.copy(isBusy = false, authErrorMessage = msg) }
+                    showToast(msg, isError = true)
+                    return@launch
+                }
+                // Refresh Auth session from server; never forge an aal2 token locally
+                val refreshed = runCatching {
+                    supabase.refreshSession(tempSession.refreshToken)
+                }.getOrDefault(tempSession)
+                val notice = if (recovery.authenticatorRemoved) {
+                    "Your authenticator app was removed during recovery. Set up a new authenticator in Security settings to keep your account protected."
+                } else null
+                _uiState.update {
+                    it.copy(
+                        pendingMfaSession = null,
+                        pendingMfaFactorId = null,
+                        authErrorMessage = null,
+                        recoveryNoticeMessage = notice
+                    )
+                }
+                completeSignIn(refreshed)
+                loadSellerSecurity(silent = true)
+            } catch (e: DashboardApiException) {
+                val msg = e.message ?: "Invalid or already used backup code."
+                _uiState.update { it.copy(isBusy = false, authErrorMessage = msg) }
+                showToast(msg, isError = true)
+            } catch (e: Exception) {
+                val msg = e.message ?: "Backup code recovery failed."
+                _uiState.update { it.copy(isBusy = false, authErrorMessage = msg) }
+                showToast(msg, isError = true)
+            }
+        }
+    }
+
+    fun dismissRecoveryNotice() {
+        _uiState.update { it.copy(recoveryNoticeMessage = null) }
     }
 
     fun cancelLoginMfa() {
@@ -1973,27 +2078,22 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun markServerNotificationRead(id: String) {
         if (id.isBlank()) return
-        val existing = _uiState.value.notifications.firstOrNull { it.id == id } ?: return
-        if (existing.isRead) return
+        markNotificationsRead(listOf(id))
+    }
 
-        val optimisticReadAt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
-        }.format(java.util.Date())
-
-        _uiState.update { state ->
-            state.copy(
-                notifications = state.notifications.map { item ->
-                    if (item.id == id) item.copy(readAt = optimisticReadAt) else item
-                }
-            )
+    fun markNotificationsRead(ids: List<String>, onComplete: ((Boolean) -> Unit)? = null) {
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) {
+            onComplete?.invoke(false)
+            return
         }
-
         viewModelScope.launch {
+            _uiState.update { it.copy(isNotificationActionBusy = true, notificationsError = null) }
             try {
                 withValidSession { valid ->
-                    val (updatedSession, _) = dashboardApi.markNotificationRead(
+                    val (updatedSession, _) = dashboardApi.markNotificationsRead(
                         session = valid,
-                        notificationId = id,
+                        ids = cleanIds,
                         refreshSession = ::refreshSessionForApi
                     )
                     if (updatedSession != valid) {
@@ -2001,16 +2101,229 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         _uiState.update { it.copy(session = updatedSession) }
                     }
                 }
+                _uiState.update { it.copy(isNotificationActionBusy = false) }
+                refreshServerNotifications(silent = true)
+                onComplete?.invoke(true)
             } catch (e: DashboardApiException) {
                 if (e.requiresRelogin) {
                     performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isNotificationActionBusy = false) }
+                    showToast(e.message ?: "Could not mark notifications as read", isError = true)
                 }
-            } catch (_: Exception) {
+                onComplete?.invoke(false)
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isNotificationActionBusy = false) }
+                showToast(e.message ?: "Could not mark notifications as read", isError = true)
+                onComplete?.invoke(false)
             }
         }
     }
 
-    // ==================== SECURITY (PASSWORD & TOTP) ====================
+    fun markAllNotificationsRead(onComplete: ((Boolean) -> Unit)? = null) {
+        if (_uiState.value.notifications.isEmpty()) {
+            onComplete?.invoke(false)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isNotificationActionBusy = true, notificationsError = null) }
+            try {
+                withValidSession { valid ->
+                    val (updatedSession, _) = dashboardApi.markAllNotificationsRead(
+                        session = valid,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                    if (updatedSession != valid) {
+                        sessionStore.saveSession(updatedSession)
+                        _uiState.update { it.copy(session = updatedSession) }
+                    }
+                }
+                _uiState.update { it.copy(isNotificationActionBusy = false) }
+                refreshServerNotifications(silent = true)
+                showToast("All notifications marked as read")
+                onComplete?.invoke(true)
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isNotificationActionBusy = false) }
+                    showToast(e.message ?: "Could not mark all notifications as read", isError = true)
+                }
+                onComplete?.invoke(false)
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isNotificationActionBusy = false) }
+                showToast(e.message ?: "Could not mark all notifications as read", isError = true)
+                onComplete?.invoke(false)
+            }
+        }
+    }
+
+    fun deleteNotifications(ids: List<String>, onComplete: ((Boolean) -> Unit)? = null) {
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) {
+            onComplete?.invoke(false)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isNotificationActionBusy = true, notificationsError = null) }
+            try {
+                withValidSession { valid ->
+                    val (updatedSession, _) = dashboardApi.deleteNotifications(
+                        session = valid,
+                        ids = cleanIds,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                    if (updatedSession != valid) {
+                        sessionStore.saveSession(updatedSession)
+                        _uiState.update { it.copy(session = updatedSession) }
+                    }
+                }
+                _uiState.update { it.copy(isNotificationActionBusy = false) }
+                refreshServerNotifications(silent = true)
+                showToast(if (cleanIds.size == 1) "Notification deleted" else "${cleanIds.size} notifications deleted")
+                onComplete?.invoke(true)
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isNotificationActionBusy = false) }
+                    showToast(e.message ?: "Could not delete notifications", isError = true)
+                }
+                onComplete?.invoke(false)
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isNotificationActionBusy = false) }
+                showToast(e.message ?: "Could not delete notifications", isError = true)
+                onComplete?.invoke(false)
+            }
+        }
+    }
+
+    fun clearAllNotifications(onComplete: ((Boolean) -> Unit)? = null) {
+        if (_uiState.value.notifications.isEmpty()) {
+            onComplete?.invoke(false)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isNotificationActionBusy = true, notificationsError = null) }
+            try {
+                withValidSession { valid ->
+                    val (updatedSession, _) = dashboardApi.deleteAllNotifications(
+                        session = valid,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                    if (updatedSession != valid) {
+                        sessionStore.saveSession(updatedSession)
+                        _uiState.update { it.copy(session = updatedSession) }
+                    }
+                }
+                _uiState.update { it.copy(isNotificationActionBusy = false) }
+                refreshServerNotifications(silent = true)
+                showToast("All notifications cleared")
+                onComplete?.invoke(true)
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isNotificationActionBusy = false) }
+                    showToast(e.message ?: "Could not clear notifications", isError = true)
+                }
+                onComplete?.invoke(false)
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isNotificationActionBusy = false) }
+                showToast(e.message ?: "Could not clear notifications", isError = true)
+                onComplete?.invoke(false)
+            }
+        }
+    }
+
+    // ==================== SECURITY (PASSWORD, TOTP, BACKUP CODES & ACTIVITY) ====================
+
+    fun loadSellerSecurity(silent: Boolean = false) {
+        if (_uiState.value.session == null) return
+        viewModelScope.launch {
+            if (!silent || _uiState.value.securityState == null) {
+                _uiState.update { it.copy(isSecurityLoading = true, securityError = null) }
+            }
+            try {
+                withValidSession { valid ->
+                    val (updatedSession, secState) = dashboardApi.fetchSellerSecurity(
+                        session = valid,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                    if (updatedSession != valid) {
+                        sessionStore.saveSession(updatedSession)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            session = updatedSession,
+                            securityState = secState,
+                            isSecurityLoading = false,
+                            securityError = null
+                        )
+                    }
+                }
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isSecurityLoading = false,
+                            securityError = e.message ?: "Unable to load security details"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSecurityLoading = false,
+                        securityError = e.message ?: "Unable to load security details"
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateBackupCodes(onGenerated: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, securityError = null) }
+            try {
+                val codes = withValidSession { valid ->
+                    val (updatedSession, list) = dashboardApi.generateBackupCodes(
+                        session = valid,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                    if (updatedSession != valid) {
+                        sessionStore.saveSession(updatedSession)
+                        _uiState.update { it.copy(session = updatedSession) }
+                    }
+                    list
+                }
+                _uiState.update {
+                    it.copy(
+                        oneTimeBackupCodes = codes,
+                        isBusy = false
+                    )
+                }
+                loadSellerSecurity(silent = true)
+                onGenerated?.invoke()
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Could not generate backup codes", isError = true)
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false) }
+                showToast(e.message ?: "Could not generate backup codes", isError = true)
+            }
+        }
+    }
+
+    fun clearOneTimeBackupCodes() {
+        _uiState.update { it.copy(oneTimeBackupCodes = null) }
+    }
 
     fun requestPasswordChangeOtp(
         currentPassword: String,
@@ -2024,23 +2337,22 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 val email = activeSession.email.trim()
                 require(email.isNotBlank()) { "Account email unavailable" }
 
-                // Verify current password against Supabase without overwriting an elevated AAL2 session
-                val verifiedLogin = try {
-                    supabase.signInWithPassword(email, currentPassword)
-                } catch (e: SupabaseException) {
-                    throw IllegalStateException(
-                        if (e.statusCode in listOf(400, 401)) "Current password is incorrect"
-                        else e.message ?: "Unable to verify current password"
-                    )
+                // Verify current password via /api/public/seller-login so wrong-attempt lock rules apply consistently
+                val verifiedSession = when (val loginRes = dashboardApi.sellerPasswordLogin(email, currentPassword)) {
+                    is SellerLoginApiResult.Success -> loginRes.session
+                    is SellerLoginApiResult.WrongPassword -> throw IllegalStateException("Current password is incorrect")
+                    is SellerLoginApiResult.Locked -> throw IllegalStateException(loginRes.message)
+                    is SellerLoginApiResult.ServerUnavailable -> throw IllegalStateException(loginRes.message)
+                    is SellerLoginApiResult.Error -> throw IllegalStateException(loginRes.message)
                 }
 
                 val currentAal = supabase.decodeJwtAal(activeSession.accessToken)
                 val sessionForOtp = if (currentAal == "aal2") {
                     activeSession
                 } else {
-                    sessionStore.saveSession(verifiedLogin.session)
-                    _uiState.update { it.copy(session = verifiedLogin.session) }
-                    verifiedLogin.session
+                    sessionStore.saveSession(verifiedSession)
+                    _uiState.update { it.copy(session = verifiedSession) }
+                    verifiedSession
                 }
 
                 val otpMode = supabase.sendReauthenticateNonce(sessionForOtp)
@@ -2091,8 +2403,19 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
 
+                // Best-effort audit activity record; never mark password change as failed if this fails
+                runCatching {
+                    withValidSession { session ->
+                        dashboardApi.recordPasswordChangedActivity(
+                            session = session,
+                            refreshSession = ::refreshSessionForApi
+                        )
+                    }
+                }
+
                 _uiState.update { it.copy(isBusy = false) }
                 showToast("Password updated successfully")
+                loadSellerSecurity(silent = true)
                 onSuccess()
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
@@ -2119,20 +2442,35 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             try {
-                val updatedSession = withValidSession { session ->
+                val elevatedSession = withValidSession { session ->
                     supabase.mfaChallengeAndVerify(session, enroll.factorId, code)
                 }
-                sessionStore.saveSession(updatedSession)
-                val factors = supabase.getMfaFactors(updatedSession)
+                sessionStore.saveSession(elevatedSession)
+                val (syncedSession, _) = dashboardApi.sellerAuthenticatorAction(
+                    session = elevatedSession,
+                    action = "enable",
+                    refreshSession = ::refreshSessionForApi
+                )
+                sessionStore.saveSession(syncedSession)
+                val factors = supabase.getMfaFactors(syncedSession)
                 _uiState.update {
                     it.copy(
-                        session = updatedSession,
+                        session = syncedSession,
                         mfaFactors = factors,
                         mfaEnrollment = null,
+                        recoveryNoticeMessage = null,
                         isBusy = false
                     )
                 }
+                loadSellerSecurity(silent = true)
                 showToast("Authenticator enabled")
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Could not enable authenticator on server", isError = true)
+                }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
                 showToast(e.message ?: "Invalid 6-digit code", isError = true)
@@ -2152,23 +2490,44 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun disableTotpWithCode(factorId: String, currentCode: String, onDone: () -> Unit) {
+    fun disableTotpWithCode(
+        factorId: String,
+        currentCode: String,
+        action: String = "remove",
+        onDone: () -> Unit
+    ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             try {
-                val updated = withValidSession { session ->
-                    // Strictly verify a fresh 6-digit TOTP code before disabling or removing 2FA
-                    val verifiedSession = supabase.mfaChallengeAndVerify(session, factorId, currentCode)
-                    supabase.mfaUnenroll(verifiedSession, factorId)
-                    verifiedSession
+                val cleanCode = currentCode.filter { it.isDigit() }
+                require(cleanCode.length == 6) { "Enter a valid 6-digit authenticator code" }
+                val finalSession = withValidSession { session ->
+                    // Verify fresh 6-digit TOTP code before calling server authenticator action
+                    val verifiedSession = supabase.mfaChallengeAndVerify(session, factorId, cleanCode)
+                    val (syncedSession, _) = dashboardApi.sellerAuthenticatorAction(
+                        session = verifiedSession,
+                        action = action,
+                        code = cleanCode,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                    runCatching { supabase.mfaUnenroll(syncedSession, factorId) }
+                    runCatching { supabase.refreshSession(syncedSession.refreshToken) }.getOrDefault(syncedSession)
                 }
-                sessionStore.saveSession(updated)
-                val factors = supabase.getMfaFactors(updated)
+                sessionStore.saveSession(finalSession)
+                val factors = runCatching { supabase.getMfaFactors(finalSession) }.getOrDefault(emptyList())
                 _uiState.update {
-                    it.copy(session = updated, mfaFactors = factors, isBusy = false)
+                    it.copy(session = finalSession, mfaFactors = factors, isBusy = false)
                 }
-                showToast("Authenticator removed")
+                loadSellerSecurity(silent = true)
+                showToast(if (action == "disable") "Authenticator disabled" else "Authenticator removed")
                 onDone()
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Could not update authenticator setting", isError = true)
+                }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
                 showToast(e.message ?: "Invalid 6-digit authenticator code", isError = true)
@@ -2218,6 +2577,50 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             } catch (_: Exception) {
                 _uiState.update { it.copy(isDevicesRefreshing = false) }
+            }
+        }
+    }
+
+    fun logoutOtherDevices(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            try {
+                val localDeviceId = sessionStore.getOrCreateDeviceId()
+                val (activeSession, removedCount) = withValidSession { valid ->
+                    dashboardApi.logoutOtherDevices(
+                        session = valid,
+                        refreshSession = ::refreshSessionForApi
+                    )
+                }
+                if (activeSession != _uiState.value.session) {
+                    sessionStore.saveSession(activeSession)
+                }
+                val remaining = runCatching {
+                    supabase.fetchSellerSessions(activeSession, localDeviceId)
+                }.getOrDefault(_uiState.value.activeDevices.filter { it.isCurrentDevice || it.deviceId == localDeviceId })
+                _uiState.update {
+                    it.copy(
+                        session = activeSession,
+                        activeDevices = remaining,
+                        isBusy = false
+                    )
+                }
+                showToast(
+                    if (removedCount == 1) "Signed out 1 other device"
+                    else "Signed out $removedCount other devices"
+                )
+                loadSellerSecurity(silent = true)
+                onDone()
+            } catch (e: DashboardApiException) {
+                if (e.requiresRelogin) {
+                    performLocalLogoutStateReset("Session expired. Please sign in again.", isError = true)
+                } else {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Could not sign out other devices", isError = true)
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isBusy = false) }
+                showToast(e.message ?: "Could not sign out other devices", isError = true)
             }
         }
     }

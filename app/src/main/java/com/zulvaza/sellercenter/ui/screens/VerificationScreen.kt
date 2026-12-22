@@ -115,6 +115,7 @@ import com.zulvaza.sellercenter.ui.components.CnicDualScannerScreen
 import com.zulvaza.sellercenter.ui.components.FaceLivenessScreen
 import com.zulvaza.sellercenter.ui.components.ImageCropDialog
 import com.zulvaza.sellercenter.ui.components.LocationGpsSection
+import com.zulvaza.sellercenter.ui.components.SecureScreenEffect
 import com.zulvaza.sellercenter.ui.components.SignedRemoteImage
 import com.zulvaza.sellercenter.ui.components.StoreUsernameField
 import com.zulvaza.sellercenter.ui.components.StoreUsernameUiState
@@ -166,6 +167,7 @@ fun VerificationScreen(
     onBack: () -> Unit,
     onSignOut: () -> Unit
 ) {
+    SecureScreenEffect()
     val scope = rememberCoroutineScope()
     var step by remember { mutableIntStateOf(1) }
 

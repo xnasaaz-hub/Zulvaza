@@ -752,4 +752,188 @@ class ExampleUnitTest {
         assertEquals("", oldDraft.category)
         assertEquals("", oldDraft.subcategory)
     }
+
+    @Test
+    fun sellerLoginParser_handles200_401_429_503_and404() {
+        val successJson = """
+            {
+              "access_token": "tok-access-1",
+              "refresh_token": "tok-refresh-1",
+              "expires_in": 3600,
+              "expires_at": 1893456000,
+              "token_type": "bearer",
+              "user": { "id": "user-1", "email": "seller@zulvaza.com" }
+            }
+        """.trimIndent()
+        val ok = DashboardApiClient.parseSellerLoginResponse(200, successJson)
+        assertTrue(ok is com.zulvaza.sellercenter.data.model.SellerLoginApiResult.Success)
+        val okSession = (ok as com.zulvaza.sellercenter.data.model.SellerLoginApiResult.Success).session
+        assertEquals("tok-access-1", okSession.accessToken)
+        assertEquals("tok-refresh-1", okSession.refreshToken)
+        assertEquals("user-1", okSession.userId)
+        assertEquals("seller@zulvaza.com", okSession.email)
+
+        val wrong = DashboardApiClient.parseSellerLoginResponse(
+            401,
+            """{"error":"Incorrect password","locked":false}"""
+        )
+        assertTrue(wrong is com.zulvaza.sellercenter.data.model.SellerLoginApiResult.WrongPassword)
+        assertEquals("Incorrect password", (wrong as com.zulvaza.sellercenter.data.model.SellerLoginApiResult.WrongPassword).message)
+
+        val locked429 = DashboardApiClient.parseSellerLoginResponse(
+            429,
+            """{"error":"Too many attempts","locked":true}""",
+            retryAfterHeader = "900"
+        )
+        assertTrue(locked429 is com.zulvaza.sellercenter.data.model.SellerLoginApiResult.Locked)
+        assertEquals(900, (locked429 as com.zulvaza.sellercenter.data.model.SellerLoginApiResult.Locked).retryAfterSeconds)
+
+        val unavailable503 = DashboardApiClient.parseSellerLoginResponse(
+            503,
+            """{"error":"Auth provider unreachable"}"""
+        )
+        assertTrue(unavailable503 is com.zulvaza.sellercenter.data.model.SellerLoginApiResult.ServerUnavailable)
+
+        val err404 = DashboardApiClient.parseSellerLoginResponse(
+            404,
+            "not json",
+            endpointUrl = "https://sellercenter.zulvaza.com/api/public/seller-login"
+        )
+        assertTrue(err404 is com.zulvaza.sellercenter.data.model.SellerLoginApiResult.Error)
+        val msg404 = (err404 as com.zulvaza.sellercenter.data.model.SellerLoginApiResult.Error).message
+        assertTrue(msg404.contains("404"))
+        assertTrue(msg404.contains("sellercenter.zulvaza.com"))
+    }
+
+    @Test
+    fun sellerSecurityParser_sortsNewestFirstCaps100AndFlagsWarnings() {
+        val rawEvents = (1..105).joinToString(",") { i ->
+            val evType = when (i) {
+                10 -> "login_locked"
+                20 -> "backup_code_used"
+                else -> "password_changed"
+            }
+            val ts = "2026-12-%02dT10:00:00Z".format((i % 28) + 1)
+            """{"id":"e-$i","event":"$evType","label":"Label $i","detail":"Detail $i","ip":"1.2.3.4","device":"Android","created_at":"$ts"}"""
+        }
+        val json = """
+            {
+              "authenticator": true,
+              "backup_codes_left": 6,
+              "backup_codes_total": 8,
+              "events": [$rawEvents]
+            }
+        """.trimIndent()
+        val parsed = DashboardApiClient.parseSellerSecurityResponse(json)
+        assertTrue(parsed.authenticator)
+        assertEquals(6, parsed.backupCodesLeft)
+        assertEquals(8, parsed.backupCodesTotal)
+        assertEquals(100, parsed.events.size)
+        // Newest-first ordering
+        assertTrue(parsed.events.first().createdAt >= parsed.events.last().createdAt)
+        val lockEv = parsed.events.firstOrNull { it.event == "login_locked" }
+        val backupEv = parsed.events.firstOrNull { it.event == "backup_code_used" }
+        val normalEv = parsed.events.firstOrNull { it.event == "password_changed" }
+        assertTrue(lockEv?.isWarning == true)
+        assertTrue(backupEv?.isWarning == true)
+        assertFalse(normalEv?.isWarning == true)
+    }
+
+    @Test
+    fun backupCodesLogoutOthersAndRecoveryParsers_workCorrectly() {
+        val codesJson = """{"codes":["ABCD-1234","EFGH-5678","IJKL-9012","MNOP-3456","QRST-7890","UVWX-1357","YZAB-2468","CDEF-9753"]}"""
+        val codes = DashboardApiClient.parseBackupCodesResponse(codesJson)
+        assertEquals(8, codes.size)
+        assertEquals("ABCD-1234", codes.first())
+
+        val removed = DashboardApiClient.parseLogoutOthersResponse("""{"removed":2}""")
+        assertEquals(2, removed)
+
+        val recoveryOk = DashboardApiClient.parseSellerRecoveryResponse("""{"recovered":true,"authenticator_removed":true}""")
+        assertTrue(recoveryOk.recovered)
+        assertTrue(recoveryOk.authenticatorRemoved)
+
+        val recoveryFail = DashboardApiClient.parseSellerRecoveryResponse("""{"recovered":false,"authenticator_removed":false}""")
+        assertFalse(recoveryFail.recovered)
+        assertFalse(recoveryFail.authenticatorRemoved)
+    }
+
+    @Test
+    fun notificationBulkActionParsers_andAppUpdatePreservation() {
+        assertTrue(DashboardApiClient.parseNotificationActionBool("""{"read":true}""", "read"))
+        assertFalse(DashboardApiClient.parseNotificationActionBool("""{"read":false}""", "read"))
+        assertTrue(DashboardApiClient.parseNotificationActionBool("""{"deleted":true}""", "deleted"))
+        assertFalse(DashboardApiClient.parseNotificationActionBool("""{"error":"Unauthorized"}""", "deleted"))
+
+        val inboxJson = """
+            {
+              "notifications": [
+                {
+                  "id": "upd-1",
+                  "event_key": "app_update_available",
+                  "heading": "App Update Available",
+                  "message": "Version 2.0 is ready.",
+                  "created_at": "2026-12-20T12:00:00Z",
+                  "read_at": null,
+                  "data": { "path": "/app-update" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = DashboardApiClient.parseNotificationsResponse(inboxJson)
+        assertEquals(1, parsed.size)
+        assertEquals(NotificationEventKey.APP_UPDATE_AVAILABLE, parsed.first().eventKey)
+        assertEquals("/app-update", parsed.first().path)
+    }
+
+    @Test
+    fun secureScreenFlagController_restoresExactPriorStateOnNestedExit() {
+        val c1 = com.zulvaza.sellercenter.ui.components.SecureScreenFlagController()
+        assertTrue(c1.onEnter(currentlySecure = false))
+        assertEquals(1, c1.activeScreenCount())
+        assertTrue(c1.onEnter(currentlySecure = true))
+        assertEquals(2, c1.activeScreenCount())
+        // Closing one sensitive screen keeps FLAG_SECURE active
+        assertTrue(c1.onExit())
+        assertEquals(1, c1.activeScreenCount())
+        // Closing last sensitive screen restores prior false state
+        assertFalse(c1.onExit())
+        assertEquals(0, c1.activeScreenCount())
+
+        // If window was already secure before entering, exiting restores true
+        val c2 = com.zulvaza.sellercenter.ui.components.SecureScreenFlagController()
+        assertTrue(c2.onEnter(currentlySecure = true))
+        assertTrue(c2.onExit())
+    }
+
+    @Test
+    fun secureTokenVault_aesGcmRoundTripAndTamperRejection() {
+        val keyGen = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }
+        val key = keyGen.generateKey()
+        val otherKey = keyGen.generateKey()
+        val raw = "jwt.access.token.sample.payload".toByteArray(Charsets.UTF_8)
+
+        val encrypted = com.zulvaza.sellercenter.util.SecureTokenVault.encryptWithKey(key, raw)
+        assertFalse(raw.contentEquals(encrypted))
+        val decrypted = com.zulvaza.sellercenter.util.SecureTokenVault.decryptWithKey(key, encrypted)
+        assertEquals("jwt.access.token.sample.payload", String(decrypted, Charsets.UTF_8))
+
+        val tampered = encrypted.copyOf()
+        tampered[tampered.lastIndex] = (tampered.last().toInt() xor 0x0F).toByte()
+        var failed = false
+        try {
+            com.zulvaza.sellercenter.util.SecureTokenVault.decryptWithKey(key, tampered)
+        } catch (_: Exception) {
+            failed = true
+        }
+        assertTrue(failed)
+
+        var wrongKeyFailed = false
+        try {
+            com.zulvaza.sellercenter.util.SecureTokenVault.decryptWithKey(otherKey, encrypted)
+        } catch (_: Exception) {
+            wrongKeyFailed = true
+        }
+        assertTrue(wrongKeyFailed)
+    }
 }

@@ -304,6 +304,40 @@ data class SellerDeviceRegistrationResult(
     val revoked: Boolean
 )
 
+sealed class SellerLoginApiResult {
+    data class Success(val session: UserSession) : SellerLoginApiResult()
+    data class WrongPassword(val message: String) : SellerLoginApiResult()
+    data class Locked(val message: String, val retryAfterSeconds: Int) : SellerLoginApiResult()
+    data class ServerUnavailable(val message: String) : SellerLoginApiResult()
+    data class Error(val message: String, val statusCode: Int) : SellerLoginApiResult()
+}
+
+data class SecurityActivityEvent(
+    val id: String,
+    val event: String,
+    val label: String,
+    val detail: String = "",
+    val ip: String = "",
+    val device: String = "",
+    val createdAt: String = ""
+) {
+    val isWarning: Boolean
+        get() = event.equals("login_locked", ignoreCase = true) ||
+            event.equals("backup_code_used", ignoreCase = true)
+}
+
+data class SellerSecurityState(
+    val authenticator: Boolean = false,
+    val backupCodesLeft: Int = 0,
+    val backupCodesTotal: Int = 8,
+    val events: List<SecurityActivityEvent> = emptyList()
+)
+
+data class SellerRecoveryResult(
+    val recovered: Boolean,
+    val authenticatorRemoved: Boolean
+)
+
 enum class FaceMatchVerdict(val label: String) {
     MATCH("Match"),
     REVIEW("Review"),

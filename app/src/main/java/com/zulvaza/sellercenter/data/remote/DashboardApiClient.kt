@@ -4,9 +4,13 @@ import android.util.Log
 import com.zulvaza.sellercenter.data.model.AppUpdateCheckResponse
 import com.zulvaza.sellercenter.data.model.AppUpdateReleaseInfo
 import com.zulvaza.sellercenter.data.model.NotificationEventKey
+import com.zulvaza.sellercenter.data.model.SecurityActivityEvent
 import com.zulvaza.sellercenter.data.model.SellerDeviceRegistrationResult
 import com.zulvaza.sellercenter.data.model.SellerIdentityDetails
+import com.zulvaza.sellercenter.data.model.SellerLoginApiResult
 import com.zulvaza.sellercenter.data.model.SellerNotificationItem
+import com.zulvaza.sellercenter.data.model.SellerRecoveryResult
+import com.zulvaza.sellercenter.data.model.SellerSecurityState
 import com.zulvaza.sellercenter.data.model.UserSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -15,6 +19,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.EOFException
 import java.io.IOException
@@ -41,7 +46,8 @@ sealed class SellerAuthCodeResult {
 }
 
 class DashboardApiClient(
-    private val baseUrl: String = SupabaseConfig.DASHBOARD_API_BASE_URL
+    private val baseUrl: String = SupabaseConfig.DASHBOARD_API_BASE_URL,
+    private val sellerCenterBaseUrl: String = SupabaseConfig.SELLER_CENTER_API_BASE_URL
 ) {
     private val client: OkHttpClient = ZulvazaHttpClientFactory.create(
         connectTimeoutSec = 20L,
@@ -76,14 +82,21 @@ class DashboardApiClient(
         return builder.build()
     }
 
-    private suspend fun executeRaw(request: Request): Pair<Int, String> = withContext(Dispatchers.IO) {
+    private data class RawHttpResponse(
+        val code: Int,
+        val body: String,
+        val retryAfterHeader: String? = null
+    )
+
+    private suspend fun executeRawWithHeaders(request: Request): RawHttpResponse = withContext(Dispatchers.IO) {
         var lastError: IOException? = null
         for (attempt in 0..1) {
             try {
                 return@withContext client.newCall(request).execute().use { response ->
                     NetworkReachability.markServerReachable()
                     val text = response.body?.string().orEmpty()
-                    response.code to text
+                    val retryAfter = response.header("Retry-After")
+                    RawHttpResponse(response.code, text, retryAfter)
                 }
             } catch (e: IOException) {
                 lastError = e
@@ -100,6 +113,11 @@ class DashboardApiClient(
             }
         }
         throw DashboardApiException(mapIoErrorMessage(lastError ?: IOException("Network error")))
+    }
+
+    private suspend fun executeRaw(request: Request): Pair<Int, String> {
+        val r = executeRawWithHeaders(request)
+        return r.code to r.body
     }
 
     private fun errorShouldRetry(request: Request, error: IOException): Boolean {
@@ -124,24 +142,26 @@ class DashboardApiClient(
         pathWithQuery: String,
         bodyJson: String? = null,
         session: UserSession,
+        targetBaseUrl: String = baseUrl,
         refreshSession: (suspend (UserSession) -> UserSession?)? = null,
         errorMapper: ((Int, String) -> String)? = null
     ): Pair<UserSession, String> {
         var activeSession = session
-        var request = buildRequest(method, "$baseUrl$pathWithQuery", bodyJson, activeSession.accessToken)
+        val fullUrl = "${targetBaseUrl.trimEnd('/')}$pathWithQuery"
+        var request = buildRequest(method, fullUrl, bodyJson, activeSession.accessToken)
         var (code, text) = executeRaw(request)
 
         if (code == 401 && refreshSession != null) {
             val refreshed = runCatching { refreshSession(activeSession) }.getOrNull()
             if (refreshed == null || refreshed.accessToken.isBlank()) {
                 throw DashboardApiException(
-                    message = "Session expired. Please sign in again.",
+                    message = parseApiError(text, "Session expired. Please sign in again."),
                     statusCode = 401,
                     requiresRelogin = true
                 )
             }
             activeSession = refreshed
-            request = buildRequest(method, "$baseUrl$pathWithQuery", bodyJson, activeSession.accessToken)
+            request = buildRequest(method, fullUrl, bodyJson, activeSession.accessToken)
             val retryResult = executeRaw(request)
             code = retryResult.first
             text = retryResult.second
@@ -149,14 +169,15 @@ class DashboardApiClient(
 
         if (code == 401) {
             throw DashboardApiException(
-                message = "Session expired. Please sign in again.",
+                message = parseApiError(text, "Session expired. Please sign in again."),
                 statusCode = 401,
                 requiresRelogin = true
             )
         }
 
         if (code !in 200..299) {
-            val mapped = errorMapper?.invoke(code, text) ?: parseApiError(text, "Request failed ($code)")
+            val mapped = errorMapper?.invoke(code, text)
+                ?: parseApiError(text, "Request failed ($code) at $fullUrl")
             throw DashboardApiException(message = mapped, statusCode = code)
         }
 
@@ -257,6 +278,154 @@ class DashboardApiClient(
         }.getOrDefault(false)
     }
 
+    // ==================== SELLER CENTER AUTH, MFA, SECURITY & RECOVERY ====================
+
+    suspend fun sellerPasswordLogin(
+        email: String,
+        password: String
+    ): SellerLoginApiResult {
+        val url = "${sellerCenterBaseUrl.trimEnd('/')}/api/public/seller-login"
+        val payload = JSONObject().apply {
+            put("email", email.trim().lowercase(Locale.US))
+            put("password", password)
+        }
+        val request = buildRequest(
+            method = "POST",
+            url = url,
+            bodyJson = payload.toString()
+        )
+        return try {
+            val raw = executeRawWithHeaders(request)
+            parseSellerLoginResponse(
+                statusCode = raw.code,
+                rawJson = raw.body,
+                retryAfterHeader = raw.retryAfterHeader,
+                endpointUrl = url
+            )
+        } catch (e: DashboardApiException) {
+            SellerLoginApiResult.ServerUnavailable(
+                e.message ?: "Unable to reach ZULVAZA login server. Please try again."
+            )
+        }
+    }
+
+    suspend fun sellerAuthenticatorAction(
+        session: UserSession,
+        action: String,
+        code: String? = null,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): Pair<UserSession, Boolean> {
+        val payload = JSONObject().apply {
+            put("action", action)
+            if (!code.isNullOrBlank()) {
+                put("code", code.trim())
+            }
+        }
+        val (updatedSession, resp) = executeAuthenticated(
+            method = "POST",
+            pathWithQuery = "/api/public/seller-authenticator",
+            bodyJson = payload.toString(),
+            session = session,
+            targetBaseUrl = sellerCenterBaseUrl,
+            refreshSession = refreshSession
+        )
+        val ok = runCatching { JSONObject(resp).optBoolean("success", false) }.getOrDefault(false)
+        if (!ok) {
+            throw DashboardApiException(
+                parseApiError(resp, "Authenticator action '$action' was not confirmed by server.")
+            )
+        }
+        return updatedSession to true
+    }
+
+    suspend fun fetchSellerSecurity(
+        session: UserSession,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): Pair<UserSession, SellerSecurityState> {
+        val (updatedSession, resp) = executeAuthenticated(
+            method = "GET",
+            pathWithQuery = "/api/public/seller-security",
+            session = session,
+            targetBaseUrl = sellerCenterBaseUrl,
+            refreshSession = refreshSession
+        )
+        return updatedSession to parseSellerSecurityResponse(resp)
+    }
+
+    suspend fun generateBackupCodes(
+        session: UserSession,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): Pair<UserSession, List<String>> {
+        val payload = JSONObject().apply { put("action", "backup_codes") }
+        val (updatedSession, resp) = executeAuthenticated(
+            method = "POST",
+            pathWithQuery = "/api/public/seller-security",
+            bodyJson = payload.toString(),
+            session = session,
+            targetBaseUrl = sellerCenterBaseUrl,
+            refreshSession = refreshSession
+        )
+        val codes = parseBackupCodesResponse(resp)
+        if (codes.isEmpty()) {
+            throw DashboardApiException("Server did not return backup codes.")
+        }
+        return updatedSession to codes
+    }
+
+    suspend fun logoutOtherDevices(
+        session: UserSession,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): Pair<UserSession, Int> {
+        val payload = JSONObject().apply { put("action", "logout_others") }
+        val (updatedSession, resp) = executeAuthenticated(
+            method = "POST",
+            pathWithQuery = "/api/public/seller-security",
+            bodyJson = payload.toString(),
+            session = session,
+            targetBaseUrl = sellerCenterBaseUrl,
+            refreshSession = refreshSession
+        )
+        return updatedSession to parseLogoutOthersResponse(resp)
+    }
+
+    suspend fun recordPasswordChangedActivity(
+        session: UserSession,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): UserSession {
+        val payload = JSONObject().apply { put("action", "password_changed") }
+        val (updatedSession, _) = executeAuthenticated(
+            method = "POST",
+            pathWithQuery = "/api/public/seller-security",
+            bodyJson = payload.toString(),
+            session = session,
+            targetBaseUrl = sellerCenterBaseUrl,
+            refreshSession = refreshSession
+        )
+        return updatedSession
+    }
+
+    suspend fun recoverWithBackupCode(
+        session: UserSession,
+        code: String
+    ): SellerRecoveryResult {
+        val url = "${sellerCenterBaseUrl.trimEnd('/')}/api/public/seller-recovery"
+        val payload = JSONObject().apply {
+            put("code", code.trim().uppercase(Locale.US))
+        }
+        val request = buildRequest(
+            method = "POST",
+            url = url,
+            bodyJson = payload.toString(),
+            accessToken = session.accessToken
+        )
+        val raw = executeRawWithHeaders(request)
+        if (raw.code !in 200..299) {
+            val msg = parseApiError(raw.body, "Recovery failed (${raw.code}) at $url")
+            throw DashboardApiException(message = msg, statusCode = raw.code)
+        }
+        return parseSellerRecoveryResponse(raw.body)
+    }
+
     suspend fun fetchSellerNotifications(
         session: UserSession,
         refreshSession: (suspend (UserSession) -> UserSession?)? = null
@@ -265,6 +434,7 @@ class DashboardApiClient(
             method = "GET",
             pathWithQuery = "/api/public/seller-notifications",
             session = session,
+            targetBaseUrl = sellerCenterBaseUrl,
             refreshSession = refreshSession
         )
         return updatedSession to parseNotificationsResponse(resp)
@@ -275,16 +445,105 @@ class DashboardApiClient(
         notificationId: String,
         refreshSession: (suspend (UserSession) -> UserSession?)? = null
     ): Pair<UserSession, Boolean> {
-        val payload = JSONObject().apply { put("id", notificationId) }
-        val (updatedSession, resp) = executeAuthenticated(
+        return markNotificationsRead(session, listOf(notificationId), refreshSession)
+    }
+
+    suspend fun markNotificationsRead(
+        session: UserSession,
+        ids: List<String>,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): Pair<UserSession, Boolean> {
+        var active = session
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return active to false
+        for (chunk in cleanIds.chunked(MAX_NOTIFICATION_BULK_IDS)) {
+            val arr = JSONArray().apply { chunk.forEach { put(it) } }
+            val payload = JSONObject().apply {
+                put("action", "read")
+                put("ids", arr)
+            }
+            val (updated, resp) = executeAuthenticated(
+                method = "POST",
+                pathWithQuery = "/api/public/seller-notifications",
+                bodyJson = payload.toString(),
+                session = active,
+                targetBaseUrl = sellerCenterBaseUrl,
+                refreshSession = refreshSession
+            )
+            active = updated
+            if (!parseNotificationActionBool(resp, "read")) {
+                throw DashboardApiException(parseApiError(resp, "Could not mark notifications as read."))
+            }
+        }
+        return active to true
+    }
+
+    suspend fun markAllNotificationsRead(
+        session: UserSession,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): Pair<UserSession, Boolean> {
+        val payload = JSONObject().apply { put("action", "read_all") }
+        val (updated, resp) = executeAuthenticated(
             method = "POST",
             pathWithQuery = "/api/public/seller-notifications",
             bodyJson = payload.toString(),
             session = session,
+            targetBaseUrl = sellerCenterBaseUrl,
             refreshSession = refreshSession
         )
-        val read = runCatching { JSONObject(resp).optBoolean("read", true) }.getOrDefault(true)
-        return updatedSession to read
+        if (!parseNotificationActionBool(resp, "read")) {
+            throw DashboardApiException(parseApiError(resp, "Could not mark all notifications as read."))
+        }
+        return updated to true
+    }
+
+    suspend fun deleteNotifications(
+        session: UserSession,
+        ids: List<String>,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): Pair<UserSession, Boolean> {
+        var active = session
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return active to false
+        for (chunk in cleanIds.chunked(MAX_NOTIFICATION_BULK_IDS)) {
+            val arr = JSONArray().apply { chunk.forEach { put(it) } }
+            val payload = JSONObject().apply {
+                put("action", "delete")
+                put("ids", arr)
+            }
+            val (updated, resp) = executeAuthenticated(
+                method = "POST",
+                pathWithQuery = "/api/public/seller-notifications",
+                bodyJson = payload.toString(),
+                session = active,
+                targetBaseUrl = sellerCenterBaseUrl,
+                refreshSession = refreshSession
+            )
+            active = updated
+            if (!parseNotificationActionBool(resp, "deleted")) {
+                throw DashboardApiException(parseApiError(resp, "Could not delete selected notifications."))
+            }
+        }
+        return active to true
+    }
+
+    suspend fun deleteAllNotifications(
+        session: UserSession,
+        refreshSession: (suspend (UserSession) -> UserSession?)? = null
+    ): Pair<UserSession, Boolean> {
+        val payload = JSONObject().apply { put("action", "delete_all") }
+        val (updated, resp) = executeAuthenticated(
+            method = "POST",
+            pathWithQuery = "/api/public/seller-notifications",
+            bodyJson = payload.toString(),
+            session = session,
+            targetBaseUrl = sellerCenterBaseUrl,
+            refreshSession = refreshSession
+        )
+        if (!parseNotificationActionBool(resp, "deleted")) {
+            throw DashboardApiException(parseApiError(resp, "Could not clear notifications."))
+        }
+        return updated to true
     }
 
     suspend fun submitSellerVerification(
@@ -366,6 +625,9 @@ class DashboardApiClient(
     }
 
     companion object {
+        const val MAX_NOTIFICATION_BULK_IDS = 100
+        private const val DEFAULT_LOCK_SECONDS = 15 * 60
+
         fun buildAppUpdateCheckUrl(
             baseUrl: String = SupabaseConfig.DASHBOARD_API_BASE_URL,
             currentVersionCode: Long,
@@ -373,6 +635,138 @@ class DashboardApiClient(
         ): String {
             val encodedPkg = URLEncoder.encode(packageName, "UTF-8")
             return "${baseUrl.trimEnd('/')}/api/public/app-update?current_version=$currentVersionCode&package_name=$encodedPkg"
+        }
+
+        fun parseSellerLoginResponse(
+            statusCode: Int,
+            rawJson: String,
+            retryAfterHeader: String? = null,
+            endpointUrl: String = "${SupabaseConfig.SELLER_CENTER_API_BASE_URL}/api/public/seller-login"
+        ): SellerLoginApiResult {
+            val obj = runCatching { PureJsonParser.parseObject(rawJson) }.getOrNull()
+            return when (statusCode) {
+                in 200..299 -> {
+                    val accessToken = obj?.let { PureJsonParser.optString(it, "access_token") }.orEmpty()
+                    val refreshToken = obj?.let { PureJsonParser.optString(it, "refresh_token") }.orEmpty()
+                    @Suppress("UNCHECKED_CAST")
+                    val userObj = obj?.get("user") as? Map<String, Any?>
+                    val userId = userObj?.let { PureJsonParser.optString(it, "id") }.orEmpty()
+                    val userEmail = userObj?.let { PureJsonParser.optString(it, "email") }.orEmpty()
+                    val expiresAtRaw = obj?.let { PureJsonParser.optLong(it, "expires_at", 0L) } ?: 0L
+                    val expiresInRaw = obj?.let { PureJsonParser.optLong(it, "expires_in", 3600L) } ?: 3600L
+                    val expiresAt = if (expiresAtRaw > 0L) {
+                        expiresAtRaw
+                    } else {
+                        (System.currentTimeMillis() / 1000L) + expiresInRaw.coerceAtLeast(60L)
+                    }
+                    if (accessToken.isBlank() || refreshToken.isBlank() || userId.isBlank()) {
+                        SellerLoginApiResult.ServerUnavailable("Incomplete login response from server ($statusCode).")
+                    } else {
+                        SellerLoginApiResult.Success(
+                            UserSession(
+                                accessToken = accessToken,
+                                refreshToken = refreshToken,
+                                expiresAtEpochSec = expiresAt,
+                                userId = userId,
+                                email = userEmail
+                            )
+                        )
+                    }
+                }
+                429 -> {
+                    val retryFromHeader = retryAfterHeader?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+                    val retryFromJson = obj?.let {
+                        PureJsonParser.optInt(it, "retry_after", 0)
+                            .takeIf { v -> v > 0 }
+                            ?: PureJsonParser.optInt(it, "retry_after_seconds", 0).takeIf { v -> v > 0 }
+                    }
+                    val msg = parseApiError(rawJson, "Too many failed attempts. Please wait 15 minutes before trying again.")
+                    SellerLoginApiResult.Locked(
+                        message = msg,
+                        retryAfterSeconds = retryFromJson ?: retryFromHeader ?: DEFAULT_LOCK_SECONDS
+                    )
+                }
+                401 -> {
+                    val locked = obj?.let { PureJsonParser.optBoolean(it, "locked", false) } ?: false
+                    val msg = parseApiError(rawJson, "Incorrect email or password.")
+                    if (locked) {
+                        SellerLoginApiResult.Locked(message = msg, retryAfterSeconds = DEFAULT_LOCK_SECONDS)
+                    } else {
+                        SellerLoginApiResult.WrongPassword(message = msg)
+                    }
+                }
+                503, 502, 504 -> {
+                    val msg = parseApiError(rawJson, "Login service is temporarily unavailable. Please try again.")
+                    SellerLoginApiResult.ServerUnavailable(msg)
+                }
+                else -> {
+                    val msg = parseApiError(
+                        rawJson,
+                        "Login request failed ($statusCode) at $endpointUrl"
+                    )
+                    SellerLoginApiResult.Error(message = msg, statusCode = statusCode)
+                }
+            }
+        }
+
+        fun parseSellerSecurityResponse(rawJson: String): SellerSecurityState {
+            val root = runCatching { PureJsonParser.parseObject(rawJson) }.getOrNull()
+                ?: return SellerSecurityState()
+            val authOn = PureJsonParser.optBoolean(root, "authenticator", false)
+            val codesLeft = PureJsonParser.optInt(root, "backup_codes_left", 0).coerceAtLeast(0)
+            val codesTotal = PureJsonParser.optInt(root, "backup_codes_total", 8).coerceAtLeast(0)
+            val rawEvents = root["events"] as? List<*> ?: emptyList<Any?>()
+            val events = buildList {
+                for (entry in rawEvents.take(100)) {
+                    @Suppress("UNCHECKED_CAST")
+                    val obj = entry as? Map<String, Any?> ?: continue
+                    val id = PureJsonParser.optString(obj, "id") ?: continue
+                    val event = PureJsonParser.optString(obj, "event").orEmpty()
+                    val label = PureJsonParser.optString(obj, "label") ?: event.ifBlank { "Security event" }
+                    add(
+                        SecurityActivityEvent(
+                            id = id,
+                            event = event,
+                            label = label,
+                            detail = PureJsonParser.optString(obj, "detail").orEmpty(),
+                            ip = PureJsonParser.optString(obj, "ip").orEmpty(),
+                            device = PureJsonParser.optString(obj, "device").orEmpty(),
+                            createdAt = PureJsonParser.optString(obj, "created_at").orEmpty()
+                        )
+                    )
+                }
+            }.sortedByDescending { it.createdAt }
+            return SellerSecurityState(
+                authenticator = authOn,
+                backupCodesLeft = codesLeft,
+                backupCodesTotal = codesTotal,
+                events = events
+            )
+        }
+
+        fun parseBackupCodesResponse(rawJson: String): List<String> {
+            val root = runCatching { PureJsonParser.parseObject(rawJson) }.getOrNull() ?: return emptyList()
+            val arr = root["codes"] as? List<*> ?: return emptyList()
+            return arr.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotBlank() && s != "null" } }
+        }
+
+        fun parseLogoutOthersResponse(rawJson: String): Int {
+            val root = runCatching { PureJsonParser.parseObject(rawJson) }.getOrNull() ?: return 0
+            return PureJsonParser.optInt(root, "removed", 0).coerceAtLeast(0)
+        }
+
+        fun parseSellerRecoveryResponse(rawJson: String): SellerRecoveryResult {
+            val root = runCatching { PureJsonParser.parseObject(rawJson) }.getOrNull()
+                ?: return SellerRecoveryResult(recovered = false, authenticatorRemoved = false)
+            return SellerRecoveryResult(
+                recovered = PureJsonParser.optBoolean(root, "recovered", false),
+                authenticatorRemoved = PureJsonParser.optBoolean(root, "authenticator_removed", false)
+            )
+        }
+
+        fun parseNotificationActionBool(rawJson: String, expectedKey: String): Boolean {
+            val root = runCatching { PureJsonParser.parseObject(rawJson) }.getOrNull() ?: return false
+            return PureJsonParser.optBoolean(root, expectedKey, false)
         }
 
         fun parseSellerAuthCodeResult(statusCode: Int, rawJson: String): SellerAuthCodeResult {
@@ -526,6 +920,14 @@ private object PureJsonParser {
         return when (val v = map[key]) {
             is Number -> v.toInt()
             is String -> v.trim().toIntOrNull() ?: default
+            else -> default
+        }
+    }
+
+    fun optLong(map: Map<String, Any?>, key: String, default: Long = 0L): Long {
+        return when (val v = map[key]) {
+            is Number -> v.toLong()
+            is String -> v.trim().toLongOrNull() ?: default
             else -> default
         }
     }

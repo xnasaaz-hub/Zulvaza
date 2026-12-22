@@ -16,6 +16,7 @@ object SupabaseConfig {
 
     const val WEB_BASE_URL = "https://zulvaza.com"
     const val DASHBOARD_API_BASE_URL = "https://dashboard.zulvaza.com"
+    const val SELLER_CENTER_API_BASE_URL = "https://sellercenter.zulvaza.com"
     const val SELLER_CENTER_HOST = "sellercenter.zulvaza.com"
     const val DEEP_LINK_SCHEME = "zulvazaseller"
 }

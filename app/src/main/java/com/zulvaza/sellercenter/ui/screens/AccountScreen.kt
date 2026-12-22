@@ -2,6 +2,8 @@ package com.zulvaza.sellercenter.ui.screens
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -55,6 +57,7 @@ import com.zulvaza.sellercenter.ui.icons.PhonelinkLock
 import com.zulvaza.sellercenter.ui.icons.Public
 import com.zulvaza.sellercenter.ui.icons.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
+import com.zulvaza.sellercenter.ui.icons.Save
 import com.zulvaza.sellercenter.ui.icons.Security
 import com.zulvaza.sellercenter.ui.icons.Storefront
 import com.zulvaza.sellercenter.ui.icons.SystemUpdate
@@ -83,6 +86,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,6 +114,8 @@ import com.zulvaza.sellercenter.data.model.ActiveDeviceSession
 import com.zulvaza.sellercenter.data.model.MfaFactor
 import com.zulvaza.sellercenter.data.model.MfaTotpEnrollment
 import com.zulvaza.sellercenter.data.model.PasswordStrength
+import com.zulvaza.sellercenter.data.model.SecurityActivityEvent
+import com.zulvaza.sellercenter.data.model.SellerSecurityState
 import com.zulvaza.sellercenter.data.model.SellerStore
 import com.zulvaza.sellercenter.data.model.SellerVerification
 import com.zulvaza.sellercenter.data.model.UserSession
@@ -118,6 +124,7 @@ import com.zulvaza.sellercenter.data.remote.PasswordChangeOtpMode
 import com.zulvaza.sellercenter.ui.components.OtpCodeBoxes
 import com.zulvaza.sellercenter.ui.components.PinSetupModal
 import com.zulvaza.sellercenter.ui.components.QrCodeImage
+import com.zulvaza.sellercenter.ui.components.SecureScreenEffect
 import com.zulvaza.sellercenter.ui.components.SignedRemoteImage
 import com.zulvaza.sellercenter.ui.components.StatusPill
 import com.zulvaza.sellercenter.ui.components.VerifyCurrentPinModal
@@ -156,7 +163,8 @@ enum class AccountSubScreen {
     SECURITY_PIN,
     SECURITY_TWO_FACTOR,
     SECURITY_PASSWORD,
-    SECURITY_DEVICES
+    SECURITY_DEVICES,
+    SECURITY_ACTIVITY
 }
 
 @Composable
@@ -167,6 +175,11 @@ fun AccountScreen(
     mfaFactors: List<MfaFactor>,
     mfaEnrollment: MfaTotpEnrollment?,
     activeDevices: List<ActiveDeviceSession>,
+    securityState: SellerSecurityState? = null,
+    isSecurityLoading: Boolean = false,
+    securityError: String? = null,
+    oneTimeBackupCodes: List<String>? = null,
+    recoveryNoticeMessage: String? = null,
     hasAppPin: Boolean,
     isAppPinEnabled: Boolean,
     isAppBiometricEnabled: Boolean = false,
@@ -187,8 +200,13 @@ fun AccountScreen(
     onStartTotpEnroll: () -> Unit,
     onConfirmTotpEnroll: (String) -> Unit,
     onCancelTotpEnroll: () -> Unit,
-    onDisableTotp: (String, String, () -> Unit) -> Unit,
+    onDisableTotp: (String, String, String, () -> Unit) -> Unit,
+    onLoadSecurity: () -> Unit = {},
+    onGenerateBackupCodes: () -> Unit = {},
+    onClearBackupCodes: () -> Unit = {},
+    onDismissRecoveryNotice: () -> Unit = {},
     onRefreshDevices: () -> Unit,
+    onLogoutOtherDevices: () -> Unit = {},
     onRemoveDevice: (String, String) -> Unit,
     updateState: ApkUpdateUiState = ApkUpdateUiState(),
     onCheckForUpdate: (Boolean) -> Unit = {},
@@ -233,6 +251,7 @@ fun AccountScreen(
     val verifiedFactor = mfaFactors.firstOrNull {
         it.factorType.equals("totp", true) && it.status.equals("verified", true)
     }
+    val effective2faActive = (securityState?.authenticator == true) || verifiedFactor != null
 
     when (subScreen) {
         AccountSubScreen.VERIFICATION -> VerificationDetailsPage(
@@ -265,12 +284,14 @@ fun AccountScreen(
         AccountSubScreen.SECURITY_HUB -> SecurityHubSubScreen(
             hasAppPin = hasAppPin,
             isAppPinEnabled = isAppPinEnabled,
-            is2faActive = verifiedFactor != null,
+            is2faActive = effective2faActive,
             deviceCount = displayDevices.size,
+            activityCount = securityState?.events?.size,
             onOpenAppPin = { subScreen = AccountSubScreen.SECURITY_PIN },
             onOpenTwoFactor = { subScreen = AccountSubScreen.SECURITY_TWO_FACTOR },
             onOpenPassword = { subScreen = AccountSubScreen.SECURITY_PASSWORD },
             onOpenDevices = { subScreen = AccountSubScreen.SECURITY_DEVICES },
+            onOpenActivity = { subScreen = AccountSubScreen.SECURITY_ACTIVITY },
             onBack = { subScreen = AccountSubScreen.MENU }
         )
 
@@ -289,11 +310,19 @@ fun AccountScreen(
         AccountSubScreen.SECURITY_TWO_FACTOR -> TwoFactorSecurityPage(
             verifiedFactor = verifiedFactor,
             mfaEnrollment = mfaEnrollment,
+            securityState = securityState,
+            isSecurityLoading = isSecurityLoading,
+            oneTimeBackupCodes = oneTimeBackupCodes,
+            recoveryNoticeMessage = recoveryNoticeMessage,
             isBusy = isBusy,
+            onLoadSecurity = onLoadSecurity,
             onStartTotpEnroll = onStartTotpEnroll,
             onConfirmTotpEnroll = onConfirmTotpEnroll,
             onCancelTotpEnroll = onCancelTotpEnroll,
             onDisableTotp = onDisableTotp,
+            onGenerateBackupCodes = onGenerateBackupCodes,
+            onClearBackupCodes = onClearBackupCodes,
+            onDismissRecoveryNotice = onDismissRecoveryNotice,
             onToast = onToast,
             onBack = { subScreen = AccountSubScreen.SECURITY_HUB }
         )
@@ -311,7 +340,16 @@ fun AccountScreen(
             isBusy = isBusy,
             isRefreshing = isDevicesRefreshing,
             onRefreshDevices = onRefreshDevices,
+            onLogoutOtherDevices = onLogoutOtherDevices,
             onRemoveDevice = onRemoveDevice,
+            onBack = { subScreen = AccountSubScreen.SECURITY_HUB }
+        )
+
+        AccountSubScreen.SECURITY_ACTIVITY -> SecurityActivityPage(
+            events = securityState?.events.orEmpty(),
+            isLoading = isSecurityLoading,
+            errorMessage = securityError,
+            onRefresh = onLoadSecurity,
             onBack = { subScreen = AccountSubScreen.SECURITY_HUB }
         )
 
@@ -600,10 +638,12 @@ private fun SecurityHubSubScreen(
     isAppPinEnabled: Boolean,
     is2faActive: Boolean,
     deviceCount: Int,
+    activityCount: Int? = null,
     onOpenAppPin: () -> Unit,
     onOpenTwoFactor: () -> Unit,
     onOpenPassword: () -> Unit,
     onOpenDevices: () -> Unit,
+    onOpenActivity: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -733,6 +773,17 @@ private fun SecurityHubSubScreen(
                 badgePositive = deviceCount > 0,
                 onClick = onOpenDevices,
                 testTag = "security_open_devices"
+            )
+
+            SettingsMenuNavigationCard(
+                icon = Icons.Default.AccessTime,
+                iconTint = MaterialTheme.colorScheme.primary,
+                title = "Security Activity",
+                subtitle = "Last 30 days of sign-ins, MFA & security events",
+                badgeText = activityCount?.let { "$it Events" },
+                badgePositive = true,
+                onClick = onOpenActivity,
+                testTag = "security_open_activity"
             )
         }
     }
@@ -1057,14 +1108,23 @@ private fun AppLockPinPage(
 private fun TwoFactorSecurityPage(
     verifiedFactor: MfaFactor?,
     mfaEnrollment: MfaTotpEnrollment?,
+    securityState: SellerSecurityState? = null,
+    isSecurityLoading: Boolean = false,
+    oneTimeBackupCodes: List<String>? = null,
+    recoveryNoticeMessage: String? = null,
     isBusy: Boolean,
+    onLoadSecurity: () -> Unit = {},
     onStartTotpEnroll: () -> Unit,
     onConfirmTotpEnroll: (String) -> Unit,
     onCancelTotpEnroll: () -> Unit,
-    onDisableTotp: (String, String, () -> Unit) -> Unit,
+    onDisableTotp: (String, String, String, () -> Unit) -> Unit,
+    onGenerateBackupCodes: () -> Unit = {},
+    onClearBackupCodes: () -> Unit = {},
+    onDismissRecoveryNotice: () -> Unit = {},
     onToast: (String, Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    SecureScreenEffect()
     BackHandler { onBack() }
 
     val context = LocalContext.current
@@ -1072,7 +1132,163 @@ private fun TwoFactorSecurityPage(
     var enrollCode by remember { mutableStateOf("") }
     var disableCode by remember { mutableStateOf("") }
     var totpVerifyModalTitle by remember { mutableStateOf<String?>(null) }
+    var pendingTotpAction by remember { mutableStateOf("remove") }
+    var showRegenerateConfirm by remember { mutableStateOf(false) }
     var isSavingQr by remember { mutableStateOf(false) }
+
+    val saveCodesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val codesToSave = oneTimeBackupCodes
+        if (uri != null && !codesToSave.isNullOrEmpty()) {
+            val saved = runCatching {
+                val content = buildString {
+                    appendLine("ZULVAZA Seller Center — Backup Recovery Codes")
+                    appendLine("Keep these codes somewhere safe. Each code can be used once.")
+                    appendLine()
+                    codesToSave.forEachIndexed { idx, code ->
+                        appendLine("${idx + 1}. $code")
+                    }
+                }
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                } ?: error("Unable to open file")
+            }.isSuccess
+            if (saved) {
+                onToast("Backup codes saved to file", false)
+            } else {
+                onToast("Could not save backup codes file", true)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        onLoadSecurity()
+    }
+    DisposableEffect(Unit) {
+        onDispose { onClearBackupCodes() }
+    }
+
+    if (showRegenerateConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRegenerateConfirm = false },
+            title = { Text("Generate new backup codes?") },
+            text = {
+                Text("Creating a new list of 8 one-time backup codes immediately invalidates any unused previous codes. Save or copy them right away—they are shown only once.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRegenerateConfirm = false
+                        onGenerateBackupCodes()
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.testTag("confirm_generate_backup_codes_button")
+                ) {
+                    Text("Generate Codes")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRegenerateConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (!oneTimeBackupCodes.isNullOrEmpty()) {
+        AlertDialog(
+            onDismissRequest = { onClearBackupCodes() },
+            title = { Text("Save Your 8 Backup Codes") },
+            text = {
+                SecureScreenEffect()
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        color = statusSoftContainer(WarningAmberLight, WarningAmberSoft),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, statusForeground(WarningAmber, WarningAmberLight).copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Shown only once and never stored on this phone. Any old backup codes are now replaced.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = statusForeground(WarningAmber, WarningAmberLight),
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            oneTimeBackupCodes.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    pair.forEach { code ->
+                                        Text(
+                                            text = code,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val text = oneTimeBackupCodes.joinToString("\n")
+                                copyToClipboard(context, "ZULVAZA Backup Codes", text)
+                                onToast("Backup codes copied", false)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("backup_codes_copy_button")
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Copy", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                saveCodesLauncher.launch("zulvaza-backup-codes.txt")
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("backup_codes_save_txt_button")
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Save .txt", maxLines = 1)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onClearBackupCodes() },
+                    modifier = Modifier.testTag("backup_codes_done_button")
+                ) {
+                    Text("Done")
+                }
+            }
+        )
+    }
 
     val activeTotpTitle = totpVerifyModalTitle
     if (activeTotpTitle != null && verifiedFactor != null) {
@@ -1083,6 +1299,7 @@ private fun TwoFactorSecurityPage(
             },
             title = { Text(activeTotpTitle) },
             text = {
+                SecureScreenEffect()
                 Column {
                     Text(
                         "Enter the current 6-digit code from your authenticator app to verify before turning off or removing 2FA.",
@@ -1094,7 +1311,7 @@ private fun TwoFactorSecurityPage(
                         onCodeChange = { disableCode = it },
                         onComplete = { entered ->
                             if (!isBusy) {
-                                onDisableTotp(verifiedFactor.id, entered) {
+                                onDisableTotp(verifiedFactor.id, entered, pendingTotpAction) {
                                     disableCode = ""
                                     totpVerifyModalTitle = null
                                 }
@@ -1107,7 +1324,7 @@ private fun TwoFactorSecurityPage(
             confirmButton = {
                 Button(
                     onClick = {
-                        onDisableTotp(verifiedFactor.id, disableCode) {
+                        onDisableTotp(verifiedFactor.id, disableCode, pendingTotpAction) {
                             disableCode = ""
                             totpVerifyModalTitle = null
                         }
@@ -1201,6 +1418,7 @@ private fun TwoFactorSecurityPage(
                             } else {
                                 if (verifiedFactor != null) {
                                     disableCode = ""
+                                    pendingTotpAction = "disable"
                                     totpVerifyModalTitle = "Verify Code to Turn Off 2FA"
                                 } else if (mfaEnrollment != null) {
                                     enrollCode = ""
@@ -1267,6 +1485,7 @@ private fun TwoFactorSecurityPage(
                             OutlinedButton(
                                 onClick = {
                                     disableCode = ""
+                                    pendingTotpAction = "remove"
                                     totpVerifyModalTitle = "Verify Code to Remove Authenticator"
                                 },
                                 enabled = !isBusy,
@@ -1275,7 +1494,7 @@ private fun TwoFactorSecurityPage(
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("totp_remove_button")
                             ) {
                                 Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1446,6 +1665,109 @@ private fun TwoFactorSecurityPage(
                 }
             }
         }
+        if (!recoveryNoticeMessage.isNullOrBlank()) {
+            val warnFg = statusForeground(WarningAmber, WarningAmberLight)
+            Surface(
+                color = statusSoftContainer(WarningAmberLight, WarningAmberSoft),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, warnFg.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = warnFg, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Re-setup recommended",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = warnFg
+                        )
+                        Text(
+                            text = recoveryNoticeMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = onDismissRecoveryNotice) { Text("Dismiss") }
+                }
+            }
+        }
+
+        // Backup Recovery Codes Card
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("backup_codes_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Backup Recovery Codes", style = MaterialTheme.typography.titleMedium)
+                        val countText = when {
+                            isSecurityLoading && securityState == null -> "Loading..."
+                            securityState != null -> "${securityState.backupCodesLeft} of ${securityState.backupCodesTotal} unused"
+                            else -> "8 one-time recovery codes"
+                        }
+                        Text(
+                            text = countText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    text = "Save 8 one-time codes in case you lose access to your authenticator app. Generating a new list immediately replaces any old codes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = { showRegenerateConfirm = true },
+                    enabled = (verifiedFactor != null || securityState?.authenticator == true) && !isBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("generate_backup_codes_button")
+                ) {
+                    Text(
+                        text = if ((securityState?.backupCodesLeft ?: 0) > 0) "Regenerate 8 Backup Codes" else "Create 8 Backup Codes",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (verifiedFactor == null && securityState?.authenticator != true) {
+                    Text(
+                        text = "Turn on Two-Factor Authenticator first to generate backup codes.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         }
     }
 }
@@ -1459,6 +1781,7 @@ private fun ChangePasswordPage(
     onToast: (String, Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    SecureScreenEffect()
     BackHandler { onBack() }
 
     val scope = rememberCoroutineScope()
@@ -1842,12 +2165,15 @@ private fun DeviceLoginsPage(
     isBusy: Boolean,
     isRefreshing: Boolean,
     onRefreshDevices: () -> Unit,
+    onLogoutOtherDevices: () -> Unit = {},
     onRemoveDevice: (String, String) -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
 
     var pendingRemoveDevice by remember { mutableStateOf<ActiveDeviceSession?>(null) }
+    var showLogoutOthersConfirm by remember { mutableStateOf(false) }
+    val otherDeviceCount = remember(devices) { devices.count { !it.isCurrentDevice } }
 
     LaunchedEffect(Unit) {
         onRefreshDevices()
@@ -1855,6 +2181,32 @@ private fun DeviceLoginsPage(
             delay(20_000L)
             onRefreshDevices()
         }
+    }
+
+    if (showLogoutOthersConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutOthersConfirm = false },
+            title = { Text("Sign out all other devices?") },
+            text = {
+                Text("This will sign out $otherDeviceCount other signed-in device(s). Your current phone stays signed in.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutOthersConfirm = false
+                        onLogoutOtherDevices()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
+                    modifier = Modifier.testTag("confirm_logout_other_devices_button")
+                ) { Text("Sign Out Others") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showLogoutOthersConfirm = false },
+                    modifier = Modifier.testTag("cancel_logout_other_devices_button")
+                ) { Text("Cancel") }
+            }
+        )
     }
 
     val activeRemoveTarget = pendingRemoveDevice
@@ -1948,6 +2300,24 @@ private fun DeviceLoginsPage(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (otherDeviceCount > 0) {
+                        OutlinedButton(
+                            onClick = { showLogoutOthersConfirm = true },
+                            enabled = !isBusy && !isRefreshing,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("logout_other_devices_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sign out all other devices ($otherDeviceCount)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
                     if (devices.isEmpty()) {
                         Card(
                             shape = RoundedCornerShape(20.dp),
@@ -2162,6 +2532,249 @@ private fun DeviceLoginsPage(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SecurityActivityPage(
+    events: List<SecurityActivityEvent>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler { onBack() }
+
+    LaunchedEffect(Unit) {
+        onRefresh()
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("security_activity_back_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column {
+                        Text(
+                            text = "Security Activity",
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Last 30 days (up to 100 entries)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isLoading,
+                    modifier = Modifier.testTag("security_activity_refresh_button")
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh activity")
+                    }
+                }
+            }
+
+            PullToRefreshBox(
+                isRefreshing = isLoading,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!errorMessage.isNullOrBlank()) {
+                        val errFg = statusForeground(ErrorRed, ErrorRedLight)
+                        Surface(
+                            color = statusSoftContainer(ErrorRedLight, ErrorRedSoft),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, errFg.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = errFg, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = errFg,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onRefresh) {
+                                    Text("Retry", color = errFg)
+                                }
+                            }
+                        }
+                    }
+
+                    if (isLoading && events.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    } else if (events.isEmpty()) {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Security,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Text(
+                                    text = "No security events yet",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Sign-in locks, password changes, authenticator updates, and device sign-outs from the last 30 days will appear here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        val warnFg = statusForeground(WarningAmber, WarningAmberLight)
+                        val warnSoft = statusSoftContainer(WarningAmberLight, WarningAmberSoft)
+                        events.forEach { ev ->
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (ev.isWarning) warnSoft else MaterialTheme.colorScheme.surface
+                                ),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (ev.isWarning) warnFg.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("security_event_${ev.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = (if (ev.isWarning) warnFg else MaterialTheme.colorScheme.primary).copy(alpha = 0.14f),
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (ev.isWarning) Icons.Default.Warning else Icons.Default.Security,
+                                                contentDescription = null,
+                                                tint = if (ev.isWarning) warnFg else MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = ev.label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (ev.isWarning) warnFg else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (ev.detail.isNotBlank()) {
+                                            Text(
+                                                text = ev.detail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        val metaParts = buildList {
+                                            if (ev.device.isNotBlank()) add(ev.device)
+                                            if (ev.ip.isNotBlank()) add("IP ${ev.ip}")
+                                        }
+                                        if (metaParts.isNotEmpty()) {
+                                            Text(
+                                                text = metaParts.joinToString(" · "),
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (ev.createdAt.isNotBlank()) {
+                                            Text(
+                                                text = Formatters.formatIsoTimestamp(ev.createdAt),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun VerificationDetailsPage(
     verification: SellerVerification,
@@ -2170,6 +2783,7 @@ private fun VerificationDetailsPage(
     onOpenEditor: () -> Unit,
     onBack: () -> Unit
 ) {
+    SecureScreenEffect()
     BackHandler { onBack() }
 
     val d = verification.details
