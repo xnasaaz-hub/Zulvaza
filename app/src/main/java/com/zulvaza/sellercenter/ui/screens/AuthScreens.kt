@@ -481,6 +481,11 @@ fun SignUpScreen(
 @Composable
 fun LoginScreen(
     requiresMfa: Boolean,
+    loginVerifyEmail: String? = null,
+    loginVerifyCodeSent: Boolean = true,
+    loginVerifyServerError: String? = null,
+    loginVerifyOtpErrorNonce: Int = 0,
+    loginVerifyResendCooldownNonce: Int = 0,
     loginLockedUntilEpochMs: Long = 0L,
     recoveryStep: RecoveryStep,
     recoveryEmail: String,
@@ -490,6 +495,9 @@ fun LoginScreen(
     isBusy: Boolean,
     onClearAuthError: () -> Unit,
     onLogin: (email: String, password: String) -> Unit,
+    onVerifyLoginEmailOtp: (code: String) -> Unit = {},
+    onResendLoginEmailOtp: () -> Unit = {},
+    onCancelLoginEmailVerify: () -> Unit = {},
     onOpenForgotPassword: (String) -> Unit,
     onSendPasswordReset: (email: String) -> Unit,
     onVerifyRecoveryOtp: (code: String) -> Unit,
@@ -503,22 +511,14 @@ fun LoginScreen(
     onGoToSignUp: () -> Unit,
     onBack: () -> Unit
 ) {
-    val inSubFlow = requiresMfa || recoveryStep != RecoveryStep.NONE
+    val isVerifyingLoginEmail = !loginVerifyEmail.isNullOrBlank()
+    val inSubFlow = requiresMfa || isVerifyingLoginEmail || recoveryStep != RecoveryStep.NONE
     val needsSecureScreen = requiresMfa ||
+        isVerifyingLoginEmail ||
         recoveryStep == RecoveryStep.NONE ||
         recoveryStep == RecoveryStep.NEW_PASSWORD
     if (needsSecureScreen) {
         SecureScreenEffect()
-    }
-
-    if (inSubFlow) {
-        BackHandler {
-            when {
-                requiresMfa -> onCancelMfa()
-                recoveryStep == RecoveryStep.OTP -> onChangeRecoveryEmail()
-                else -> onCancelRecovery()
-            }
-        }
     }
 
     val scope = rememberCoroutineScope()
@@ -527,11 +527,31 @@ fun LoginScreen(
     var showPassword by remember { mutableStateOf(false) }
     var loginValidationError by remember { mutableStateOf<String?>(null) }
     var totpCode by remember { mutableStateOf("") }
+    var loginVerifyOtpCode by remember(loginVerifyEmail) { mutableStateOf("") }
+    var loginVerifyResendSeconds by remember(loginVerifyEmail) { mutableIntStateOf(0) }
     var useBackupCodeMode by remember(requiresMfa) { mutableStateOf(false) }
     var backupCodeInput by remember(requiresMfa) { mutableStateOf("") }
     var remainingLockSeconds by remember(loginLockedUntilEpochMs) {
         val diff = ((loginLockedUntilEpochMs - System.currentTimeMillis()) / 1000L).toInt()
         mutableIntStateOf(diff.coerceAtLeast(0))
+    }
+
+    fun exitLoginEmailVerify() {
+        password = ""
+        loginVerifyOtpCode = ""
+        loginValidationError = null
+        onCancelLoginEmailVerify()
+    }
+
+    if (inSubFlow) {
+        BackHandler {
+            when {
+                isVerifyingLoginEmail -> exitLoginEmailVerify()
+                requiresMfa -> onCancelMfa()
+                recoveryStep == RecoveryStep.OTP -> onChangeRecoveryEmail()
+                else -> onCancelRecovery()
+            }
+        }
     }
 
     var emailInput by remember(recoveryStep, recoveryEmail) { mutableStateOf(recoveryEmail) }
@@ -541,6 +561,24 @@ fun LoginScreen(
     var confirmNewPassword by remember(recoveryStep) { mutableStateOf("") }
     var showNewPassword by remember { mutableStateOf(false) }
     var showConfirmNewPassword by remember { mutableStateOf(false) }
+
+    LaunchedEffect(loginVerifyOtpErrorNonce) {
+        if (loginVerifyOtpErrorNonce > 0 && isVerifyingLoginEmail) {
+            loginVerifyOtpCode = ""
+        }
+    }
+
+    LaunchedEffect(loginVerifyEmail, loginVerifyResendCooldownNonce) {
+        if (!loginVerifyEmail.isNullOrBlank() && loginVerifyResendCooldownNonce > 0) {
+            loginVerifyResendSeconds = 60
+            while (loginVerifyResendSeconds > 0) {
+                delay(1000)
+                loginVerifyResendSeconds--
+            }
+        } else {
+            loginVerifyResendSeconds = 0
+        }
+    }
 
     LaunchedEffect(loginLockedUntilEpochMs) {
         if (loginLockedUntilEpochMs > System.currentTimeMillis()) {
@@ -589,6 +627,7 @@ fun LoginScreen(
     }
 
     val headerSubtitle = when {
+        isVerifyingLoginEmail -> "Verify your seller email to finish signing in"
         requiresMfa -> "Enter the 6-digit code from your authenticator app"
         recoveryStep == RecoveryStep.EMAIL -> "Step 1 of 3 • Enter your seller email"
         recoveryStep == RecoveryStep.OTP -> "Step 2 of 3 • Code sent to $recoveryEmail"
@@ -603,6 +642,7 @@ fun LoginScreen(
         showBack = inSubFlow,
         onBackClick = {
             when {
+                isVerifyingLoginEmail -> exitLoginEmailVerify()
                 requiresMfa -> onCancelMfa()
                 recoveryStep == RecoveryStep.OTP -> onChangeRecoveryEmail()
                 else -> onCancelRecovery()
@@ -625,6 +665,37 @@ fun LoginScreen(
         } else null
     ) {
         when {
+            isVerifyingLoginEmail -> {
+                val topError = when {
+                    !authErrorMessage.isNullOrBlank() -> authErrorMessage
+                    !loginVerifyCodeSent && !loginVerifyServerError.isNullOrBlank() -> loginVerifyServerError
+                    else -> null
+                }
+                if (!topError.isNullOrBlank()) {
+                    AuthErrorCallout(topError)
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+                OtpVerifySection(
+                    title = "Verify your email",
+                    helperNote = "Your account is not verified yet. Enter the code we sent to $loginVerifyEmail.",
+                    code = loginVerifyOtpCode,
+                    resendSeconds = loginVerifyResendSeconds,
+                    isBusy = isBusy,
+                    onCodeChange = {
+                        loginVerifyOtpCode = it
+                        onClearAuthError()
+                    },
+                    onVerify = { onVerifyLoginEmailOtp(it) },
+                    onResend = {
+                        onClearAuthError()
+                        onResendLoginEmailOtp()
+                    },
+                    onCancel = ::exitLoginEmailVerify,
+                    verifyButtonTag = "login_email_otp_verify_button",
+                    cancelButtonText = "Back to login"
+                )
+            }
+
             requiresMfa -> {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -1670,7 +1741,9 @@ private fun OtpVerifySection(
     onVerify: (String) -> Unit,
     onResend: () -> Unit,
     onCancel: () -> Unit,
-    verifyButtonTag: String
+    verifyButtonTag: String,
+    title: String = "Verify Your Inbox",
+    cancelButtonText: String = "Change email"
 ) {
     val primary = MaterialTheme.colorScheme.primary
     Column(
@@ -1693,7 +1766,7 @@ private fun OtpVerifySection(
         }
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "Verify Your Inbox",
+            text = title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = SellerHeadingInk
@@ -1745,14 +1818,18 @@ private fun OtpVerifySection(
         ) {
             TextButton(
                 onClick = onCancel,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("otp_cancel_button")
             ) {
-                Text("Change email", color = SellerHeadingInk)
+                Text(cancelButtonText, color = SellerHeadingInk)
             }
             TextButton(
                 onClick = onResend,
                 enabled = resendSeconds == 0 && !isBusy,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("otp_resend_button")
             ) {
                 Text(
                     text = if (resendSeconds > 0) "Resend (${resendSeconds}s)" else "Resend code",

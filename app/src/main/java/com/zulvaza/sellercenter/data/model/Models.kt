@@ -306,6 +306,7 @@ data class SellerDeviceRegistrationResult(
 
 sealed class SellerLoginApiResult {
     data class Success(val session: UserSession) : SellerLoginApiResult()
+    data class EmailUnverified(val message: String, val codeSent: Boolean) : SellerLoginApiResult()
     data class WrongPassword(val message: String) : SellerLoginApiResult()
     data class Locked(val message: String, val retryAfterSeconds: Int) : SellerLoginApiResult()
     data class ServerUnavailable(val message: String) : SellerLoginApiResult()

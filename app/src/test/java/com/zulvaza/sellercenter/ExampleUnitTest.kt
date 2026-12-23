@@ -803,6 +803,30 @@ class ExampleUnitTest {
         val msg404 = (err404 as com.zulvaza.sellercenter.data.model.SellerLoginApiResult.Error).message
         assertTrue(msg404.contains("404"))
         assertTrue(msg404.contains("sellercenter.zulvaza.com"))
+
+        val unverifiedSent = DashboardApiClient.parseSellerLoginResponse(
+            403,
+            """{"error":"Email not verified","locked":false,"email_unverified":true,"code_sent":true}"""
+        )
+        assertTrue(unverifiedSent is com.zulvaza.sellercenter.data.model.SellerLoginApiResult.EmailUnverified)
+        val us = unverifiedSent as com.zulvaza.sellercenter.data.model.SellerLoginApiResult.EmailUnverified
+        assertTrue(us.codeSent)
+        assertEquals("Email not verified", us.message)
+
+        val unverifiedNotSent = DashboardApiClient.parseSellerLoginResponse(
+            403,
+            """{"error":"Please wait 45 seconds before requesting a new code.","locked":false,"email_unverified":true,"code_sent":false}"""
+        )
+        assertTrue(unverifiedNotSent is com.zulvaza.sellercenter.data.model.SellerLoginApiResult.EmailUnverified)
+        val uns = unverifiedNotSent as com.zulvaza.sellercenter.data.model.SellerLoginApiResult.EmailUnverified
+        assertFalse(uns.codeSent)
+        assertEquals("Please wait 45 seconds before requesting a new code.", uns.message)
+
+        val forbiddenOther = DashboardApiClient.parseSellerLoginResponse(
+            403,
+            """{"error":"Access denied","locked":false,"email_unverified":false}"""
+        )
+        assertTrue(forbiddenOther is com.zulvaza.sellercenter.data.model.SellerLoginApiResult.Error)
     }
 
     @Test

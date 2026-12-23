@@ -686,6 +686,19 @@ class DashboardApiClient(
                         retryAfterSeconds = retryFromJson ?: retryFromHeader ?: DEFAULT_LOCK_SECONDS
                     )
                 }
+                403 -> {
+                    val emailUnverified = obj?.let { PureJsonParser.optBoolean(it, "email_unverified", false) } ?: false
+                    val codeSent = obj?.let { PureJsonParser.optBoolean(it, "code_sent", false) } ?: false
+                    val msg = parseApiError(rawJson, "Your account email is not verified yet.")
+                    if (emailUnverified) {
+                        SellerLoginApiResult.EmailUnverified(
+                            message = msg,
+                            codeSent = codeSent
+                        )
+                    } else {
+                        SellerLoginApiResult.Error(message = msg, statusCode = statusCode)
+                    }
+                }
                 401 -> {
                     val locked = obj?.let { PureJsonParser.optBoolean(it, "locked", false) } ?: false
                     val msg = parseApiError(rawJson, "Incorrect email or password.")

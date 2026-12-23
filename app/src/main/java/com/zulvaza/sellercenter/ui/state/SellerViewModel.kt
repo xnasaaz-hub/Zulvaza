@@ -175,6 +175,11 @@ data class SellerUiState(
     val oneTimeBackupCodes: List<String>? = null,
     val otpPendingEmail: String? = null,
     val otpErrorNonce: Int = 0,
+    val loginVerifyEmail: String? = null,
+    val loginVerifyCodeSent: Boolean = true,
+    val loginVerifyServerError: String? = null,
+    val loginVerifyOtpErrorNonce: Int = 0,
+    val loginVerifyResendCooldownNonce: Int = 0,
     val loginOtpPendingEmail: String? = null,
     val recoveryStep: RecoveryStep = RecoveryStep.NONE,
     val recoveryEmail: String = "",
@@ -229,6 +234,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingDeepLink: DeepLinkDestination? = null
     private var pendingNotificationPath: String? = null
     private var pendingSignupPassword: String? = null
+    // Held only in memory while the login email-verification screen is open; never persisted or logged.
+    private var pendingLoginEmailVerifyPassword: String? = null
     private var pendingRecoverySession: UserSession? = null
     private var cnicOcrJob: Job? = null
     private var heartbeatJob: Job? = null
@@ -334,6 +341,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        pendingSignupPassword = null
+        pendingLoginEmailVerifyPassword = null
         heartbeatJob?.cancel()
         runCatching { realtimeSessions.disconnect() }
         super.onCleared()
@@ -1248,18 +1257,22 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun signIn(email: String, password: String) {
+        val cleanEmail = email.trim().lowercase(Locale.US)
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, authErrorMessage = null) }
             try {
                 // Strictly route password login through /api/public/seller-login (NO direct fallback that bypasses lock)
-                when (val apiResult = dashboardApi.sellerPasswordLogin(email, password)) {
+                when (val apiResult = dashboardApi.sellerPasswordLogin(cleanEmail, password)) {
                     is SellerLoginApiResult.Success -> {
+                        pendingLoginEmailVerifyPassword = null
                         val mfaResult = supabase.checkMfaChallengeForSession(apiResult.session)
                         if (mfaResult.requiresMfa && mfaResult.verifiedTotpFactorId != null) {
                             _uiState.update {
                                 it.copy(
                                     pendingMfaSession = mfaResult.session,
                                     pendingMfaFactorId = mfaResult.verifiedTotpFactorId,
+                                    loginVerifyEmail = null,
+                                    loginVerifyServerError = null,
                                     loginLockedUntilEpochMs = 0L,
                                     authErrorMessage = null,
                                     isOnline = true,
@@ -1267,11 +1280,37 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                                 )
                             }
                         } else {
-                            _uiState.update { it.copy(loginLockedUntilEpochMs = 0L) }
+                            _uiState.update {
+                                it.copy(
+                                    loginVerifyEmail = null,
+                                    loginVerifyServerError = null,
+                                    loginLockedUntilEpochMs = 0L
+                                )
+                            }
                             completeSignIn(mfaResult.session)
                         }
                     }
+                    is SellerLoginApiResult.EmailUnverified -> {
+                        pendingLoginEmailVerifyPassword = password
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                loginLockedUntilEpochMs = 0L,
+                                loginVerifyEmail = cleanEmail,
+                                loginVerifyCodeSent = apiResult.codeSent,
+                                loginVerifyServerError = if (!apiResult.codeSent) apiResult.message else null,
+                                loginVerifyOtpErrorNonce = 0,
+                                loginVerifyResendCooldownNonce = if (apiResult.codeSent) {
+                                    it.loginVerifyResendCooldownNonce + 1
+                                } else {
+                                    it.loginVerifyResendCooldownNonce
+                                },
+                                authErrorMessage = null
+                            )
+                        }
+                    }
                     is SellerLoginApiResult.WrongPassword -> {
+                        pendingLoginEmailVerifyPassword = null
                         _uiState.update {
                             it.copy(
                                 isBusy = false,
@@ -1282,6 +1321,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                         showToast(apiResult.message, isError = true)
                     }
                     is SellerLoginApiResult.Locked -> {
+                        pendingLoginEmailVerifyPassword = null
                         val lockUntil = System.currentTimeMillis() + (apiResult.retryAfterSeconds.coerceAtLeast(1) * 1000L)
                         _uiState.update {
                             it.copy(
@@ -1316,6 +1356,173 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(isBusy = false, authErrorMessage = msg) }
                 showToast(msg, isError = true)
             }
+        }
+    }
+
+    fun verifyLoginEmailOtp(code: String) {
+        val cleanEmail = _uiState.value.loginVerifyEmail?.trim()?.lowercase(Locale.US) ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, authErrorMessage = null, loginVerifyServerError = null) }
+            try {
+                val session = supabase.verifySignupOtp(cleanEmail, code)
+                pendingLoginEmailVerifyPassword = null
+                val mfaResult = supabase.checkMfaChallengeForSession(session)
+                if (mfaResult.requiresMfa && mfaResult.verifiedTotpFactorId != null) {
+                    _uiState.update {
+                        it.copy(
+                            pendingMfaSession = mfaResult.session,
+                            pendingMfaFactorId = mfaResult.verifiedTotpFactorId,
+                            loginVerifyEmail = null,
+                            loginVerifyCodeSent = true,
+                            loginVerifyServerError = null,
+                            loginVerifyOtpErrorNonce = 0,
+                            authErrorMessage = null,
+                            isOnline = true,
+                            isBusy = false
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            loginVerifyEmail = null,
+                            loginVerifyCodeSent = true,
+                            loginVerifyServerError = null,
+                            loginVerifyOtpErrorNonce = 0,
+                            authErrorMessage = null
+                        )
+                    }
+                    completeSignIn(mfaResult.session)
+                }
+            } catch (_: Exception) {
+                val msg = "That code is not correct. Request a new code."
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        authErrorMessage = msg,
+                        loginVerifyOtpErrorNonce = it.loginVerifyOtpErrorNonce + 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun resendLoginEmailOtp() {
+        val cleanEmail = _uiState.value.loginVerifyEmail?.trim()?.lowercase(Locale.US) ?: return
+        val password = pendingLoginEmailVerifyPassword
+        if (password.isNullOrEmpty()) {
+            _uiState.update {
+                it.copy(
+                    loginVerifyEmail = null,
+                    loginVerifyCodeSent = true,
+                    loginVerifyServerError = null,
+                    loginVerifyOtpErrorNonce = 0,
+                    authErrorMessage = "Please enter your password again to request a new code."
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, authErrorMessage = null) }
+            when (val apiResult = dashboardApi.sellerPasswordLogin(cleanEmail, password)) {
+                is SellerLoginApiResult.EmailUnverified -> {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            loginVerifyCodeSent = apiResult.codeSent,
+                            loginVerifyServerError = if (!apiResult.codeSent) apiResult.message else null,
+                            loginVerifyResendCooldownNonce = if (apiResult.codeSent) {
+                                it.loginVerifyResendCooldownNonce + 1
+                            } else {
+                                it.loginVerifyResendCooldownNonce
+                            }
+                        )
+                    }
+                    if (apiResult.codeSent) {
+                        showToast("Verification code sent to $cleanEmail")
+                    }
+                }
+                is SellerLoginApiResult.Success -> {
+                    pendingLoginEmailVerifyPassword = null
+                    val mfaResult = supabase.checkMfaChallengeForSession(apiResult.session)
+                    if (mfaResult.requiresMfa && mfaResult.verifiedTotpFactorId != null) {
+                        _uiState.update {
+                            it.copy(
+                                pendingMfaSession = mfaResult.session,
+                                pendingMfaFactorId = mfaResult.verifiedTotpFactorId,
+                                loginVerifyEmail = null,
+                                loginVerifyServerError = null,
+                                authErrorMessage = null,
+                                isOnline = true,
+                                isBusy = false
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                loginVerifyEmail = null,
+                                loginVerifyServerError = null,
+                                authErrorMessage = null
+                            )
+                        }
+                        completeSignIn(mfaResult.session)
+                    }
+                }
+                is SellerLoginApiResult.Locked -> {
+                    pendingLoginEmailVerifyPassword = null
+                    val lockUntil = System.currentTimeMillis() + (apiResult.retryAfterSeconds.coerceAtLeast(1) * 1000L)
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            loginVerifyEmail = null,
+                            loginVerifyServerError = null,
+                            loginLockedUntilEpochMs = lockUntil,
+                            authErrorMessage = apiResult.message
+                        )
+                    }
+                }
+                is SellerLoginApiResult.WrongPassword -> {
+                    pendingLoginEmailVerifyPassword = null
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            loginVerifyEmail = null,
+                            loginVerifyServerError = null,
+                            authErrorMessage = apiResult.message
+                        )
+                    }
+                }
+                is SellerLoginApiResult.ServerUnavailable -> {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            loginVerifyCodeSent = false,
+                            loginVerifyServerError = apiResult.message
+                        )
+                    }
+                }
+                is SellerLoginApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            loginVerifyCodeSent = false,
+                            loginVerifyServerError = apiResult.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelLoginEmailVerification() {
+        pendingLoginEmailVerifyPassword = null
+        _uiState.update {
+            it.copy(
+                loginVerifyEmail = null,
+                loginVerifyCodeSent = true,
+                loginVerifyServerError = null,
+                loginVerifyOtpErrorNonce = 0,
+                authErrorMessage = null
+            )
         }
     }
 
@@ -1655,6 +1862,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun signOut() {
         pendingSignupPassword = null
+        pendingLoginEmailVerifyPassword = null
         pendingRecoverySession = null
         cnicOcrJob?.cancel()
         heartbeatJob?.cancel()
@@ -1711,6 +1919,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             BiometricCryptoVault.secureDeleteAll(getApplication())
         }
         pendingSignupPassword = null
+        pendingLoginEmailVerifyPassword = null
         pendingRecoverySession = null
         pendingNotificationPath = null
         lastSyncedPushKey = null
@@ -2343,6 +2552,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                     is SellerLoginApiResult.WrongPassword -> throw IllegalStateException("Current password is incorrect")
                     is SellerLoginApiResult.Locked -> throw IllegalStateException(loginRes.message)
                     is SellerLoginApiResult.ServerUnavailable -> throw IllegalStateException(loginRes.message)
+                    is SellerLoginApiResult.EmailUnverified -> throw IllegalStateException(loginRes.message)
                     is SellerLoginApiResult.Error -> throw IllegalStateException(loginRes.message)
                 }
 

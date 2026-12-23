@@ -347,6 +347,11 @@ private fun ZulvazaRootContent(
         RootDestination.WELCOME, RootDestination.LOGIN -> {
             LoginScreen(
                 requiresMfa = state.pendingMfaSession != null,
+                loginVerifyEmail = state.loginVerifyEmail,
+                loginVerifyCodeSent = state.loginVerifyCodeSent,
+                loginVerifyServerError = state.loginVerifyServerError,
+                loginVerifyOtpErrorNonce = state.loginVerifyOtpErrorNonce,
+                loginVerifyResendCooldownNonce = state.loginVerifyResendCooldownNonce,
                 loginLockedUntilEpochMs = state.loginLockedUntilEpochMs,
                 recoveryStep = state.recoveryStep,
                 recoveryEmail = state.recoveryEmail,
@@ -356,6 +361,9 @@ private fun ZulvazaRootContent(
                 isBusy = state.isBusy,
                 onClearAuthError = viewModel::clearAuthError,
                 onLogin = viewModel::signIn,
+                onVerifyLoginEmailOtp = viewModel::verifyLoginEmailOtp,
+                onResendLoginEmailOtp = viewModel::resendLoginEmailOtp,
+                onCancelLoginEmailVerify = viewModel::cancelLoginEmailVerification,
                 onOpenForgotPassword = viewModel::openForgotPassword,
                 onSendPasswordReset = viewModel::sendPasswordResetOtp,
                 onVerifyRecoveryOtp = viewModel::verifyRecoveryOtpCode,
