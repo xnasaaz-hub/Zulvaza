@@ -64,6 +64,7 @@ class SessionStore(private val context: Context) {
         val AUTO_DOWNLOAD_UPDATES = booleanPreferencesKey("auto_download_updates")
         val ACTIVE_UPDATE_DOWNLOAD_ID = longPreferencesKey("active_update_download_id")
         val ACTIVE_UPDATE_VERSION_CODE = intPreferencesKey("active_update_version_code")
+        val GUEST_MODE_ACTIVE = booleanPreferencesKey("guest_mode_active")
     }
 
     private fun pushDedupeKey(userId: String): Preferences.Key<String> =
@@ -193,6 +194,16 @@ class SessionStore(private val context: Context) {
             prefs.remove(Keys.CACHE_PRODUCTS)
             prefs.remove(Keys.PENDING_FCM_TOKEN)
             prefs[Keys.DEVICE_REGISTERED_FOR_PUSH] = false
+        }
+    }
+
+    suspend fun isGuestModeActive(): Boolean {
+        return readPrefsSafely()[Keys.GUEST_MODE_ACTIVE] ?: false
+    }
+
+    suspend fun setGuestModeActive(active: Boolean) {
+        safeEdit { prefs ->
+            prefs[Keys.GUEST_MODE_ACTIVE] = active
         }
     }
 

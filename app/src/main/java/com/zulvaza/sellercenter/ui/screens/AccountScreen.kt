@@ -219,29 +219,65 @@ fun AccountScreen(
     themePreset: com.zulvaza.sellercenter.ui.theme.ThemePreset = com.zulvaza.sellercenter.ui.theme.ThemePreset.SUNSET,
     onSetThemeMode: (com.zulvaza.sellercenter.ui.theme.ThemeMode) -> Unit = {},
     onSetThemePreset: (com.zulvaza.sellercenter.ui.theme.ThemePreset) -> Unit = {},
+    isGuestMode: Boolean = false,
+    guestStorageBytes: Long = 0L,
+    onClearGuestData: () -> Unit = {},
     onSignOut: () -> Unit,
     onToast: (String, Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     var subScreen by remember(initialSubScreen) { mutableStateOf(initialSubScreen) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showClearGuestConfirm by remember { mutableStateOf(false) }
 
     if (showLogoutConfirm) {
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
-            title = { Text("Log out?") },
-            text = { Text("You will need to sign in again to access your ZULVAZA Seller Center.") },
+            title = { Text(if (isGuestMode) "Exit Guest Mode?" else "Log out?") },
+            text = {
+                Text(
+                    if (isGuestMode) {
+                        "Your products, images, and store info remain saved locally on this device. You can sign in to a seller account or return to Guest Mode anytime."
+                    } else {
+                        "You will need to sign in again to access your ZULVAZA Seller Center."
+                    }
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
                         showLogoutConfirm = false
                         onSignOut()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
-                ) { Text("Log out") }
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isGuestMode) MaterialTheme.colorScheme.primary else ErrorRed
+                    )
+                ) { Text(if (isGuestMode) "Exit & Sign In" else "Log out") }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showClearGuestConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearGuestConfirm = false },
+            title = { Text("Clear local guest data?") },
+            text = {
+                Text("This permanently removes all guest products, drafts, store images, and local profile saved on this device.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearGuestConfirm = false
+                        onClearGuestData()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                ) { Text("Clear Data") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearGuestConfirm = false }) { Text("Cancel") }
             }
         )
     }
@@ -304,7 +340,7 @@ fun AccountScreen(
             onToggleAppPinWithCurrentPin = onToggleAppPinWithCurrentPin,
             onToggleAppBiometric = onToggleAppBiometric,
             onDeleteAppPinWithCurrentPin = onDeleteAppPinWithCurrentPin,
-            onBack = { subScreen = AccountSubScreen.SECURITY_HUB }
+            onBack = { subScreen = if (isGuestMode) AccountSubScreen.MENU else AccountSubScreen.SECURITY_HUB }
         )
 
         AccountSubScreen.SECURITY_TWO_FACTOR -> TwoFactorSecurityPage(
@@ -434,12 +470,66 @@ fun AccountScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = session?.email ?: "—",
+                                        text = if (isGuestMode) "Guest Mode • Saved locally" else (session?.email ?: "—"),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (isGuestMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (isGuestMode) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_guest_storage_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Local Storage",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    val sizeLabel = formatLocalStorageBytes(guestStorageBytes)
+                                    Text(
+                                        text = "$sizeLabel used on this device",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                OutlinedButton(
+                                    onClick = { showClearGuestConfirm = true },
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.4f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("guest_clear_data_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Clear")
                                 }
                             }
                         }
@@ -451,23 +541,37 @@ fun AccountScreen(
                     SettingsMenuNavigationCard(
                         icon = Icons.Default.VerifiedUser,
                         iconTint = SuccessGreen,
-                        title = "Verification",
-                        subtitle = "Submitted CNIC, legal name, contact & address info",
-                        badgeText = verification.status.label,
-                        badgePositive = verification.status == VerificationStatus.APPROVED,
+                        title = if (isGuestMode) "Seller Profile (Local)" else "Verification",
+                        subtitle = if (isGuestMode) {
+                            "CNIC, name, contact & address saved locally"
+                        } else {
+                            "Submitted CNIC, legal name, contact & address info"
+                        },
+                        badgeText = if (isGuestMode) "Local" else verification.status.label,
+                        badgePositive = isGuestMode || verification.status == VerificationStatus.APPROVED,
                         onClick = { subScreen = AccountSubScreen.VERIFICATION },
                         testTag = "account_verification"
                     )
                 }
 
-                // Security Hub Entry
+                // Security Hub Entry (direct App Lock PIN in Guest Mode)
                 item {
                     SettingsMenuNavigationCard(
                         icon = Icons.Default.Security,
                         iconTint = MaterialTheme.colorScheme.primary,
-                        title = "Security",
-                        subtitle = "App Lock PIN, Two-Factor, Password & Device logins",
-                        onClick = { subScreen = AccountSubScreen.SECURITY_HUB },
+                        title = if (isGuestMode) "App Lock PIN" else "Security",
+                        subtitle = if (isGuestMode) {
+                            "Lock your local guest workspace with a PIN or biometrics"
+                        } else {
+                            "App Lock PIN, Two-Factor, Password & Device logins"
+                        },
+                        onClick = {
+                            subScreen = if (isGuestMode) {
+                                AccountSubScreen.SECURITY_PIN
+                            } else {
+                                AccountSubScreen.SECURITY_HUB
+                            }
+                        },
                         testTag = "account_security"
                     )
                 }
@@ -491,26 +595,34 @@ fun AccountScreen(
                     )
                 }
 
-                // App Updates Entry
-                item {
-                    SettingsMenuNavigationCard(
-                        icon = Icons.Default.SystemUpdate,
-                        iconTint = MaterialTheme.colorScheme.secondary,
-                        title = "App Updates",
-                        subtitle = "Check Seller Center releases & manage APK downloads",
-                        badgeText = if (updateState.updateAvailable) "Update Ready" else "Up to date",
-                        badgePositive = updateState.updateAvailable,
-                        onClick = { subScreen = AccountSubScreen.APP_UPDATE },
-                        testTag = "account_app_updates"
-                    )
+                // App Updates Entry (cloud signed-in mode only)
+                if (!isGuestMode) {
+                    item {
+                        SettingsMenuNavigationCard(
+                            icon = Icons.Default.SystemUpdate,
+                            iconTint = MaterialTheme.colorScheme.secondary,
+                            title = "App Updates",
+                            subtitle = "Check Seller Center releases & manage APK downloads",
+                            badgeText = if (updateState.updateAvailable) "Update Ready" else "Up to date",
+                            badgePositive = updateState.updateAvailable,
+                            onClick = { subScreen = AccountSubScreen.APP_UPDATE },
+                            testTag = "account_app_updates"
+                        )
+                    }
                 }
 
-                // Log Out
+                // Log Out / Exit Guest Mode
                 item {
                     OutlinedButton(
                         onClick = { showLogoutConfirm = true },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
-                        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.45f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (isGuestMode) MaterialTheme.colorScheme.primary else ErrorRed
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isGuestMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                            else ErrorRed.copy(alpha = 0.45f)
+                        ),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -520,7 +632,7 @@ fun AccountScreen(
                         Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            "Log Out",
+                            if (isGuestMode) "Exit Guest Mode / Sign In" else "Log Out",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -546,6 +658,14 @@ fun AccountScreen(
             }
         }
     }
+}
+
+private fun formatLocalStorageBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(java.util.Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
+    val mb = kb / 1024.0
+    return String.format(java.util.Locale.US, "%.1f MB", mb)
 }
 
 @Composable

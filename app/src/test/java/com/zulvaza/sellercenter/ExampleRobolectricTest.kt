@@ -266,4 +266,97 @@ class ExampleRobolectricTest {
     assertEquals(0, secondCount)
     assertEquals(1, shadowNm.allNotifications.size)
   }
+
+  @Test
+  fun `guest mode persists workspace, images, drafts, and clears local storage cleanly`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val sessionStore = SessionStore(context)
+    val guestStore = com.zulvaza.sellercenter.data.local.GuestLocalStore(context)
+
+    assertFalse(sessionStore.isGuestModeActive())
+    sessionStore.setGuestModeActive(true)
+    assertTrue(sessionStore.isGuestModeActive())
+
+    val logoUri = guestStore.saveMediaBytes(
+      com.zulvaza.sellercenter.data.local.GuestLocalStore.CATEGORY_STORE_MEDIA,
+      "fake-logo-bytes".toByteArray(),
+      "jpg"
+    )
+    val prodImgUri = guestStore.saveMediaBytes(
+      com.zulvaza.sellercenter.data.local.GuestLocalStore.CATEGORY_PRODUCT_IMAGES,
+      "fake-product-image-bytes".toByteArray(),
+      "png"
+    )
+    assertTrue(logoUri.startsWith("file://"))
+    assertTrue(prodImgUri.startsWith("file://"))
+
+    val data = com.zulvaza.sellercenter.data.local.GuestWorkspaceData(
+      verification = com.zulvaza.sellercenter.data.model.SellerVerification(
+        sellerId = com.zulvaza.sellercenter.data.local.GuestLocalStore.GUEST_SELLER_ID,
+        status = com.zulvaza.sellercenter.data.model.VerificationStatus.APPROVED,
+        details = com.zulvaza.sellercenter.data.model.SellerIdentityDetails(
+          fullName = "Ali Guest",
+          city = "Lahore"
+        )
+      ),
+      store = com.zulvaza.sellercenter.data.model.SellerStore(
+        sellerId = com.zulvaza.sellercenter.data.local.GuestLocalStore.GUEST_SELLER_ID,
+        shopName = "Ali Local Mart",
+        slug = "ali-local-mart",
+        logoPath = logoUri
+      ),
+      products = listOf(
+        com.zulvaza.sellercenter.data.model.ProductItem(
+          id = "guest-prod-1",
+          sellerId = com.zulvaza.sellercenter.data.local.GuestLocalStore.GUEST_SELLER_ID,
+          name = "Wireless Earbuds",
+          description = "Saved locally",
+          price = 2500.0,
+          stock = 12,
+          sales = 0,
+          status = com.zulvaza.sellercenter.data.model.ProductStatus.APPROVED,
+          imagePaths = listOf(prodImgUri),
+          productCode = "1234567890",
+          category = "Electronics"
+        )
+      ),
+      drafts = listOf(
+        com.zulvaza.sellercenter.data.model.ProductDraft(
+          id = "guest-draft-1",
+          sellerId = com.zulvaza.sellercenter.data.local.GuestLocalStore.GUEST_SELLER_ID,
+          name = "Draft Watch",
+          price = 1999.0,
+          stock = 5,
+          category = "Accessories & Jewelry",
+          imagePaths = listOf(prodImgUri)
+        )
+      )
+    )
+
+    guestStore.saveWorkspace(data)
+    val loaded = guestStore.loadWorkspace()
+    assertEquals("Ali Local Mart", loaded.store.shopName)
+    assertEquals(logoUri, loaded.store.logoPath)
+    assertEquals(1, loaded.products.size)
+    assertEquals("Wireless Earbuds", loaded.products.first().name)
+    assertEquals(listOf(prodImgUri), loaded.products.first().imagePaths)
+    assertEquals(1, loaded.drafts.size)
+    assertEquals("Draft Watch", loaded.drafts.first().name)
+    assertTrue(guestStore.calculateStorageUsageBytes() > 0L)
+    assertTrue(guestStore.readOwnedMediaBytes(prodImgUri)?.isNotEmpty() == true)
+
+    // Deleting an external path outside guest media root is safely ignored
+    guestStore.deleteMediaIfOwned("/tmp/non_owned_path.jpg")
+
+    // Clearing guest data removes workspace and media cleanly
+    guestStore.clearAllGuestData()
+    val cleared = guestStore.loadWorkspace()
+    assertTrue(cleared.products.isEmpty())
+    assertTrue(cleared.drafts.isEmpty())
+    assertNull(guestStore.readOwnedMediaBytes(prodImgUri))
+    assertEquals(0L, guestStore.calculateStorageUsageBytes())
+
+    sessionStore.setGuestModeActive(false)
+    assertFalse(sessionStore.isGuestModeActive())
+  }
 }

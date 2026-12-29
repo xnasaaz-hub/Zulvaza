@@ -26,6 +26,8 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.zulvaza.sellercenter.BuildConfig
+import com.zulvaza.sellercenter.data.local.GuestLocalStore
+import com.zulvaza.sellercenter.data.local.GuestWorkspaceData
 import com.zulvaza.sellercenter.data.local.OfflineWorkspaceCache
 import com.zulvaza.sellercenter.data.local.SessionStore
 import com.zulvaza.sellercenter.data.model.ActiveDeviceSession
@@ -191,6 +193,8 @@ data class SellerUiState(
     val isDataLoading: Boolean = false,
     val isOnline: Boolean = true,
     val isOfflineMode: Boolean = false,
+    val isGuestMode: Boolean = false,
+    val guestStorageBytes: Long = 0L,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val themePreset: ThemePreset = ThemePreset.SUNSET,
     val toast: ToastBanner? = null,
@@ -219,6 +223,7 @@ data class SellerUiState(
 class SellerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val sessionStore = SessionStore(application.applicationContext)
+    private val guestStore = GuestLocalStore(application.applicationContext)
     private val supabase = SupabaseClient()
     private val dashboardApi = DashboardApiClient()
     private val apkUpdateManager = ApkUpdateManager(
@@ -525,7 +530,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectTab(tab: MainTab) {
-        if (_uiState.value.verification.status == VerificationStatus.UNSUBMITTED) {
+        if (!_uiState.value.isGuestMode && _uiState.value.verification.status == VerificationStatus.UNSUBMITTED) {
             _uiState.update {
                 it.copy(
                     rootDestination = RootDestination.VERIFICATION,
@@ -641,6 +646,11 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
             val saved = runCatching { sessionStore.loadSession() }.getOrNull()
             if (saved == null) {
+                val guestActive = runCatching { sessionStore.isGuestModeActive() }.getOrDefault(false)
+                if (guestActive && pendingDeepLink == null) {
+                    openGuestWorkspace(showToastOnEnter = false)
+                    return@launch
+                }
                 val dl = pendingDeepLink
                 pendingDeepLink = null
                 when (dl) {
@@ -708,6 +718,191 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             if (!roleOk) return@launch
 
             loadSellerWorkspace(validSession)
+        }
+    }
+
+    // ==================== GUEST MODE (LOCAL ONLY) ====================
+
+    fun enterGuestMode() {
+        pendingSignupPassword = null
+        pendingLoginEmailVerifyPassword = null
+        pendingRecoverySession = null
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        realtimeSessions.disconnect()
+        viewModelScope.launch {
+            runCatching { sessionStore.setGuestModeActive(true) }
+            openGuestWorkspace(showToastOnEnter = true)
+        }
+    }
+
+    private suspend fun openGuestWorkspace(showToastOnEnter: Boolean) {
+        val data = guestStore.loadWorkspace()
+        val usageBytes = guestStore.calculateStorageUsageBytes()
+        val pinLocked = runCatching { sessionStore.isAppPinEnabled() }.getOrDefault(false)
+        val bioEnabled = runCatching { sessionStore.isAppBiometricEnabled() }.getOrDefault(false)
+        val bioAvail = BiometricAuthHelper.checkAvailability(getApplication())
+        val hasPin = runCatching { sessionStore.hasAppPin() }.getOrDefault(false)
+        _uiState.update {
+            it.copy(
+                rootDestination = RootDestination.MAIN,
+                activeTab = MainTab.HOME,
+                session = null,
+                isGuestMode = true,
+                guestStorageBytes = usageBytes,
+                isOfflineMode = false,
+                isBusy = false,
+                isDataLoading = false,
+                authErrorMessage = null,
+                loginVerifyEmail = null,
+                loginVerifyServerError = null,
+                otpPendingEmail = null,
+                pendingMfaSession = null,
+                pendingMfaFactorId = null,
+                verification = data.verification,
+                verificationEvents = emptyList(),
+                store = data.store,
+                products = data.products,
+                drafts = data.drafts,
+                marketplaceCategories = guestStore.defaultCategories(),
+                marketplaceSubcategories = guestStore.defaultSubcategories(),
+                isCategoriesLoading = false,
+                categoriesLoaded = true,
+                categoriesError = null,
+                notifications = emptyList(),
+                notificationsError = null,
+                mfaFactors = emptyList(),
+                activeDevices = emptyList(),
+                securityState = null,
+                oneTimeBackupCodes = null,
+                signedUrls = emptyMap(),
+                localPreviewUrls = emptyMap(),
+                openVerificationFromAccount = false,
+                isAppLocked = pinLocked,
+                hasAppPin = hasPin,
+                isAppPinEnabled = pinLocked,
+                isAppBiometricEnabled = bioEnabled,
+                biometricAvailability = bioAvail
+            )
+        }
+        if (showToastOnEnter) {
+            showToast("Guest Mode • Everything is saved locally")
+        }
+    }
+
+    fun exitGuestMode() {
+        viewModelScope.launch {
+            runCatching { sessionStore.setGuestModeActive(false) }
+            _uiState.update {
+                it.copy(
+                    rootDestination = RootDestination.LOGIN,
+                    activeTab = MainTab.HOME,
+                    session = null,
+                    isGuestMode = false,
+                    isOfflineMode = false,
+                    isBusy = false,
+                    isDataLoading = false,
+                    isAppLocked = false,
+                    verification = SellerVerification(),
+                    verificationEvents = emptyList(),
+                    store = null,
+                    products = emptyList(),
+                    drafts = emptyList(),
+                    marketplaceCategories = emptyList(),
+                    marketplaceSubcategories = emptyList(),
+                    categoriesLoaded = false,
+                    categoriesError = null,
+                    signedUrls = emptyMap(),
+                    localPreviewUrls = emptyMap(),
+                    notifications = emptyList(),
+                    openVerificationFromAccount = false
+                )
+            }
+            showToast("Exited Guest Mode. Local data remains saved on this device.")
+        }
+    }
+
+    fun clearGuestDataAndReset() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            guestStore.clearAllGuestData()
+            val fresh = guestStore.loadWorkspace()
+            val usageBytes = guestStore.calculateStorageUsageBytes()
+            _uiState.update {
+                it.copy(
+                    verification = fresh.verification,
+                    store = fresh.store,
+                    products = fresh.products,
+                    drafts = fresh.drafts,
+                    guestStorageBytes = usageBytes,
+                    signedUrls = emptyMap(),
+                    localPreviewUrls = emptyMap(),
+                    isBusy = false
+                )
+            }
+            showToast("Local guest data cleared")
+        }
+    }
+
+    fun refreshGuestStorageUsage() {
+        if (!_uiState.value.isGuestMode) return
+        viewModelScope.launch {
+            val bytes = guestStore.calculateStorageUsageBytes()
+            _uiState.update { it.copy(guestStorageBytes = bytes) }
+        }
+    }
+
+    private fun currentGuestWorkspace(): GuestWorkspaceData {
+        val state = _uiState.value
+        val store = state.store ?: SellerStore(
+            sellerId = GuestLocalStore.GUEST_SELLER_ID,
+            shopName = "Guest Store",
+            slug = "guest-store",
+            bio = "Saved locally on this device"
+        )
+        return GuestWorkspaceData(
+            verification = state.verification,
+            store = store,
+            products = state.products,
+            drafts = state.drafts
+        )
+    }
+
+    private suspend fun persistGuestWorkspace(updated: GuestWorkspaceData) {
+        guestStore.saveWorkspace(updated)
+        val usageBytes = guestStore.calculateStorageUsageBytes()
+        _uiState.update {
+            it.copy(
+                verification = updated.verification,
+                store = updated.store,
+                products = updated.products,
+                drafts = updated.drafts,
+                guestStorageBytes = usageBytes
+            )
+        }
+    }
+
+    private suspend fun cleanupOrphanedGuestMedia(
+        candidates: Collection<String?>,
+        activeWorkspace: GuestWorkspaceData
+    ) {
+        val stillUsed = buildSet {
+            add(activeWorkspace.store.logoPath)
+            add(activeWorkspace.store.bannerPath)
+            add(activeWorkspace.verification.details.cnicFront)
+            add(activeWorkspace.verification.details.cnicBack)
+            add(activeWorkspace.verification.details.facePhoto)
+            activeWorkspace.products.forEach { p ->
+                addAll(p.imagePaths)
+                add(p.videoPath)
+            }
+            activeWorkspace.drafts.forEach { d ->
+                addAll(d.imagePaths)
+                add(d.videoPath)
+            }
+        }
+        candidates.filterNotNull().filter { it.isNotBlank() && it !in stillUsed }.forEach { path ->
+            guestStore.deleteMediaIfOwned(path)
         }
     }
 
@@ -1079,8 +1274,11 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         ) {
             return path
         }
-        val key = "$bucket:$path"
         val state = _uiState.value
+        if (state.isGuestMode) {
+            return guestStore.resolveLocalMediaUriSync(path)
+        }
+        val key = "$bucket:$path"
         state.localPreviewUrls[key]?.let { return it }
         val existingSigned = state.signedUrls[key]
         if (existingSigned == null) {
@@ -1835,6 +2033,8 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun completeSignIn(session: UserSession) {
+        sessionStore.setGuestModeActive(false)
+        _uiState.update { it.copy(isGuestMode = false) }
         sessionStore.saveSession(session)
         val ok = verifySellerRoleOrSignOut(session)
         if (ok) {
@@ -2984,22 +3184,32 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 cnicFrontPath.isNotBlank() && cnicBackPath.isNotBlank()
             ) {
                 val downloadedOcr = runCatching {
-                    withValidSession { session ->
-                        val frontBytes = supabase.downloadAuthenticatedStorageBytes(
-                            session = session,
-                            bucket = SupabaseConfig.BUCKET_SELLER_KYC,
-                            objectPath = cnicFrontPath
-                        )
-                        val backBytes = supabase.downloadAuthenticatedStorageBytes(
-                            session = session,
-                            bucket = SupabaseConfig.BUCKET_SELLER_KYC,
-                            objectPath = cnicBackPath
-                        )
+                    if (_uiState.value.isGuestMode) {
+                        val frontBytes = guestStore.readOwnedMediaBytes(cnicFrontPath)
+                        val backBytes = guestStore.readOwnedMediaBytes(cnicBackPath)
                         runCnicOcrOnBytes(
                             frontBytes = frontBytes,
                             backBytes = backBytes,
                             frontFaceAlreadyDetected = false
                         )
+                    } else {
+                        withValidSession { session ->
+                            val frontBytes = supabase.downloadAuthenticatedStorageBytes(
+                                session = session,
+                                bucket = SupabaseConfig.BUCKET_SELLER_KYC,
+                                objectPath = cnicFrontPath
+                            )
+                            val backBytes = supabase.downloadAuthenticatedStorageBytes(
+                                session = session,
+                                bucket = SupabaseConfig.BUCKET_SELLER_KYC,
+                                objectPath = cnicBackPath
+                            )
+                            runCnicOcrOnBytes(
+                                frontBytes = frontBytes,
+                                backBytes = backBytes,
+                                frontFaceAlreadyDetected = false
+                            )
+                        }
                     }
                 }.getOrNull()
                 if (downloadedOcr != null) {
@@ -3294,6 +3504,9 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun uploadCnicCapture(bytes: ByteArray, side: String): String {
         require(bytes.isNotEmpty()) { "Captured CNIC image is empty" }
+        if (_uiState.value.isGuestMode) {
+            return guestStore.saveMediaBytes(GuestLocalStore.CATEGORY_KYC_DOCS, bytes, "jpg")
+        }
         val previewFile = withContext(Dispatchers.IO) {
             val file = File(getApplication<Application>().cacheDir, "kyc_preview_${side}_${System.currentTimeMillis()}.jpg")
             file.writeBytes(bytes)
@@ -3313,6 +3526,9 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     suspend fun uploadFacePhoto(bytes: ByteArray): String {
         require(bytes.isNotEmpty() && bytes.size <= 5 * 1024 * 1024) {
             "Captured face photo must be between 1 byte and 5 MB"
+        }
+        if (_uiState.value.isGuestMode) {
+            return guestStore.saveMediaBytes(GuestLocalStore.CATEGORY_FACE_PHOTOS, bytes, "jpg")
         }
         val previewFile = withContext(Dispatchers.IO) {
             val file = File(getApplication<Application>().cacheDir, "face_preview_${System.currentTimeMillis()}.jpg")
@@ -3340,12 +3556,64 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     suspend fun checkStoreUsername(username: String): String {
+        if (_uiState.value.isGuestMode) {
+            return Formatters.generateStoreUsernameFromName(username).ifBlank { "guest-store" }
+        }
         return withValidSession { session ->
             supabase.checkStoreUsername(session, username)
         }
     }
 
     fun submitVerification(details: SellerIdentityDetails, storeSetup: SellerStore? = null) {
+        if (_uiState.value.isGuestMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true) }
+                try {
+                    val current = currentGuestWorkspace()
+                    val oldMedia = listOf(
+                        current.verification.details.cnicFront,
+                        current.verification.details.cnicBack,
+                        current.verification.details.facePhoto,
+                        current.store.logoPath,
+                        current.store.bannerPath
+                    )
+                    val updatedVerification = current.verification.copy(
+                        sellerId = GuestLocalStore.GUEST_SELLER_ID,
+                        status = VerificationStatus.APPROVED,
+                        details = details,
+                        submittedAt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                            .format(java.util.Date())
+                    )
+                    val updatedStore = if (storeSetup != null && storeSetup.shopName.isNotBlank()) {
+                        storeSetup.copy(
+                            sellerId = GuestLocalStore.GUEST_SELLER_ID,
+                            slug = storeSetup.slug.trim().lowercase(Locale.US).ifBlank {
+                                Formatters.generateStoreUsernameFromName(storeSetup.shopName).ifBlank { "guest-store" }
+                            }
+                        )
+                    } else {
+                        current.store
+                    }
+                    val updatedWorkspace = current.copy(verification = updatedVerification, store = updatedStore)
+                    persistGuestWorkspace(updatedWorkspace)
+                    cleanupOrphanedGuestMedia(oldMedia, updatedWorkspace)
+                    _uiState.update {
+                        it.copy(
+                            rootDestination = RootDestination.MAIN,
+                            activeTab = MainTab.HOME,
+                            openVerificationFromAccount = false,
+                            isBusy = false
+                        )
+                    }
+                    showToast("Seller profile & photos saved locally")
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Could not save local profile", isError = true)
+                }
+            }
+            return
+        }
         if (!CnicMatchValidator.isAtLeast18YearsOld(details.dateOfBirth)) {
             showToast("You must be at least 18 years old based on your calendar date of birth.", isError = true)
             return
@@ -3465,7 +3733,7 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun closeVerificationEditorToMain() {
-        if (_uiState.value.verification.status != VerificationStatus.UNSUBMITTED) {
+        if (_uiState.value.isGuestMode || _uiState.value.verification.status != VerificationStatus.UNSUBMITTED) {
             _uiState.update {
                 it.copy(
                     rootDestination = RootDestination.MAIN,
@@ -3489,6 +3757,12 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         previewUriString: String? = null,
         onProgress: (Float) -> Unit = {}
     ): String {
+        if (_uiState.value.isGuestMode) {
+            onProgress(0.3f)
+            val savedUri = guestStore.saveMediaBytes(GuestLocalStore.CATEGORY_STORE_MEDIA, bytes, extension)
+            onProgress(1f)
+            return savedUri
+        }
         val localUrl = previewUriString ?: withContext(Dispatchers.IO) {
             val file = File(getApplication<Application>().cacheDir, "store_crop_${System.currentTimeMillis()}.$extension")
             file.writeBytes(bytes)
@@ -3530,6 +3804,26 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
             baseStore.copy(bannerPath = uploadedPath)
         }
         val oldPath = if (isLogo) currentStore?.logoPath else currentStore?.bannerPath
+        if (state.isGuestMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true) }
+                try {
+                    val current = currentGuestWorkspace()
+                    val localStore = updated.copy(sellerId = GuestLocalStore.GUEST_SELLER_ID)
+                    val updatedWorkspace = current.copy(store = localStore)
+                    persistGuestWorkspace(updatedWorkspace)
+                    if (!oldPath.isNullOrBlank() && oldPath != uploadedPath) {
+                        cleanupOrphanedGuestMedia(listOf(oldPath), updatedWorkspace)
+                    }
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(if (isLogo) "Store logo saved locally" else "Cover banner saved locally")
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Failed to save store media", isError = true)
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(store = updated, isBusy = true) }
             try {
@@ -3556,6 +3850,23 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         val currentStore = _uiState.value.store ?: return
         val oldPath = if (isLogo) currentStore.logoPath else currentStore.bannerPath
         val updated = if (isLogo) currentStore.copy(logoPath = null) else currentStore.copy(bannerPath = null)
+        if (_uiState.value.isGuestMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true) }
+                try {
+                    val current = currentGuestWorkspace()
+                    val updatedWorkspace = current.copy(store = updated.copy(sellerId = GuestLocalStore.GUEST_SELLER_ID))
+                    persistGuestWorkspace(updatedWorkspace)
+                    cleanupOrphanedGuestMedia(listOf(oldPath), updatedWorkspace)
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(if (isLogo) "Store logo deleted" else "Cover banner deleted")
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(store = currentStore, isBusy = false) }
+                    showToast(e.message ?: "Failed to delete media", isError = true)
+                }
+            }
+            return
+        }
         val cacheKey = oldPath?.let { "${SupabaseConfig.BUCKET_STORE_MEDIA}:$it" }
         _uiState.update { st ->
             st.copy(
@@ -3589,6 +3900,31 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveStore(store: SellerStore, onSuccess: () -> Unit) {
+        if (_uiState.value.isGuestMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true) }
+                try {
+                    val current = currentGuestWorkspace()
+                    val cleanSlug = store.slug.trim().lowercase(Locale.US).ifBlank {
+                        Formatters.generateStoreUsernameFromName(store.shopName).ifBlank { "guest-store" }
+                    }
+                    val updatedStore = store.copy(
+                        sellerId = GuestLocalStore.GUEST_SELLER_ID,
+                        slug = cleanSlug
+                    )
+                    val updatedWorkspace = current.copy(store = updatedStore)
+                    persistGuestWorkspace(updatedWorkspace)
+                    cleanupOrphanedGuestMedia(listOf(current.store.logoPath, current.store.bannerPath), updatedWorkspace)
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast("Store profile saved locally")
+                    onSuccess()
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Failed to save store", isError = true)
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             try {
@@ -3622,6 +3958,22 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     // ==================== PRODUCTS & DRAFTS ====================
 
     fun refreshWorkspace() {
+        if (_uiState.value.isGuestMode) {
+            viewModelScope.launch {
+                val data = guestStore.loadWorkspace()
+                val usageBytes = guestStore.calculateStorageUsageBytes()
+                _uiState.update {
+                    it.copy(
+                        verification = data.verification,
+                        store = data.store,
+                        products = data.products,
+                        drafts = data.drafts,
+                        guestStorageBytes = usageBytes
+                    )
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             try {
                 withValidSession { session ->
@@ -3634,6 +3986,16 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     suspend fun uploadProductImage(uri: Uri, onProgress: (Float) -> Unit): String {
+        if (_uiState.value.isGuestMode) {
+            val ext = resolveUriExtension(uri, isVideo = false)
+            return guestStore.copyUriToMedia(
+                category = GuestLocalStore.CATEGORY_PRODUCT_IMAGES,
+                uri = uri,
+                extension = ext,
+                maxBytes = 15L * 1024L * 1024L,
+                onProgress = onProgress
+            )
+        }
         val media = readUriMedia(uri, isVideo = false)
         return withValidSession { session ->
             val authUserId = supabase.getAuthenticatedUserId(session)
@@ -3654,6 +4016,16 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     suspend fun uploadProductVideo(uri: Uri, onProgress: (Float) -> Unit): String {
+        if (_uiState.value.isGuestMode) {
+            val ext = resolveUriExtension(uri, isVideo = true)
+            return guestStore.copyUriToMedia(
+                category = GuestLocalStore.CATEGORY_PRODUCT_VIDEOS,
+                uri = uri,
+                extension = ext,
+                maxBytes = 60L * 1024L * 1024L,
+                onProgress = onProgress
+            )
+        }
         val media = readUriMedia(uri, isVideo = true)
         return withValidSession { session ->
             val authUserId = supabase.getAuthenticatedUserId(session)
@@ -3675,6 +4047,19 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadMarketplaceCategories(forceRefresh: Boolean = false) {
         val current = _uiState.value
+        if (current.isGuestMode) {
+            if (!forceRefresh && current.categoriesLoaded && current.marketplaceCategories.isNotEmpty()) return
+            _uiState.update {
+                it.copy(
+                    marketplaceCategories = guestStore.defaultCategories(),
+                    marketplaceSubcategories = guestStore.defaultSubcategories(),
+                    isCategoriesLoading = false,
+                    categoriesLoaded = true,
+                    categoriesError = null
+                )
+            }
+            return
+        }
         if (current.isCategoriesLoading) return
         if (!forceRefresh && current.categoriesLoaded && current.categoriesError == null) return
 
@@ -3742,6 +4127,66 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
                 showToast("No changes detected — product was not resubmitted")
                 return
             }
+        }
+
+        if (_uiState.value.isGuestMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true) }
+                try {
+                    val current = currentGuestWorkspace()
+                    val code = editingProduct?.productCode?.takeIf { it.length == 10 }
+                        ?: Formatters.generateProductCode10()
+                    val nowIso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                        .format(java.util.Date())
+                    val item = ProductItem(
+                        id = editingProduct?.id?.takeIf { it.isNotBlank() }
+                            ?: "guest-prod-${UUID.randomUUID().toString().lowercase(Locale.US)}",
+                        sellerId = GuestLocalStore.GUEST_SELLER_ID,
+                        name = name.trim(),
+                        description = description.trim(),
+                        price = price,
+                        stock = stock,
+                        sales = editingProduct?.sales ?: 0,
+                        status = ProductStatus.APPROVED,
+                        imagePaths = imagePaths,
+                        videoPath = videoPath,
+                        productCode = code,
+                        category = cleanCategory,
+                        subcategory = cleanSubcategory,
+                        attributes = attributes,
+                        createdAt = editingProduct?.createdAt ?: nowIso
+                    )
+                    val updatedProducts = if (editingProduct == null) {
+                        listOf(item) + current.products
+                    } else {
+                        current.products.map { if (it.id == editingProduct.id) item else it }
+                    }
+                    val updatedDrafts = if (!draftIdToDelete.isNullOrBlank()) {
+                        current.drafts.filterNot { it.id == draftIdToDelete }
+                    } else {
+                        current.drafts
+                    }
+                    val removedMedia = buildList {
+                        editingProduct?.let {
+                            addAll(it.imagePaths)
+                            add(it.videoPath)
+                        }
+                    }
+                    val updatedWorkspace = current.copy(products = updatedProducts, drafts = updatedDrafts)
+                    persistGuestWorkspace(updatedWorkspace)
+                    if (removedMedia.isNotEmpty()) {
+                        cleanupOrphanedGuestMedia(removedMedia, updatedWorkspace)
+                    }
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(if (editingProduct == null) "Product saved locally" else "Product updated locally")
+                    onSuccess()
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Failed to save product locally", isError = true)
+                }
+            }
+            return
         }
 
         viewModelScope.launch {
@@ -3817,6 +4262,28 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteProduct(productId: String) {
+        if (_uiState.value.isGuestMode) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true) }
+                try {
+                    val current = currentGuestWorkspace()
+                    val target = current.products.firstOrNull { it.id == productId }
+                    val updatedWorkspace = current.copy(
+                        products = current.products.filterNot { it.id == productId }
+                    )
+                    persistGuestWorkspace(updatedWorkspace)
+                    if (target != null) {
+                        cleanupOrphanedGuestMedia(target.imagePaths + target.videoPath, updatedWorkspace)
+                    }
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast("Product deleted")
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(isBusy = false) }
+                    showToast(e.message ?: "Failed to delete product", isError = true)
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             try {
@@ -3837,6 +4304,19 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     fun quickAdjustStock(product: ProductItem, delta: Int) {
         val nextStock = (product.stock + delta).coerceAtLeast(0)
         if (nextStock == product.stock) return
+        if (_uiState.value.isGuestMode) {
+            viewModelScope.launch {
+                val current = currentGuestWorkspace()
+                val updatedWorkspace = current.copy(
+                    products = current.products.map {
+                        if (it.id == product.id) it.copy(stock = nextStock) else it
+                    }
+                )
+                persistGuestWorkspace(updatedWorkspace)
+                showToast("Stock updated to $nextStock")
+            }
+            return
+        }
         viewModelScope.launch {
             // Optimistic update
             _uiState.update { state ->
@@ -3875,6 +4355,33 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     suspend fun saveOrAutosaveDraft(draft: ProductDraft, silent: Boolean): ProductDraft? {
+        if (_uiState.value.isGuestMode) {
+            return try {
+                val current = currentGuestWorkspace()
+                val nowIso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                    .format(java.util.Date())
+                val resolvedId = draft.id.takeIf { it.isNotBlank() }
+                    ?: "guest-draft-${UUID.randomUUID().toString().lowercase(Locale.US)}"
+                val savedDraft = draft.copy(
+                    id = resolvedId,
+                    sellerId = GuestLocalStore.GUEST_SELLER_ID,
+                    updatedAt = nowIso,
+                    createdAt = draft.createdAt ?: nowIso
+                )
+                val updatedDrafts = if (current.drafts.any { it.id == resolvedId }) {
+                    current.drafts.map { if (it.id == resolvedId) savedDraft else it }
+                } else {
+                    listOf(savedDraft) + current.drafts
+                }
+                persistGuestWorkspace(current.copy(drafts = updatedDrafts))
+                if (!silent) showToast("Draft saved locally")
+                savedDraft
+            } catch (e: Exception) {
+                if (!silent) showToast(e.message ?: "Could not save draft", isError = true)
+                null
+            }
+        }
         return try {
             val saved = withValidSession { session ->
                 val authUserId = supabase.getAuthenticatedUserId(session)
@@ -3893,6 +4400,25 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteDraft(draftId: String) {
+        if (_uiState.value.isGuestMode) {
+            viewModelScope.launch {
+                try {
+                    val current = currentGuestWorkspace()
+                    val target = current.drafts.firstOrNull { it.id == draftId }
+                    val updatedWorkspace = current.copy(
+                        drafts = current.drafts.filterNot { it.id == draftId }
+                    )
+                    persistGuestWorkspace(updatedWorkspace)
+                    if (target != null) {
+                        cleanupOrphanedGuestMedia(target.imagePaths + target.videoPath, updatedWorkspace)
+                    }
+                    showToast("Draft removed")
+                } catch (e: Exception) {
+                    showToast(e.message ?: "Failed to remove draft", isError = true)
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             try {
                 withValidSession { session ->
@@ -3919,6 +4445,39 @@ class SellerViewModel(application: Application) : AndroidViewModel(application) 
         val ext = extension.lowercase(Locale.US).trimStart('.')
         val photoUuid = UUID.randomUUID().toString().lowercase(Locale.US)
         return "$cleanUserId/$photoUuid.$ext"
+    }
+
+    private fun resolveUriExtension(uri: Uri, isVideo: Boolean): String {
+        val resolver = getApplication<Application>().contentResolver
+        val detectedMime = resolver.getType(uri)?.lowercase(Locale.US).orEmpty()
+        var displayName: String? = null
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) displayName = cursor.getString(idx)
+                }
+            }
+        }
+        val rawExt = (displayName ?: uri.lastPathSegment.orEmpty())
+            .substringAfterLast('.', "")
+            .lowercase(Locale.US)
+        return if (isVideo) {
+            when {
+                rawExt in SupabaseConfig.ALLOWED_VIDEO_EXTENSIONS -> rawExt
+                detectedMime.contains("webm") -> "webm"
+                detectedMime.contains("quicktime") || detectedMime.contains("mov") -> "mov"
+                else -> "mp4"
+            }
+        } else {
+            when {
+                rawExt in SupabaseConfig.ALLOWED_IMAGE_EXTENSIONS -> rawExt
+                detectedMime.contains("png") -> "png"
+                detectedMime.contains("webp") -> "webp"
+                detectedMime.contains("jpeg") -> "jpeg"
+                else -> "jpg"
+            }
+        }
     }
 
     private suspend fun readUriMedia(uri: Uri, isVideo: Boolean): MediaPayload =

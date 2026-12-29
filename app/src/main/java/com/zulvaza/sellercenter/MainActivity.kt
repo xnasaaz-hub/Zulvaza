@@ -87,6 +87,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zulvaza.sellercenter.data.local.GuestLocalStore
 import com.zulvaza.sellercenter.data.model.ProductDraft
 import com.zulvaza.sellercenter.data.model.ProductItem
 import com.zulvaza.sellercenter.data.model.VerificationStatus
@@ -250,7 +251,7 @@ class MainActivity : FragmentActivity() {
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        OfflineBanner(isOnline = state.isOnline)
+                        OfflineBanner(isOnline = if (state.isGuestMode) true else state.isOnline)
                         Box(modifier = Modifier.weight(1f)) {
                             ZulvazaRootContent(
                                 state = state,
@@ -375,6 +376,7 @@ private fun ZulvazaRootContent(
                 onRecoverWithBackupCode = viewModel::recoverWithBackupCode,
                 onCancelMfa = viewModel::cancelLoginMfa,
                 onGoToSignUp = { viewModel.navigateRoot(RootDestination.SIGNUP) },
+                onContinueAsGuest = viewModel::enterGuestMode,
                 onBack = {}
             )
         }
@@ -383,8 +385,8 @@ private fun ZulvazaRootContent(
                 verification = state.verification,
                 store = state.store,
                 cnicOcrState = state.cnicOcrState,
-                canNavigateBack = state.openVerificationFromAccount &&
-                    state.verification.status != VerificationStatus.UNSUBMITTED,
+                canNavigateBack = state.isGuestMode || (state.openVerificationFromAccount &&
+                    state.verification.status != VerificationStatus.UNSUBMITTED),
                 isBusy = state.isBusy,
                 usernameConflictNonce = state.usernameConflictNonce,
                 resolveDocUrl = viewModel::resolveVerificationDocUrl,
@@ -401,7 +403,7 @@ private fun ZulvazaRootContent(
                 onSubmit = viewModel::submitVerification,
                 onToast = viewModel::showToast,
                 onBack = viewModel::closeVerificationEditorToMain,
-                onSignOut = viewModel::signOut
+                onSignOut = if (state.isGuestMode) viewModel::exitGuestMode else viewModel::signOut
             )
         }
         RootDestination.MAIN -> {
@@ -540,7 +542,7 @@ private fun MainSellerShell(
                 viewModel.unlockAppWithPin(entered) { onResult(false) }
             },
             onBiometricUnlock = viewModel::unlockAppWithBiometric,
-            onSignOutFallback = viewModel::signOut
+            onSignOutFallback = if (state.isGuestMode) viewModel::exitGuestMode else viewModel::signOut
         )
         return
     }
@@ -741,7 +743,10 @@ private fun MainSellerShell(
                 themePreset = state.themePreset,
                 onSetThemeMode = viewModel::setThemeMode,
                 onSetThemePreset = viewModel::setThemePreset,
-                onSignOut = viewModel::signOut,
+                isGuestMode = state.isGuestMode,
+                guestStorageBytes = state.guestStorageBytes,
+                onClearGuestData = viewModel::clearGuestDataAndReset,
+                onSignOut = if (state.isGuestMode) viewModel::exitGuestMode else viewModel::signOut,
                 onToast = viewModel::showToast,
                 onBack = {
                     showSettings = false
@@ -764,8 +769,8 @@ private fun MainSellerShell(
             AddEditProductScreen(
                 editingProduct = editingProduct,
                 resumingDraft = resumingDraft,
-                sellerId = state.session?.userId.orEmpty(),
-                verificationStatus = state.verification.status,
+                sellerId = if (state.isGuestMode) GuestLocalStore.GUEST_SELLER_ID else state.session?.userId.orEmpty(),
+                verificationStatus = if (state.isGuestMode) VerificationStatus.APPROVED else state.verification.status,
                 isBusy = state.isBusy,
                 categories = state.marketplaceCategories,
                 subcategories = state.marketplaceSubcategories,
@@ -843,7 +848,7 @@ private fun MainSellerShell(
     val storeDisplayName = state.store?.shopName?.takeIf { it.isNotBlank() }
         ?: state.verification.details.fullName.takeIf { it.isNotBlank() }
         ?: state.session?.email?.substringBefore("@")
-        ?: "Seller Store"
+        ?: if (state.isGuestMode) "Guest Store" else "Seller Store"
     val storeLogoUrl = viewModel.resolveStoreMediaUrl(state.store?.logoPath)
 
     BoxWithConstraints(
@@ -870,12 +875,20 @@ private fun MainSellerShell(
                 SellerTopAppBar(
                     storeName = storeDisplayName,
                     storeLogoUrl = storeLogoUrl,
+                    isGuestMode = state.isGuestMode,
                     verificationStatus = state.verification.status,
                     productCount = state.products.size,
                     unreadNotificationCount = state.unreadNotificationCount,
                     onMyStoreClick = { viewModel.selectTab(MainTab.MY_STORE) },
-                    onNotificationsClick = { showNotifications = true },
+                    onNotificationsClick = {
+                        if (state.isGuestMode) {
+                            viewModel.showToast("Guest Mode is offline — sign in for notifications")
+                        } else {
+                            showNotifications = true
+                        }
+                    },
                     onSettingsClick = {
+                        viewModel.refreshGuestStorageUsage()
                         settingsInitialSubScreen = AccountSubScreen.MENU
                         showSettings = true
                     }
@@ -994,8 +1007,8 @@ private fun MainSellerShell(
                             MainTab.ADD_PRODUCT -> AddEditProductScreen(
                                 editingProduct = null,
                                 resumingDraft = null,
-                                sellerId = state.session?.userId.orEmpty(),
-                                verificationStatus = state.verification.status,
+                                sellerId = if (state.isGuestMode) GuestLocalStore.GUEST_SELLER_ID else state.session?.userId.orEmpty(),
+                                verificationStatus = if (state.isGuestMode) VerificationStatus.APPROVED else state.verification.status,
                                 isBusy = state.isBusy,
                                 formResetKey = productFormResetKey,
                                 categories = state.marketplaceCategories,
@@ -1070,6 +1083,7 @@ private fun MainSellerShell(
 private fun SellerTopAppBar(
     storeName: String,
     storeLogoUrl: String?,
+    isGuestMode: Boolean = false,
     verificationStatus: VerificationStatus,
     productCount: Int,
     unreadNotificationCount: Int,
@@ -1140,7 +1154,7 @@ private fun SellerTopAppBar(
                         modifier = Modifier.testTag("topbar_title")
                     )
                     Text(
-                        text = "My Store ›",
+                        text = if (isGuestMode) "Guest • Local Store ›" else "My Store ›",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.88f),
                         fontWeight = FontWeight.SemiBold,

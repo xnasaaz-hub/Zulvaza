@@ -48,6 +48,7 @@ import com.zulvaza.sellercenter.ui.icons.VisibilityOff
 import androidx.compose.material.icons.outlined.Email
 import com.zulvaza.sellercenter.ui.icons.EnhancedEncryption
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
 import com.zulvaza.sellercenter.ui.icons.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -509,6 +510,7 @@ fun LoginScreen(
     onRecoverWithBackupCode: (code: String) -> Unit = {},
     onCancelMfa: () -> Unit,
     onGoToSignUp: () -> Unit,
+    onContinueAsGuest: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val isVerifyingLoginEmail = !loginVerifyEmail.isNullOrBlank()
@@ -651,16 +653,61 @@ fun LoginScreen(
         headerSubtitle = headerSubtitle,
         bottomSwitchContent = if (!inSubFlow) {
             {
-                AuthPageSwitchFooter(
-                    prompt = "New to ZULVAZA?",
-                    buttonText = "Create Seller Account",
-                    testTag = "login_create_seller_button",
-                    onClick = {
-                        loginValidationError = null
-                        onClearAuthError()
-                        onGoToSignUp()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AuthPageSwitchFooter(
+                        prompt = "New to ZULVAZA?",
+                        buttonText = "Create Seller Account",
+                        testTag = "login_create_seller_button",
+                        onClick = {
+                            loginValidationError = null
+                            onClearAuthError()
+                            onGoToSignUp()
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            loginValidationError = null
+                            onClearAuthError()
+                            onContinueAsGuest()
+                        },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                            contentColor = SellerHeadingInk
+                        ),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 50.dp)
+                            .testTag("login_guest_mode_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Continue as Guest",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                )
+                    Text(
+                        text = "Guest mode saves products, images & store locally on this device",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SellerMutedInk,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else null
     ) {
