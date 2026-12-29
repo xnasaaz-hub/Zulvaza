@@ -29,6 +29,11 @@ on:
         required: false
         default: ""
         type: string
+      upload_to_zulvaza:
+        description: "Upload APK to ZULVAZA server (temporarily disabled by default)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -69,12 +74,33 @@ jobs:
         run: |
           set +x
           MISSING=""
-          for VAR_NAME in RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD RELEASE_UPLOAD_SECRET ZULVAZA_RELEASE_API_URL; do
+          for VAR_NAME in RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
             VAL="${!VAR_NAME:-}"
             if [ -z "$VAL" ]; then
               MISSING="${MISSING} ${VAR_NAME}"
             fi
           done
+          UPLOAD_ENABLED="false"
+          if [ "${{ inputs.upload_to_zulvaza }}" = "true" ] || [ "${{ vars.ENABLE_ZULVAZA_SERVER_UPLOAD }}" = "true" ]; then
+            UPLOAD_ENABLED="true"
+          fi
+          if [ "$UPLOAD_ENABLED" = "true" ]; then
+            if [ -z "${RELEASE_UPLOAD_SECRET:-}" ]; then
+              MISSING="${MISSING} RELEASE_UPLOAD_SECRET"
+            fi
+            if [ -z "${ZULVAZA_RELEASE_API_URL:-}" ]; then
+              MISSING="${MISSING} ZULVAZA_RELEASE_API_URL"
+            fi
+            case "${ZULVAZA_RELEASE_API_URL:-}" in
+              https://*) ;;
+              *)
+                echo "ERROR: ZULVAZA_RELEASE_API_URL must start with https://"
+                exit 1
+                ;;
+            esac
+          else
+            echo "ZULVAZA server upload is temporarily disabled; skipping upload secret check."
+          fi
           if [ -n "$MISSING" ]; then
             {
               echo "## Release Failed: Missing Required GitHub Secrets"
@@ -82,18 +108,11 @@ jobs:
               echo ""
               echo "Add under **GitHub -> Settings -> Secrets and variables -> Actions -> Secrets**:"
               echo "- \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\` (existing upload keystore)"
-              echo "- \`RELEASE_UPLOAD_SECRET\` (ZULVAZA upload token)"
+              echo "- \`RELEASE_UPLOAD_SECRET\` (ZULVAZA upload token, required only when server upload is enabled)"
             } >> "$GITHUB_STEP_SUMMARY"
             echo "ERROR: Missing required GitHub configuration:${MISSING}"
             exit 1
           fi
-          case "$ZULVAZA_RELEASE_API_URL" in
-            https://*) ;;
-            *)
-              echo "ERROR: ZULVAZA_RELEASE_API_URL must start with https://"
-              exit 1
-              ;;
-          esac
 
       - name: Set up Android SDK & build-tools 36.0.0
         run: |
@@ -222,7 +241,69 @@ jobs:
           echo "apk_path=$NAMED_APK" >> "$GITHUB_OUTPUT"
           ls -lh "$NAMED_APK"
 
-      - name: Verify APK signature, package ID, versionCode, and upload to ZULVAZA
+      - name: Verify APK signature, package ID, and versionCode
+        id: verify_apk
+        env:
+          EVENT_RELEASE_BODY: ${{ github.event.release.body }}
+          DISPATCH_RELEASE_NOTES: ${{ inputs.release_notes }}
+          DISPATCH_MANDATORY: ${{ inputs.mandatory }}
+        run: |
+          set +x
+          if [ "${{ github.event_name }}" = "release" ]; then
+            export INPUT_RELEASE_NOTES="$EVENT_RELEASE_BODY"
+            export INPUT_MANDATORY="false"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            export INPUT_RELEASE_NOTES="$DISPATCH_RELEASE_NOTES"
+            export INPUT_MANDATORY="${DISPATCH_MANDATORY:-false}"
+          else
+            export INPUT_RELEASE_NOTES=""
+            export INPUT_MANDATORY="false"
+          fi
+
+          python3 scripts/zulvaza_release.py \
+            --verify-only \
+            --apk "${{ steps.build_apk.outputs.apk_path }}" \
+            --event "${{ github.event_name }}" \
+            --repository "${{ github.repository }}" \
+            --release-id-input "${{ github.event.release.id }}" \
+            --tag-name "${{ github.event.release.tag_name }}" \
+            --run-id "${{ github.run_id }}" \
+            --sha "${{ github.sha }}" \
+            --version-name "${{ steps.app_ver.outputs.version_name }}" \
+            --notes-out "${{ runner.temp }}/release-notes.txt" \
+            --min-version-code "${{ steps.app_ver.outputs.version_code }}" \
+            --require-sdk-tools
+
+      - name: Upload Signed APK Workflow Artifact
+        if: steps.verify_apk.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zulvaza-seller-apk
+          path: ${{ steps.build_apk.outputs.apk_path }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish GitHub Release with APK & release notes
+        if: github.event_name != 'release' && steps.verify_apk.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: v${{ steps.app_ver.outputs.version_name }}
+          VER_NAME: ${{ steps.app_ver.outputs.version_name }}
+          VER_CODE: ${{ steps.app_ver.outputs.version_code }}
+        run: |
+          set +x
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG_NAME already exists (idempotent rerun)."
+          else
+            gh release create "$TAG_NAME" \
+              "${{ steps.build_apk.outputs.apk_path }}" \
+              --target "${{ github.sha }}" \
+              --title "ZULVAZA Seller Center v${VER_NAME} (Build ${VER_CODE})" \
+              --notes-file "${{ runner.temp }}/release-notes.txt"
+          fi
+
+      - name: Upload verified APK to ZULVAZA in-app update server
+        if: steps.verify_apk.outcome == 'success' && (inputs.upload_to_zulvaza == true || vars.ENABLE_ZULVAZA_SERVER_UPLOAD == 'true')
         env:
           RELEASE_UPLOAD_SECRET: ${{ secrets.RELEASE_UPLOAD_SECRET }}
           ZULVAZA_RELEASE_API_URL: ${{ vars.ZULVAZA_RELEASE_API_URL || secrets.ZULVAZA_RELEASE_API_URL || 'https://sellercenter.zulvaza.com/api/public/app-release-upload' }}
@@ -254,33 +335,6 @@ jobs:
             --notes-out "${{ runner.temp }}/release-notes.txt" \
             --min-version-code "${{ steps.app_ver.outputs.version_code }}" \
             --require-sdk-tools
-
-      - name: Publish GitHub Release with APK & release notes
-        if: github.event_name != 'release'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: v${{ steps.app_ver.outputs.version_name }}
-          VER_NAME: ${{ steps.app_ver.outputs.version_name }}
-          VER_CODE: ${{ steps.app_ver.outputs.version_code }}
-        run: |
-          set +x
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            echo "GitHub Release $TAG_NAME already exists (idempotent rerun)."
-          else
-            gh release create "$TAG_NAME" \
-              "${{ steps.build_apk.outputs.apk_path }}" \
-              --target "${{ github.sha }}" \
-              --title "ZULVAZA Seller Center v${VER_NAME} (Build ${VER_CODE})" \
-              --notes-file "${{ runner.temp }}/release-notes.txt"
-          fi
-
-      - name: Upload Signed APK Workflow Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: zulvaza-seller-apk
-          path: ${{ steps.build_apk.outputs.apk_path }}
-          retention-days: 14
-          if-no-files-found: error
 
       - name: Cleanup temporary keystore files
         if: always()

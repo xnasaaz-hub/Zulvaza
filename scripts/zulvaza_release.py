@@ -24,7 +24,7 @@ OFFICIAL_PACKAGE_ID = "com.zulvaza.sellercenter"
 DEFAULT_MAX_APK_BYTES = 200 * 1024 * 1024  # 209,715,200 bytes (200 MiB)
 MAX_RELEASE_NOTES_CHARS = 4000
 CHUNK_SIZE_BYTES = 64 * 1024
-DEFAULT_RETRY_DELAYS = (2.0, 5.0, 12.0)
+DEFAULT_RETRY_DELAYS = (3.0, 8.0, 18.0, 30.0)
 
 # Fixed UUIDv5 namespace derived for ZULVAZA Seller Center Android releases.
 ZULVAZA_RELEASE_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "sellercenter.zulvaza.com")
@@ -364,7 +364,7 @@ def post_json_api(
     secret_token: str,
     payload: dict[str, object],
     retry_delays: Sequence[float] = DEFAULT_RETRY_DELAYS,
-    timeout: float = 45.0,
+    timeout: float = 60.0,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, object]:
     """Send a JSON POST request with Authorization bearer header and bounded retries on 503/network errors."""
@@ -375,6 +375,7 @@ def post_json_api(
         "Authorization": f"Bearer {secret_token}",
         "Content-Type": "application/json",
         "Accept": "application/json",
+        "User-Agent": "ZulvazaSellerRelease/1.0",
         "Content-Length": str(len(body)),
     }
     masks = (secret_token,)
@@ -437,10 +438,15 @@ def post_json_api(
                 sleep_fn(delay)
                 continue
 
+            extra_hint = (
+                " The ZULVAZA release server appears temporarily unavailable or overloaded (this is a backend issue, not an APK/signing failure)."
+                if status in {502, 503, 504}
+                else ""
+            )
             raise ReleasePublishError(
-                f"API request '{payload.get('action')}' failed (HTTP {status}): {err_msg}",
+                f"API request '{payload.get('action')}' failed (HTTP {status}): {err_msg}.{extra_hint}",
                 status_code=status,
-                category="temporary" if status == 503 else "server",
+                category="temporary" if status in {502, 503, 504} else "server",
             )
         except ReleasePublishError:
             raise
@@ -509,6 +515,7 @@ def stream_upload_apk(
             conn = _open_connection(parsed, timeout=timeout)
             conn.putrequest(method, target)
             conn.putheader("Content-Type", "application/vnd.android.package-archive")
+            conn.putheader("User-Agent", "ZulvazaSellerRelease/1.0")
             conn.putheader("x-upsert", "false")
             conn.putheader("Content-Length", str(file_size))
             conn.endheaders()
@@ -750,6 +757,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--notes-out", default="", help="Optional output file to save normalized release notes")
     parser.add_argument("--min-version-code", type=int, default=1, help="Minimum expected APK versionCode")
     parser.add_argument("--require-sdk-tools", action="store_true", help="Require apksigner and aapt2 checks")
+    parser.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="Validate APK signature/package/versionCode and write release notes without uploading to the server",
+    )
     args = parser.parse_args(argv)
 
     api_url = os.environ.get("ZULVAZA_RELEASE_API_URL", "")
@@ -766,6 +778,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if args.notes_out:
             Path(args.notes_out).write_text(resolved_notes, encoding="utf-8")
+
+        if args.verify_only:
+            apk_meta = validate_apk_file(
+                Path(args.apk),
+                expected_package=OFFICIAL_PACKAGE_ID,
+                min_version_code=args.min_version_code,
+                max_bytes=DEFAULT_MAX_APK_BYTES,
+                verify_sdk_tools=True,
+                require_sdk_tools=args.require_sdk_tools,
+            )
+            print(
+                f"APK verified ({apk_meta.size_bytes} bytes"
+                + (
+                    f", pkg={apk_meta.package_name}, versionCode={apk_meta.version_code}, versionName={apk_meta.version_name}"
+                    if apk_meta.version_code is not None
+                    else ""
+                )
+                + ")."
+            )
+            return 0
 
         stable_release_id = compute_release_id(
             repository=args.repository,

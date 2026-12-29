@@ -498,6 +498,49 @@ class TestZulvazaPublishProtocol(unittest.TestCase):
         ])
         self.assertEqual(rc, 1)
 
+    def test_verify_only_writes_notes_without_network_call(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            built_apk = Path(__file__).resolve().parent.parent / "app/build/outputs/apk/debug/app-debug.apk"
+            target_apk = built_apk if built_apk.is_file() else make_valid_apk(Path(tmp) / "app-release.apk")
+            min_code = "29" if built_apk.is_file() else "1"
+            notes_path = Path(tmp) / "notes.txt"
+            old_url = os.environ.pop("ZULVAZA_RELEASE_API_URL", None)
+            old_sec = os.environ.pop("RELEASE_UPLOAD_SECRET", None)
+            try:
+                if built_apk.is_file():
+                    rc = zr.main([
+                        "--verify-only",
+                        "--apk", str(target_apk),
+                        "--event", "workflow_dispatch",
+                        "--repository", "owner/repo",
+                        "--run-id", "777",
+                        "--version-name", "1.4.30",
+                        "--min-version-code", min_code,
+                        "--notes-out", str(notes_path),
+                    ])
+                else:
+                    with mock.patch.object(zr, "find_sdk_tool", return_value=None):
+                        rc = zr.main([
+                            "--verify-only",
+                            "--apk", str(target_apk),
+                            "--event", "workflow_dispatch",
+                            "--repository", "owner/repo",
+                            "--run-id", "777",
+                            "--version-name", "1.4.30",
+                            "--min-version-code", min_code,
+                            "--notes-out", str(notes_path),
+                        ])
+            finally:
+                if old_url is not None:
+                    os.environ["ZULVAZA_RELEASE_API_URL"] = old_url
+                if old_sec is not None:
+                    os.environ["RELEASE_UPLOAD_SECRET"] = old_sec
+            self.assertEqual(rc, 0)
+            self.assertTrue(notes_path.is_file())
+            self.assertIn("v1.4.30", notes_path.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
